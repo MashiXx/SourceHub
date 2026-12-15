@@ -82,6 +82,7 @@ export namespace settings {
 	    openTabs: string[];
 	    kindChoice: Record<string, string>;
 	    theme: string;
+	    language: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
@@ -93,6 +94,7 @@ export namespace settings {
 	        this.openTabs = source["openTabs"];
 	        this.kindChoice = source["kindChoice"];
 	        this.theme = source["theme"];
+	        this.language = source["language"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

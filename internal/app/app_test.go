@@ -492,3 +492,30 @@ func TestLifecycleShutdownCancelsOps(t *testing.T) {
 		t.Fatalf("done event = %+v", e)
 	}
 }
+
+func TestSetLanguage(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	a := NewApp(path, nil)
+	if a.GetSettings().Language != "vi" {
+		t.Fatalf("default language = %q", a.GetSettings().Language)
+	}
+	if err := a.SetLanguage("en"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetLanguage("fr"); err == nil {
+		t.Fatal("want error for unsupported language")
+	}
+	if got := NewApp(path, nil).GetSettings().Language; got != "en" {
+		t.Fatalf("persisted language = %q", got)
+	}
+}
+
+func TestOpenInExplorerUnknownRepo(t *testing.T) {
+	a := NewApp(filepath.Join(t.TempDir(), "settings.json"), nil)
+	if err := a.OpenInExplorer("nope"); err == nil {
+		t.Fatal("want error")
+	}
+	if err := a.OpenInTerminal("nope"); err == nil {
+		t.Fatal("want error")
+	}
+}

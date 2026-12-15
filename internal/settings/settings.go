@@ -39,6 +39,9 @@ func (s *Settings) normalize() {
 	if s.KindChoice == nil {
 		s.KindChoice = map[string]vcs.Kind{}
 	}
+	if s.Language != "en" {
+		s.Language = "vi"
+	}
 	if s.Theme == "" {
 		s.Theme = "system"
 	}

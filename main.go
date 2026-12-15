@@ -28,11 +28,13 @@ func main() {
 	startup, shutdown := app.Lifecycle(a)
 
 	err := wails.Run(&options.App{
-		Title:            "SourceHub",
-		Width:            1280,
-		Height:           800,
-		MinWidth:         960,
-		MinHeight:        600,
+		Title:     "SourceHub",
+		Width:     1280,
+		Height:    800,
+		MinWidth:  960,
+		MinHeight: 600,
+		// The app draws its own title bar with menus (frontend TitleBar.svelte).
+		Frameless:        true,
 		AssetServer:      &assetserver.Options{Assets: assets},
 		BackgroundColour: &options.RGBA{R: 0x1e, G: 0x1f, B: 0x22, A: 255},
 		OnStartup: func(ctx context.Context) {

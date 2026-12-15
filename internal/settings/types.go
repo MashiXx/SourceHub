@@ -14,5 +14,6 @@ type Settings struct {
 	Recent     []RecentRepo        `json:"recent"`
 	OpenTabs   []string            `json:"openTabs"`
 	KindChoice map[string]vcs.Kind `json:"kindChoice"`
-	Theme      string              `json:"theme"` // "system" | "dark" | "light"
+	Theme      string              `json:"theme"`    // "system" | "dark" | "light"
+	Language   string              `json:"language"` // "vi" | "en"
 }

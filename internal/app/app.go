@@ -422,6 +422,45 @@ func (a *App) SetTheme(theme string) error {
 	return a.saveLocked()
 }
 
+var errInvalidLanguage = errors.New("ngôn ngữ không hợp lệ")
+
+// SetLanguage stores the UI language: "vi" or "en".
+func (a *App) SetLanguage(lang string) error {
+	if lang != "vi" && lang != "en" {
+		return errInvalidLanguage
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.set.Language = lang
+	return a.saveLocked()
+}
+
+// OpenInExplorer shows the repo folder in Windows Explorer (file manager elsewhere).
+func (a *App) OpenInExplorer(id string) error {
+	root, err := a.rootOf(id)
+	if err != nil {
+		return err
+	}
+	return launchExplorer(root)
+}
+
+// OpenInTerminal opens a terminal in the repo folder (Windows Terminal if installed, else cmd).
+func (a *App) OpenInTerminal(id string) error {
+	root, err := a.rootOf(id)
+	if err != nil {
+		return err
+	}
+	return launchTerminal(root)
+}
+
+func (a *App) rootOf(id string) (string, error) {
+	r, err := a.repo(id)
+	if err != nil {
+		return "", err
+	}
+	return r.Root(), nil
+}
+
 // repo returns the open repository for id.
 func (a *App) repo(id string) (vcs.Repository, error) {
 	a.mu.Lock()

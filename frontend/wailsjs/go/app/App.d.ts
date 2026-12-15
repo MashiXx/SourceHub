@@ -26,6 +26,10 @@ export function HeadMessage(arg1:string):Promise<string>;
 
 export function Log(arg1:string,arg2:vcs.LogQuery):Promise<Array<vcs.Commit>>;
 
+export function OpenInExplorer(arg1:string):Promise<void>;
+
+export function OpenInTerminal(arg1:string):Promise<void>;
+
 export function OpenRepo(arg1:string):Promise<app.RepoInfo>;
 
 export function OpenRepoAs(arg1:string,arg2:vcs.Kind):Promise<app.RepoInfo>;
@@ -35,6 +39,8 @@ export function PickFolder():Promise<string>;
 export function RecentRepos():Promise<Array<settings.RecentRepo>>;
 
 export function RestoreTabs():Promise<Array<app.RepoInfo>>;
+
+export function SetLanguage(arg1:string):Promise<void>;
 
 export function SetTheme(arg1:string):Promise<void>;
 

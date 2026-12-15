@@ -46,6 +46,14 @@ export function Log(arg1, arg2) {
   return window['go']['app']['App']['Log'](arg1, arg2);
 }
 
+export function OpenInExplorer(arg1) {
+  return window['go']['app']['App']['OpenInExplorer'](arg1);
+}
+
+export function OpenInTerminal(arg1) {
+  return window['go']['app']['App']['OpenInTerminal'](arg1);
+}
+
 export function OpenRepo(arg1) {
   return window['go']['app']['App']['OpenRepo'](arg1);
 }
@@ -64,6 +72,10 @@ export function RecentRepos() {
 
 export function RestoreTabs() {
   return window['go']['app']['App']['RestoreTabs']();
+}
+
+export function SetLanguage(arg1) {
+  return window['go']['app']['App']['SetLanguage'](arg1);
 }
 
 export function SetTheme(arg1) {

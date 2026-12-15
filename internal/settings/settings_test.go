@@ -111,3 +111,19 @@ func TestLoadNormalizesNulls(t *testing.T) {
 		t.Fatalf("not normalized: %#v", s)
 	}
 }
+
+func TestLoadReadErrorIsReturned(t *testing.T) {
+	// A path that exists but cannot be read as a file (here: a directory) must
+	// not silently become defaults — the caller would then overwrite it.
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Load(path)
+	if err == nil {
+		t.Fatalf("want error, got %#v", s)
+	}
+	if _, err := os.Stat(path + ".bak"); !os.IsNotExist(err) {
+		t.Fatal("read error must not be treated as corruption")
+	}
+}

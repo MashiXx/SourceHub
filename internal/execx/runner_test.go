@@ -24,6 +24,8 @@ func TestHelperProcess(t *testing.T) {
 	case "sleep":
 		time.Sleep(10 * time.Second)
 		os.Exit(0)
+	case "tree":
+		helperTree()
 	}
 }
 

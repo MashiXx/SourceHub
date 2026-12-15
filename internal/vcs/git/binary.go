@@ -8,6 +8,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
+
+	"sourcehub/internal/execx"
 )
 
 var (
@@ -15,10 +18,12 @@ var (
 	ErrGitTooOld   = errors.New("phiên bản git quá cũ (cần ≥ 2.30). Hãy cập nhật từ https://git-scm.com/download/win")
 )
 
-// versionOf is replaceable in tests.
+// versionOf is replaceable in tests. It goes through execx.Runner so the
+// console window stays hidden (CREATE_NO_WINDOW) like every other git call.
 var versionOf = func(path string) (string, error) {
-	cmd := exec.CommandContext(context.Background(), path, "--version")
-	out, err := cmd.Output()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	out, err := execx.Runner{Bin: path}.Run(ctx, "", "--version")
 	return string(out), err
 }
 

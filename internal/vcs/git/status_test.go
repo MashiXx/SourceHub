@@ -284,3 +284,107 @@ func TestDiscardRejectsPathOutsideRoot(t *testing.T) {
 		t.Errorf(".git removed: %v", err)
 	}
 }
+
+func TestDiscardRefusesNestedRepo(t *testing.T) {
+	dir, run := newTestRepo(t)
+	commitFile(t, dir, run, "a.txt", "a\n", "init")
+	nested := filepath.Join(dir, "vendor", "lib")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runN := gitIn(t, nested)
+	runN("init", "-q", "-b", "main")
+	runN("config", "user.name", "Test")
+	runN("config", "user.email", "test@example.com")
+	runN("config", "commit.gpgsign", "false")
+	commitFile(t, nested, runN, "work.txt", "unpushed\n", "precious")
+
+	r := openTest(t, dir)
+	for _, p := range []string{"vendor/lib/", "vendor/lib", "vendor"} {
+		err := r.Discard(bg, []vcs.FileChange{{Path: p, Kind: vcs.Untracked}})
+		if err == nil || !strings.Contains(err.Error(), "repo Git lồng") {
+			t.Errorf("Discard(%q) err = %v, want nested-repo refusal", p, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(nested, ".git")); err != nil {
+		t.Fatalf("nested repo deleted: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(nested, "work.txt")); err != nil {
+		t.Fatalf("nested work deleted: %v", err)
+	}
+}
+
+func TestDiscardStaleUntrackedKindDoesNotDelete(t *testing.T) {
+	dir, run := newTestRepo(t)
+	commitFile(t, dir, run, "a.txt", "a\n", "init")
+	writeFile(t, dir, "new.txt", "important\n")
+	run("add", "new.txt")
+	writeFile(t, dir, "a.txt", "edited\n")
+
+	r := openTest(t, dir)
+	// The client's cached status still says new.txt and a.txt are untracked.
+	_ = r.Discard(bg, []vcs.FileChange{{Path: "new.txt", Kind: vcs.Untracked}})
+	_ = r.Discard(bg, []vcs.FileChange{{Path: "a.txt", Kind: vcs.Untracked}})
+	if b, err := os.ReadFile(filepath.Join(dir, "new.txt")); err != nil || string(b) != "important\n" {
+		t.Fatalf("new.txt = %q, %v", b, err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "a.txt")); err != nil || string(b) != "edited\n" {
+		t.Fatalf("a.txt = %q, %v", b, err)
+	}
+}
+
+func TestUnstageRenameRestoresBoth(t *testing.T) {
+	dir, run := newTestRepo(t)
+	commitFile(t, dir, run, "a.txt", "same content here\n", "init")
+	run("mv", "a.txt", "b.txt")
+	r := openTest(t, dir)
+	st, err := r.Status(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertChanges(t, "staged before", st.Staged, []vcs.FileChange{{Path: "b.txt", OldPath: "a.txt", Kind: vcs.Renamed, Staged: true}})
+
+	if err := r.Unstage(bg, []string{"b.txt"}); err != nil {
+		t.Fatal(err)
+	}
+	st, err = r.Status(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertChanges(t, "staged", st.Staged, []vcs.FileChange{})
+	assertChanges(t, "unstaged", st.Unstaged, []vcs.FileChange{
+		{Path: "a.txt", Kind: vcs.Deleted},
+		{Path: "b.txt", Kind: vcs.Untracked},
+	})
+}
+
+// Many long paths (~60K chars total, beyond the Windows command-line limit) go
+// through stdin in one call; a path with glob characters only stages itself.
+func TestStageLiteralAndLongPaths(t *testing.T) {
+	dir, _ := newTestRepo(t)
+	writeFile(t, dir, "[ab].txt", "x")
+	writeFile(t, dir, "a.txt", "x")
+	long := strings.Repeat("d", 60)
+	var paths []string
+	for i := 0; i < 400; i++ {
+		p := long + "/" + strings.Repeat("f", 80) + strconv.Itoa(i) + ".txt"
+		writeFile(t, dir, p, "x")
+		paths = append(paths, p)
+	}
+	r := openTest(t, dir)
+	if err := r.Stage(bg, append(paths, "[ab].txt")); err != nil {
+		t.Fatal(err)
+	}
+	st, err := r.Status(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Staged) != 401 {
+		t.Fatalf("staged %d, want 401", len(st.Staged))
+	}
+	for _, c := range st.Staged {
+		if c.Path == "a.txt" {
+			t.Fatal("glob pathspec staged a.txt")
+		}
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -90,7 +91,7 @@ func newTestApp(t *testing.T) (*App, *recorder, string, map[string]*fakeRepo) {
 	settingsPath := filepath.Join(t.TempDir(), "settings.json")
 	rec := newRecorder()
 	a := NewApp(settingsPath, rec.emit)
-	t.Cleanup(func() { a.Shutdown(context.Background()) })
+	t.Cleanup(func() { shutdownApp(a) })
 	fakes := map[string]*fakeRepo{}
 	var mu sync.Mutex
 	a.openRepo = func(root string, kind vcs.Kind) (vcs.Repository, error) {
@@ -122,7 +123,7 @@ func TestOpenRepoTwiceSameID(t *testing.T) {
 	settingsPath := filepath.Join(t.TempDir(), "settings.json")
 	a := NewApp(settingsPath, nil)
 	a.watch = nil
-	t.Cleanup(func() { a.Shutdown(context.Background()) })
+	t.Cleanup(func() { shutdownApp(a) })
 	dir := t.TempDir()
 	if out, err := exec.Command("git", "init", "-q", dir).CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v %s", err, out)
@@ -376,5 +377,118 @@ func TestSetTheme(t *testing.T) {
 	}
 	if s.Theme != "dark" || a.GetSettings().Theme != "dark" {
 		t.Fatalf("theme = %q", s.Theme)
+	}
+}
+
+func shutdownApp(a *App) {
+	_, shutdown := Lifecycle(a)
+	shutdown(context.Background())
+}
+
+func TestCloseRepoCancelsRunningOp(t *testing.T) {
+	a, rec, _, fakes := newTestApp(t)
+	dir := makeRepoDir(t, ".git")
+	info, err := a.OpenRepo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	fakes[dir].fetch = func(ctx context.Context, p func(string)) error {
+		close(started)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	opID := a.StartFetch(info.ID)
+	<-started
+	a.CloseRepo(info.ID)
+	e := rec.next(t)
+	d, ok := e.data.(OpDone)
+	if e.name != EventOpDone || !ok || d.OpID != opID || d.Error != "canceled" {
+		t.Fatalf("done event = %+v", e)
+	}
+}
+
+func TestOpPanicBecomesError(t *testing.T) {
+	a, rec, _, fakes := newTestApp(t)
+	dir := makeRepoDir(t, ".git")
+	info, err := a.OpenRepo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fakes[dir].fetch = func(ctx context.Context, p func(string)) error {
+		panic("boom in fetch")
+	}
+	opID := a.StartFetch(info.ID)
+	e := rec.next(t)
+	d, ok := e.data.(OpDone)
+	if e.name != EventOpDone || !ok || d.OpID != opID || !strings.Contains(d.Error, "boom in fetch") {
+		t.Fatalf("done event = %+v", e)
+	}
+	// The app still works afterwards.
+	if _, err := a.Status(info.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCorruptSettingsRecoverAndSave(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte("{oops"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := NewApp(path, nil)
+	a.watch = nil
+	if a.settingsReadOnly {
+		t.Fatal("corrupt settings must not make the session read-only")
+	}
+	if err := a.SetTheme("dark"); err != nil {
+		t.Fatal(err)
+	}
+	s, err := settings.Load(path)
+	if err != nil || s.Theme != "dark" {
+		t.Fatalf("saved settings: %+v %v", s, err)
+	}
+	if b, err := os.ReadFile(path + ".bak"); err != nil || string(b) != "{oops" {
+		t.Fatalf("backup: %q %v", b, err)
+	}
+}
+
+// Wails binds every exported method; lifecycle hooks must not be callable from JS.
+func TestLifecycleNotBound(t *testing.T) {
+	ctxType := reflect.TypeOf((*context.Context)(nil)).Elem()
+	typ := reflect.TypeOf(&App{})
+	for i := 0; i < typ.NumMethod(); i++ {
+		m := typ.Method(i)
+		if m.Name == "Startup" || m.Name == "Shutdown" {
+			t.Errorf("lifecycle method %s is exported (bound to the frontend)", m.Name)
+		}
+		for j := 1; j < m.Type.NumIn(); j++ {
+			if m.Type.In(j) == ctxType {
+				t.Errorf("exported method %s takes a context.Context", m.Name)
+			}
+		}
+	}
+}
+
+func TestLifecycleShutdownCancelsOps(t *testing.T) {
+	a, rec, _, fakes := newTestApp(t)
+	dir := makeRepoDir(t, ".git")
+	info, err := a.OpenRepo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	fakes[dir].fetch = func(ctx context.Context, p func(string)) error {
+		close(started)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	startup, shutdown := Lifecycle(a)
+	a.findGit = func() (string, string, error) { return "git", "2.0", nil }
+	startup(context.Background())
+	a.StartFetch(info.ID)
+	<-started
+	shutdown(context.Background())
+	if e := rec.next(t); e.name != EventOpDone || e.data.(OpDone).Error != "canceled" {
+		t.Fatalf("done event = %+v", e)
 	}
 }

@@ -3,7 +3,9 @@ package git
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -11,11 +13,6 @@ import (
 
 	"sourcehub/internal/vcs"
 )
-
-// Owned by Task 3.
-
-// maxPathsPerCall bounds how many paths go on one git command line (Windows limit ~32K chars).
-const maxPathsPerCall = 100
 
 // Status returns branch info and the staged/unstaged change lists.
 func (r *Repo) Status(ctx context.Context) (vcs.Status, error) {
@@ -28,50 +25,211 @@ func (r *Repo) Status(ctx context.Context) (vcs.Status, error) {
 
 // Stage adds the given paths (including deletions) to the index.
 func (r *Repo) Stage(ctx context.Context, paths []string) error {
-	return r.chunked(ctx, paths, "add", "-A", "--")
+	if len(paths) == 0 {
+		return nil // `add -A` with an empty pathspec would stage everything
+	}
+	_, err := r.writeInput(ctx, nulJoin(paths), pathspecArgs("add", "-A")...)
+	return err
 }
 
 // Unstage removes the given paths from the index, keeping working-tree files.
+// Unstaging the new side of a staged rename/copy also unstages its old path,
+// so the rename is undone as a whole.
 func (r *Repo) Unstage(ctx context.Context, paths []string) error {
 	if len(paths) == 0 {
 		return nil
 	}
 	if !r.hasHead(ctx) {
-		return r.chunked(ctx, paths, "rm", "--cached", "-r", "-q", "--")
+		_, err := r.writeInput(ctx, nulJoin(paths), pathspecArgs("rm", "--cached", "-r", "-q")...)
+		return err
 	}
-	return r.chunked(ctx, paths, "restore", "--staged", "--")
+	paths, err := r.withRenameSources(ctx, paths)
+	if err != nil {
+		return err
+	}
+	_, err = r.writeInput(ctx, nulJoin(paths), pathspecArgs("restore", "--staged")...)
+	return err
+}
+
+// withRenameSources appends the OldPath of every staged rename/copy whose new
+// path is one of paths (or lies under one of them).
+func (r *Repo) withRenameSources(ctx context.Context, paths []string) ([]string, error) {
+	st, err := r.Status(ctx)
+	if err != nil {
+		return nil, err
+	}
+	want := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		want[p] = true
+	}
+	out := paths
+	for _, c := range st.Staged {
+		if (c.Kind != vcs.Renamed && c.Kind != vcs.Copied) || c.OldPath == "" || want[c.OldPath] {
+			continue
+		}
+		if covers(paths, c.Path) {
+			want[c.OldPath] = true
+			out = append(out, c.OldPath)
+		}
+	}
+	return out, nil
+}
+
+// covers reports whether path equals one of paths or lies inside one of them.
+func covers(paths []string, path string) bool {
+	for _, p := range paths {
+		p = strings.TrimSuffix(filepath.ToSlash(p), "/")
+		if path == p || strings.HasPrefix(path, p+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// pathspecArgs builds `git --literal-pathspecs <cmd...> --pathspec-from-file=- --pathspec-file-nul`:
+// paths come NUL-separated on stdin (no command-line length limit, one atomic
+// git call) and are matched literally (no glob/magic).
+func pathspecArgs(cmd ...string) []string {
+	args := append([]string{"--literal-pathspecs"}, cmd...)
+	return append(args, "--pathspec-from-file=-", "--pathspec-file-nul")
+}
+
+func nulJoin(paths []string) []byte {
+	return []byte(strings.Join(paths, "\x00"))
+}
+
+// untrackedTarget is an untracked path Discard is asked to delete.
+type untrackedTarget struct {
+	rel string // as given by the client
+	key string // slash-separated path relative to the root, as status prints it
+	abs string
 }
 
 // Discard throws away unstaged working-tree changes. Untracked files are deleted;
 // tracked files are restored from the index (so staged parts are kept).
+//
+// Before anything is deleted, every "untracked" path is re-checked against a
+// fresh status (the client's Kind may be stale, e.g. the file was staged since)
+// and refused if it is, or contains, a nested Git repository.
 func (r *Repo) Discard(ctx context.Context, changes []vcs.FileChange) error {
 	var restore []string
-	var remove []string
+	var remove []untrackedTarget
 	for _, c := range changes {
-		if c.Kind == vcs.Untracked {
-			abs, err := r.insideRoot(c.Path)
-			if err != nil {
-				return err
-			}
-			remove = append(remove, abs)
-		} else {
+		if c.Kind != vcs.Untracked {
 			restore = append(restore, c.Path)
+			continue
+		}
+		abs, err := r.insideRoot(c.Path)
+		if err != nil {
+			return err
+		}
+		root, err := filepath.Abs(r.root)
+		if err != nil {
+			return err
+		}
+		sub, err := filepath.Rel(root, abs)
+		if err != nil {
+			return err
+		}
+		remove = append(remove, untrackedTarget{rel: c.Path, key: filepath.ToSlash(sub), abs: abs})
+	}
+	for _, t := range remove {
+		if err := refuseNestedRepo(t); err != nil {
+			return err
 		}
 	}
-	if err := r.chunked(ctx, restore, "restore", "--worktree", "--"); err != nil {
-		return err
-	}
-	if len(remove) == 0 {
-		return nil
-	}
-	return r.queue.Do(func() error {
-		for _, abs := range remove {
+	// One queue job: verification and deletion can't interleave with other writes.
+	return r.queue.DoCtx(ctx, func() error {
+		var untracked map[string]bool
+		if len(remove) > 0 {
+			var err error
+			if untracked, err = r.untrackedNow(ctx); err != nil {
+				return err
+			}
+		}
+		var doomed []string
+		for _, t := range remove {
+			if _, err := os.Lstat(t.abs); errors.Is(err, fs.ErrNotExist) {
+				continue // already gone
+			}
+			if err := refuseNestedRepo(t); err != nil {
+				return err
+			}
+			if !untracked[t.key] {
+				return fmt.Errorf("không thể hủy: '%s' không còn là tệp chưa theo dõi — hãy làm mới", t.rel)
+			}
+			doomed = append(doomed, t.abs)
+		}
+		if len(restore) > 0 {
+			if _, err := r.runner.RunInput(ctx, r.root, nulJoin(restore),
+				withBase(pathspecArgs("restore", "--worktree"))...); err != nil {
+				return err
+			}
+		}
+		for _, abs := range doomed {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if err := os.RemoveAll(abs); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// untrackedNow returns the set of currently untracked paths (slash-separated,
+// nested-repo directories without their trailing slash).
+func (r *Repo) untrackedNow(ctx context.Context) (map[string]bool, error) {
+	out, err := r.read(ctx, "status", "--porcelain=v2", "-z", "--untracked-files=all")
+	if err != nil {
+		return nil, err
+	}
+	st, err := parseStatusV2(out)
+	if err != nil {
+		return nil, err
+	}
+	set := make(map[string]bool)
+	for _, c := range st.Unstaged {
+		if c.Kind == vcs.Untracked {
+			set[strings.TrimSuffix(c.Path, "/")] = true
+		}
+	}
+	return set, nil
+}
+
+// refuseNestedRepo errors if t is, or contains, a nested Git repository
+// (a ".git" directory or gitfile anywhere inside it).
+func refuseNestedRepo(t untrackedTarget) error {
+	nested := fmt.Errorf("không thể hủy: '%s' là một repo Git lồng bên trong", t.rel)
+	fi, err := os.Lstat(t.abs)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	if strings.EqualFold(fi.Name(), ".git") {
+		return nested
+	}
+	if !fi.IsDir() {
+		return nil
+	}
+	found := false
+	err = filepath.WalkDir(t.abs, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if strings.EqualFold(d.Name(), ".git") {
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	if found {
+		return nested
+	}
+	return err
 }
 
 // insideRoot resolves a repo-relative path and rejects anything that escapes the
@@ -100,18 +258,6 @@ func (r *Repo) insideRoot(rel string) (string, error) {
 func (r *Repo) hasHead(ctx context.Context) bool {
 	_, err := r.read(ctx, "rev-parse", "--verify", "-q", "HEAD")
 	return err == nil
-}
-
-// chunked runs `prefix... <paths>` through the write queue in groups of maxPathsPerCall.
-func (r *Repo) chunked(ctx context.Context, paths []string, prefix ...string) error {
-	for start := 0; start < len(paths); start += maxPathsPerCall {
-		end := min(start+maxPathsPerCall, len(paths))
-		args := append(append([]string{}, prefix...), paths[start:end]...)
-		if _, err := r.write(ctx, args...); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func changeKind(c byte) vcs.ChangeKind {

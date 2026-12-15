@@ -46,6 +46,8 @@ func (s *Settings) normalize() {
 
 // Load reads settings from path. A missing file yields defaults. A corrupt
 // file is renamed to path+".bak" and defaults are returned with a nil error.
+// Any other read error (e.g. the file is locked by antivirus or OneDrive) is
+// returned as is: callers must not save defaults over a file they could not read.
 func Load(path string) (*Settings, error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {

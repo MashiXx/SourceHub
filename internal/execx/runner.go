@@ -2,16 +2,22 @@
 package execx
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 )
+
+// waitDelay bounds how long Wait keeps waiting for pipe I/O (held open by
+// grandchildren) after the process exits or is cancelled.
+const waitDelay = 2 * time.Second
+
+// tailLines is how many trailing lines of output a CmdError keeps.
+const tailLines = 20
 
 // Runner runs one binary (e.g. git) with extra environment variables.
 type Runner struct {
@@ -24,22 +30,70 @@ type CmdError struct {
 	Args     []string
 	ExitCode int
 	Stderr   string
+	Stdout   string // last lines of stdout (git prints some reasons there, e.g. "nothing to commit", "CONFLICT")
 }
 
 func (e *CmdError) Error() string {
-	msg := strings.TrimSpace(e.Stderr)
-	if msg == "" {
-		msg = fmt.Sprintf("lệnh thất bại (mã %d): %s", e.ExitCode, strings.Join(e.Args, " "))
+	se := strings.TrimSpace(e.Stderr)
+	so := strings.TrimSpace(e.Stdout)
+	if se != "" && (so == "" || strings.Contains(se, "error:") || strings.Contains(se, "fatal:")) {
+		return se
 	}
-	return msg
+	var parts []string
+	if se != "" {
+		parts = append(parts, se)
+	}
+	if so != "" {
+		parts = append(parts, so)
+	}
+	if len(parts) > 0 {
+		return strings.Join(parts, "\n")
+	}
+	return fmt.Sprintf("lệnh thất bại (mã %d): %s", e.ExitCode, strings.Join(e.Args, " "))
 }
 
-func (r Runner) command(ctx context.Context, dir string, args []string) *exec.Cmd {
+// CanceledError wraps context.Canceled / context.DeadlineExceeded with a
+// Vietnamese message; errors.Is(err, context.Canceled) etc. still hold.
+type CanceledError struct{ Err error }
+
+func (e *CanceledError) Error() string {
+	if errors.Is(e.Err, context.DeadlineExceeded) {
+		return "quá thời gian chờ"
+	}
+	return "đã hủy"
+}
+
+func (e *CanceledError) Unwrap() error { return e.Err }
+
+func ctxError(err error) error {
+	var ce *CanceledError
+	if errors.As(err, &ce) {
+		return err
+	}
+	return &CanceledError{Err: err}
+}
+
+func (r Runner) command(ctx context.Context, dir string, args []string) (*exec.Cmd, *procTree) {
 	cmd := exec.CommandContext(ctx, r.Bin, args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), r.Env...)
-	applyProcAttr(cmd)
-	return cmd
+	return cmd, newProcTree(cmd)
+}
+
+// runCmd starts cmd inside its process tree and waits for it.
+func runCmd(cmd *exec.Cmd, t *procTree) error {
+	if err := cmd.Start(); err != nil {
+		t.release()
+		return err
+	}
+	t.started(cmd)
+	err := cmd.Wait()
+	t.release()
+	// The process succeeded but something it spawned kept a pipe open past WaitDelay.
+	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
+		err = nil
+	}
+	return err
 }
 
 // Run executes and returns stdout.
@@ -49,75 +103,110 @@ func (r Runner) Run(ctx context.Context, dir string, args ...string) ([]byte, er
 
 // RunInput executes with stdin and returns stdout.
 func (r Runner) RunInput(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error) {
-	cmd := r.command(ctx, dir, args)
+	cmd, tree := r.command(ctx, dir, args)
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	err := cmd.Run()
-	if err != nil {
-		return stdout.Bytes(), r.wrap(ctx, args, err, stderr.String())
+	if err := runCmd(cmd, tree); err != nil {
+		return stdout.Bytes(), r.wrap(ctx, args, err, stderr.String(), lastLines(stdout.String(), tailLines))
 	}
 	return stdout.Bytes(), nil
 }
 
 // Stream executes and calls onLine for each stderr line (split on \r or \n).
-// Stdout is discarded. Cancelling ctx kills the process and returns ctx.Err().
+// The last lines of stdout are kept for the error. Cancelling ctx kills the
+// whole process tree and returns an error matching ctx.Err().
 func (r Runner) Stream(ctx context.Context, dir string, onLine func(string), args ...string) error {
-	cmd := r.command(ctx, dir, args)
-	pipe, err := cmd.StderrPipe()
-	if err != nil {
-		return err
-	}
-	cmd.Stdout = io.Discard
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	var all strings.Builder
-	sc := bufio.NewScanner(pipe)
-	sc.Buffer(make([]byte, 64*1024), 1024*1024)
-	sc.Split(splitCRLF)
-	for sc.Scan() {
-		line := sc.Text()
-		if line == "" {
-			continue
-		}
-		all.WriteString(line)
-		all.WriteByte('\n')
+	cmd, tree := r.command(ctx, dir, args)
+	errTail := &tail{n: tailLines}
+	outTail := &tail{n: tailLines}
+	errW := &lineWriter{onLine: func(line string) {
+		errTail.add(line)
 		if onLine != nil {
 			onLine(line)
 		}
-	}
-	err = cmd.Wait()
+	}}
+	outW := &lineWriter{onLine: outTail.add}
+	// Writers (not StderrPipe) so os/exec copies in its own goroutines and
+	// WaitDelay can stop the copy if a grandchild holds the pipe open.
+	cmd.Stderr = errW
+	cmd.Stdout = outW
+	err := runCmd(cmd, tree)
+	errW.flush()
+	outW.flush()
 	if err != nil {
-		return r.wrap(ctx, args, err, lastLines(all.String(), 20))
+		return r.wrap(ctx, args, err, errTail.String(), outTail.String())
 	}
 	return nil
 }
 
-func (r Runner) wrap(ctx context.Context, args []string, err error, stderr string) error {
+func (r Runner) wrap(ctx context.Context, args []string, err error, stderr, stdout string) error {
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return ctxError(ctx.Err())
 	}
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
-		return &CmdError{Args: args, ExitCode: ee.ExitCode(), Stderr: stderr}
+		return &CmdError{Args: args, ExitCode: ee.ExitCode(), Stderr: stderr, Stdout: stdout}
 	}
 	return err
 }
 
-func splitCRLF(data []byte, atEOF bool) (int, []byte, error) {
-	for i, b := range data {
-		if b == '\n' || b == '\r' {
-			return i + 1, data[:i], nil
+// lineWriter splits written bytes on \r or \n and calls onLine for each
+// non-empty line. Not safe for concurrent Write (os/exec uses one goroutine per stream).
+type lineWriter struct {
+	onLine func(string)
+	buf    []byte
+}
+
+const maxLine = 1024 * 1024
+
+func (w *lineWriter) Write(p []byte) (int, error) {
+	n := len(p)
+	for len(p) > 0 {
+		i := bytes.IndexAny(p, "\r\n")
+		if i < 0 {
+			w.buf = append(w.buf, p...)
+			if len(w.buf) >= maxLine {
+				w.flush()
+			}
+			break
 		}
+		w.buf = append(w.buf, p[:i]...)
+		w.flush()
+		p = p[i+1:]
 	}
-	if atEOF && len(data) > 0 {
-		return len(data), data, nil
+	return n, nil
+}
+
+func (w *lineWriter) flush() {
+	if len(w.buf) > 0 {
+		w.onLine(string(w.buf))
 	}
-	return 0, nil, nil
+	w.buf = w.buf[:0]
+}
+
+// tail keeps the last n lines added.
+type tail struct {
+	n     int
+	lines []string
+}
+
+func (t *tail) add(s string) {
+	t.lines = append(t.lines, s)
+	if len(t.lines) > 2*t.n {
+		t.lines = append(t.lines[:0], t.lines[len(t.lines)-t.n:]...)
+	}
+}
+
+func (t *tail) String() string {
+	l := t.lines
+	if len(l) > t.n {
+		l = l[len(l)-t.n:]
+	}
+	return strings.Join(l, "\n")
 }
 
 func lastLines(s string, n int) string {

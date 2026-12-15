@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -80,9 +81,12 @@ type openedRepo struct {
 }
 
 type App struct {
-	ctx          context.Context // Wails runtime context (nil until Startup)
 	settingsPath string
-	emit         func(name string, data any)
+	// settingsReadOnly is set when the settings file exists but could not be
+	// read (e.g. locked by antivirus/OneDrive): the session runs on defaults
+	// and never saves, so the user's file is not overwritten.
+	settingsReadOnly bool
+	emit             func(name string, data any)
 
 	// root is cancelled on Shutdown; every operation derives from it.
 	root       context.Context
@@ -93,9 +97,10 @@ type App struct {
 	git     GitInfo
 
 	mu    sync.Mutex
+	ctx   context.Context // Wails runtime context (nil until startup); guarded by mu
 	set   *settings.Settings
 	repos map[string]*openedRepo
-	ops   map[string]context.CancelFunc
+	ops   map[string]*runningOp
 	opSeq int
 
 	// Injectable for tests.
@@ -110,11 +115,11 @@ func NewApp(settingsPath string, emit func(name string, data any)) *App {
 		settingsPath: settingsPath,
 		emit:         emit,
 		repos:        map[string]*openedRepo{},
-		ops:          map[string]context.CancelFunc{},
+		ops:          map[string]*runningOp{},
 		findGit:      git.FindGit,
 	}
 	a.root, a.rootCancel = context.WithCancel(context.Background())
-	a.set = loadSettings(settingsPath)
+	a.set, a.settingsReadOnly = loadSettings(settingsPath)
 	a.openRepo = a.openGitRepo
 	a.watch = func(ctx context.Context, root string, onChange func()) {
 		_ = watch.Watch(ctx, root, nil, watchDebounce, onChange)
@@ -122,30 +127,46 @@ func NewApp(settingsPath string, emit func(name string, data any)) *App {
 	return a
 }
 
-func loadSettings(path string) *settings.Settings {
+// loadSettings loads settings, falling back to defaults. readOnly is true when
+// the file exists but could not be read: saving would destroy it.
+func loadSettings(path string) (s *settings.Settings, readOnly bool) {
+	if path == "" {
+		return &settings.Settings{Theme: "system", KindChoice: map[string]vcs.Kind{}}, false
+	}
 	s, err := settings.Load(path)
 	if err != nil || s == nil {
-		s = &settings.Settings{Theme: "system"}
+		if err != nil {
+			log.Printf("settings: cannot read %s: %v; using defaults and not saving this session", path, err)
+		}
+		s, readOnly = &settings.Settings{Theme: "system"}, true
 	}
 	if s.KindChoice == nil {
 		s.KindChoice = map[string]vcs.Kind{}
 	}
-	return s
+	return s, readOnly
 }
 
-// Startup is called by Wails with the runtime context.
-func (a *App) Startup(ctx context.Context) {
+// Lifecycle returns the Wails OnStartup/OnShutdown hooks for a. They are not
+// methods of App because Wails binds every exported method to the frontend.
+func Lifecycle(a *App) (startup, shutdown func(ctx context.Context)) {
+	return a.startup, a.shutdown
+}
+
+// startup is called by Wails with the runtime context.
+func (a *App) startup(ctx context.Context) {
+	a.mu.Lock()
 	a.ctx = ctx
+	a.mu.Unlock()
 	a.ensureGit()
 }
 
-// Shutdown is called by Wails on exit.
-func (a *App) Shutdown(ctx context.Context) {
+// shutdown is called by Wails on exit.
+func (a *App) shutdown(context.Context) {
 	a.rootCancel()
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	for _, cancel := range a.ops {
-		cancel()
+	for _, op := range a.ops {
+		op.cancel()
 	}
 	for _, r := range a.repos {
 		closeRepo(r)
@@ -185,7 +206,7 @@ func (a *App) changed(id string) { a.send(EventRepoChanged, RepoChanged{RepoID: 
 
 // saveLocked persists settings; a.mu must be held. Failures are non-fatal.
 func (a *App) saveLocked() error {
-	if a.settingsPath == "" {
+	if a.settingsPath == "" || a.settingsReadOnly {
 		return nil
 	}
 	return a.set.Save(a.settingsPath)
@@ -196,10 +217,13 @@ func repoID(root string) string { return strings.ToLower(filepath.Clean(root)) }
 func (a *App) GitInfo() GitInfo { return a.ensureGit() }
 
 func (a *App) PickFolder() (string, error) {
-	if a.ctx == nil {
+	a.mu.Lock()
+	ctx := a.ctx
+	a.mu.Unlock()
+	if ctx == nil {
 		return "", errNoWailsCtx
 	}
-	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Chọn thư mục repo"})
+	return runtime.OpenDirectoryDialog(ctx, runtime.OpenDialogOptions{Title: "Chọn thư mục repo"})
 }
 
 func (a *App) OpenRepo(path string) (RepoInfo, error) { return a.open(path, "") }
@@ -282,7 +306,11 @@ func (a *App) open(path string, forced vcs.Kind) (RepoInfo, error) {
 	if a.watch != nil {
 		ctx, cancel := context.WithCancel(a.root)
 		or.cancelWatch = cancel
-		go a.watch(ctx, root, func() { a.changed(id) })
+		watchFn := a.watch
+		go func() {
+			defer recoverLog("watch " + root)
+			watchFn(ctx, root, func() { a.changed(id) })
+		}()
 	}
 	return info, nil
 }
@@ -326,6 +354,12 @@ func (a *App) CloseRepo(id string) {
 		return
 	}
 	delete(a.repos, id)
+	// Cancel the repo's fetch/pull/push first; each still emits its op:done.
+	for _, op := range a.ops {
+		if op.repoID == id {
+			op.cancel()
+		}
+	}
 	closeRepo(r)
 	a.set.OpenTabs = removeFold(a.set.OpenTabs, r.info.Root)
 	_ = a.saveLocked()
@@ -411,7 +445,7 @@ func (a *App) withRepo(id string, mutate bool, fn func(ctx context.Context, r vc
 	}
 	ctx, cancel := context.WithTimeout(a.root, timeout)
 	defer cancel()
-	if err := fn(ctx, r); err != nil {
+	if err := callSafe(func() error { return fn(ctx, r) }); err != nil {
 		return err
 	}
 	if mutate {

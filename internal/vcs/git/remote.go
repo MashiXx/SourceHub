@@ -11,9 +11,10 @@ import (
 
 // Errors returned before git is invoked, so the UI can show a clear message.
 var (
-	ErrNoUpstream = errors.New("Nhánh hiện tại chưa theo dõi nhánh remote nào")
-	ErrNoRemote   = errors.New("Repo chưa có remote")
-	ErrDetached   = errors.New("Đang ở trạng thái detached HEAD")
+	ErrNoUpstream      = errors.New("Nhánh hiện tại chưa theo dõi nhánh remote nào")
+	ErrNoRemote        = errors.New("Repo chưa có remote")
+	ErrDetached        = errors.New("Đang ở trạng thái detached HEAD")
+	ErrAmbiguousRemote = errors.New("Repo có nhiều remote nhưng không có 'origin' — hãy đặt upstream cho nhánh")
 )
 
 // Fetch downloads from all remotes and prunes deleted remote branches.
@@ -40,35 +41,114 @@ func (r *Repo) Pull(ctx context.Context, o vcs.PullOptions, progress func(string
 	return r.stream(ctx, progress, "pull", "--progress", mode)
 }
 
-// Push pushes the current branch. Without an upstream it pushes to "origin"
-// (or the only remote; with several remotes and no "origin", the first one
-// listed by `git remote`, i.e. alphabetical) and sets the upstream.
+// Push pushes the current branch, always with an explicit
+// `<remote> HEAD:<dest-ref>` refspec so push.default can never widen it to
+// other branches. With an upstream (branch.<b>.remote / branch.<b>.merge) it
+// pushes there, even when the upstream branch has a different name. Without
+// one it pushes to "origin" (or the only remote) and sets the upstream.
+// Force uses an explicit lease on the destination ref only, plus
+// --force-if-includes.
 func (r *Repo) Push(ctx context.Context, o vcs.PushOptions, progress func(string)) error {
 	branch, err := r.currentBranch(ctx)
 	if err != nil {
 		return err
 	}
-	up, err := r.upstream(ctx)
+	remote, dest, err := r.upstreamConfig(ctx, branch)
 	if err != nil {
 		return err
 	}
-	if up != "" {
-		args := []string{"push", "--progress"}
-		if o.ForceWithLease {
-			args = append(args, "--force-with-lease")
+	setUpstream := false
+	var trackRef string
+	if remote != "" && dest != "" {
+		// Remote-tracking ref of the upstream (e.g. refs/remotes/origin/main);
+		// "" when it can't be resolved (never fetched / pruned).
+		trackRef, err = r.upstreamTrackingRef(ctx)
+		if err != nil {
+			return err
 		}
-		return r.stream(ctx, progress, args...)
+	} else {
+		if remote, err = r.defaultRemote(ctx); err != nil {
+			return err
+		}
+		dest = "refs/heads/" + branch
+		trackRef = "refs/remotes/" + remote + "/" + branch
+		setUpstream = true
 	}
-	remote, err := r.defaultRemote(ctx)
-	if err != nil {
-		return err
-	}
+
 	args := []string{"push", "--progress"}
 	if o.ForceWithLease {
-		args = append(args, "--force-with-lease")
+		expect := ""
+		if trackRef != "" {
+			if expect, err = r.resolveRef(ctx, trackRef); err != nil {
+				return err
+			}
+		}
+		// An empty expectation means "the remote ref must not exist yet".
+		args = append(args, "--force-with-lease="+dest+":"+expect, "--force-if-includes")
 	}
-	args = append(args, "-u", remote, "HEAD:refs/heads/"+branch)
+	if setUpstream {
+		args = append(args, "-u")
+	}
+	args = append(args, remote, "HEAD:"+dest)
 	return r.stream(ctx, progress, args...)
+}
+
+// upstreamConfig returns branch.<b>.remote and branch.<b>.merge (a full ref such
+// as refs/heads/main), or "", "" when the branch has no upstream configured.
+func (r *Repo) upstreamConfig(ctx context.Context, branch string) (remote, merge string, err error) {
+	if remote, err = r.configValue(ctx, "branch."+branch+".remote"); err != nil {
+		return "", "", err
+	}
+	if merge, err = r.configValue(ctx, "branch."+branch+".merge"); err != nil {
+		return "", "", err
+	}
+	if remote == "" || merge == "" {
+		return "", "", nil
+	}
+	if !strings.HasPrefix(merge, "refs/") {
+		merge = "refs/heads/" + merge
+	}
+	return remote, merge, nil
+}
+
+// configValue returns a git config value, or "" if it is unset.
+func (r *Repo) configValue(ctx context.Context, key string) (string, error) {
+	out, err := r.read(ctx, "config", "--get", key)
+	if err != nil {
+		var ce *execx.CmdError
+		if errors.As(err, &ce) && ce.ExitCode == 1 && ctx.Err() == nil {
+			return "", nil
+		}
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// upstreamTrackingRef returns the full name of the current branch's
+// remote-tracking ref, or "" if it doesn't resolve.
+func (r *Repo) upstreamTrackingRef(ctx context.Context) (string, error) {
+	out, err := r.read(ctx, "rev-parse", "--symbolic-full-name", "@{u}")
+	if err != nil {
+		var ce *execx.CmdError
+		if errors.As(err, &ce) && ctx.Err() == nil {
+			return "", nil
+		}
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// resolveRef returns the object id of ref, or "" if it doesn't exist.
+func (r *Repo) resolveRef(ctx context.Context, ref string) (string, error) {
+	out, err := r.read(ctx, "rev-parse", "--verify", "-q", ref)
+	if err != nil {
+		var ce *execx.CmdError
+		if errors.As(err, &ce) && ctx.Err() == nil {
+			return "", nil
+		}
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
 }
 
 // currentBranch returns the checked-out branch name, or ErrDetached.
@@ -101,7 +181,8 @@ func (r *Repo) upstream(ctx context.Context) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-// defaultRemote picks "origin" if present, else the first configured remote.
+// defaultRemote picks "origin" if present, else the only remote. Several
+// remotes without "origin" → ErrAmbiguousRemote; none → ErrNoRemote.
 func (r *Repo) defaultRemote(ctx context.Context) (string, error) {
 	out, err := r.read(ctx, "remote")
 	if err != nil {
@@ -116,8 +197,12 @@ func (r *Repo) defaultRemote(ctx context.Context) (string, error) {
 			remotes = append(remotes, l)
 		}
 	}
-	if len(remotes) == 0 {
+	switch len(remotes) {
+	case 0:
 		return "", ErrNoRemote
+	case 1:
+		return remotes[0], nil
+	default:
+		return "", ErrAmbiguousRemote
 	}
-	return remotes[0], nil
 }

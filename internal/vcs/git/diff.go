@@ -118,10 +118,17 @@ func (r *Repo) sideRead(ctx context.Context, s diffSide) ([]byte, error) {
 	if s.disk != "" {
 		return os.ReadFile(s.disk)
 	}
-	out, err := r.read(ctx, "cat-file", "blob", s.spec)
+	// --filters applies smudge/EOL/working-tree-encoding conversion so every
+	// side is compared in its working-file form (no spurious CRLF diffs).
+	out, err := r.read(ctx, "cat-file", "--filters", s.spec)
 	if err != nil {
 		if missingObject(ctx, err) { // e.g. spec names a tree or submodule
 			return nil, nil
+		}
+		// A filter can fail (e.g. LFS repo without git-lfs installed):
+		// fall back to the raw blob rather than failing the whole diff.
+		if raw, rawErr := r.read(ctx, "cat-file", "blob", s.spec); rawErr == nil {
+			return raw, nil
 		}
 		return nil, err
 	}

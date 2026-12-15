@@ -3,11 +3,43 @@ package app
 import (
 	"context"
 	"fmt"
+	"log"
+	"runtime/debug"
 
 	"sourcehub/internal/vcs"
 )
 
 type opFunc func(ctx context.Context, r vcs.Repository, progress func(string)) error
+
+// runningOp is a fetch/pull/push in flight.
+type runningOp struct {
+	repoID string
+	cancel context.CancelFunc
+}
+
+// panicError is returned by callSafe when fn panicked.
+type panicError struct{ v any }
+
+func (e *panicError) Error() string { return fmt.Sprintf("lỗi nội bộ: %v", e.v) }
+
+// callSafe runs fn and turns a panic into an error so a backend bug cannot
+// crash the app.
+func callSafe(fn func() error) (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			log.Printf("panic: %v\n%s", v, debug.Stack())
+			err = &panicError{v}
+		}
+	}()
+	return fn()
+}
+
+// recoverLog swallows and logs a panic in a background goroutine.
+func recoverLog(what string) {
+	if v := recover(); v != nil {
+		log.Printf("panic in %s: %v\n%s", what, v, debug.Stack())
+	}
+}
 
 func (a *App) StartFetch(id string) string {
 	return a.startOp(id, "fetch", func(ctx context.Context, r vcs.Repository, p func(string)) error {
@@ -30,15 +62,16 @@ func (a *App) StartPush(id string, forceWithLease bool) string {
 // CancelOp cancels a running fetch/pull/push; unknown or finished ops are ignored.
 func (a *App) CancelOp(opID string) {
 	a.mu.Lock()
-	cancel := a.ops[opID]
+	op := a.ops[opID]
 	a.mu.Unlock()
-	if cancel != nil {
-		cancel()
+	if op != nil {
+		op.cancel()
 	}
 }
 
 // startOp runs fn in the background and returns its op ID. Progress lines are
-// emitted as op:progress; completion as op:done followed by repo:changed.
+// emitted as op:progress; completion as op:done followed by repo:changed (if
+// the repo is still open). Closing the repo or shutting down cancels the op.
 func (a *App) startOp(id, kind string, fn opFunc) string {
 	a.mu.Lock()
 	a.opSeq++
@@ -51,17 +84,20 @@ func (a *App) startOp(id, kind string, fn opFunc) string {
 		return opID
 	}
 	ctx, cancel := context.WithCancel(a.root)
-	a.ops[opID] = cancel
+	a.ops[opID] = &runningOp{repoID: id, cancel: cancel}
 	repo := or.repo
 	a.mu.Unlock()
 
 	go func() {
-		err := fn(ctx, repo, func(line string) {
-			a.send(EventOpProgress, OpProgress{OpID: opID, RepoID: id, Line: line})
+		defer recoverLog("op " + opID) // emit callbacks must not crash the app either
+		err := callSafe(func() error {
+			return fn(ctx, repo, func(line string) {
+				a.send(EventOpProgress, OpProgress{OpID: opID, RepoID: id, Line: line})
+			})
 		})
 		msg := ""
 		if err != nil {
-			if ctx.Err() != nil {
+			if _, panicked := err.(*panicError); ctx.Err() != nil && !panicked {
 				msg = "canceled"
 			} else {
 				msg = err.Error()
@@ -70,9 +106,12 @@ func (a *App) startOp(id, kind string, fn opFunc) string {
 		cancel()
 		a.mu.Lock()
 		delete(a.ops, opID)
+		_, stillOpen := a.repos[id]
 		a.mu.Unlock()
 		a.send(EventOpDone, OpDone{OpID: opID, RepoID: id, Kind: kind, Error: msg})
-		a.changed(id)
+		if stillOpen {
+			a.changed(id)
+		}
 	}()
 	return opID
 }

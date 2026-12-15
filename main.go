@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"embed"
+	"sync/atomic"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -17,12 +18,14 @@ import (
 var assets embed.FS
 
 func main() {
-	var wailsCtx context.Context
+	// Written once in OnStartup, read by emit from op/watch goroutines.
+	var wailsCtx atomic.Pointer[context.Context]
 	a := app.NewApp(settings.DefaultPath(), func(name string, data any) {
-		if wailsCtx != nil {
-			runtime.EventsEmit(wailsCtx, name, data)
+		if ctx := wailsCtx.Load(); ctx != nil {
+			runtime.EventsEmit(*ctx, name, data)
 		}
 	})
+	startup, shutdown := app.Lifecycle(a)
 
 	err := wails.Run(&options.App{
 		Title:            "SourceHub",
@@ -33,10 +36,10 @@ func main() {
 		AssetServer:      &assetserver.Options{Assets: assets},
 		BackgroundColour: &options.RGBA{R: 0x1e, G: 0x1f, B: 0x22, A: 255},
 		OnStartup: func(ctx context.Context) {
-			wailsCtx = ctx
-			a.Startup(ctx)
+			wailsCtx.Store(&ctx)
+			startup(ctx)
 		},
-		OnShutdown: a.Shutdown,
+		OnShutdown: shutdown,
 		Bind:       []interface{}{a},
 	})
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -133,5 +134,104 @@ func TestWatchIgnoreFunc(t *testing.T) {
 	write(t, filepath.Join(root, "visible.txt"))
 	if !waitFor(n, 1, 2*time.Second) {
 		t.Fatal("write in root did not trigger onChange")
+	}
+}
+
+func TestWatchAllowsRenamingSubdir(t *testing.T) {
+	root := t.TempDir()
+	a := filepath.Join(root, "a", "deep")
+	if err := os.MkdirAll(a, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(a, "f.txt"))
+	n := startWatch(t, root, nil, 100*time.Millisecond)
+
+	if err := os.Rename(filepath.Join(root, "a"), filepath.Join(root, "a2")); err != nil {
+		t.Fatalf("rename while watching: %v", err)
+	}
+	if !waitFor(n, 1, 2*time.Second) {
+		t.Fatal("rename did not trigger onChange")
+	}
+	// The renamed tree is still watched.
+	time.Sleep(300 * time.Millisecond)
+	n.Store(0)
+	write(t, filepath.Join(root, "a2", "deep", "g.txt"))
+	if !waitFor(n, 1, 2*time.Second) {
+		t.Fatal("write in renamed dir did not trigger onChange")
+	}
+}
+
+func TestWatchMaxWait(t *testing.T) {
+	root := t.TempDir()
+	n := startWatch(t, root, nil, 300*time.Millisecond)
+	f := filepath.Join(root, "busy.txt")
+	stop := time.Now().Add(3 * time.Second)
+	for time.Now().Before(stop) {
+		write(t, f)
+		time.Sleep(100 * time.Millisecond)
+	}
+	if c := n.Load(); c < 1 {
+		t.Fatalf("continuous writes starved onChange: %d calls before writes stopped", c)
+	}
+}
+
+func TestWatchAlwaysIgnoresNodeModules(t *testing.T) {
+	root := t.TempDir()
+	nm := filepath.Join(root, "web", "node_modules", "pkg")
+	if err := os.MkdirAll(nm, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	n := startWatch(t, root, nil, 100*time.Millisecond)
+	write(t, filepath.Join(nm, "a.js"))
+	time.Sleep(1 * time.Second)
+	if c := n.Load(); c != 0 {
+		t.Fatalf("node_modules write triggered %d calls", c)
+	}
+}
+
+func gitCmd(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+func TestWatchWorktreeGitDir(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+	base := t.TempDir()
+	main := filepath.Join(base, "main")
+	wt := filepath.Join(base, "wt")
+	gitCmd(t, base, "init", "-q", "-b", "main", main)
+	gitCmd(t, main, "commit", "-q", "--allow-empty", "-m", "init")
+	gitCmd(t, main, "worktree", "add", "-q", "-b", "wtb", wt)
+	if fi, err := os.Stat(filepath.Join(wt, ".git")); err != nil || fi.IsDir() {
+		t.Fatalf("worktree .git should be a file: %v", err)
+	}
+	n := startWatch(t, wt, nil, 100*time.Millisecond)
+
+	// HEAD of the worktree lives in main/.git/worktrees/wt/HEAD.
+	gitCmd(t, wt, "symbolic-ref", "HEAD", "refs/heads/other")
+	if !waitFor(n, 1, 3*time.Second) {
+		t.Fatal("worktree HEAD change did not trigger onChange")
+	}
+	time.Sleep(300 * time.Millisecond)
+
+	// Branch refs live in the common dir (main/.git/refs).
+	before := n.Load()
+	gitCmd(t, wt, "branch", "newbranch", "main")
+	if !waitFor(n, before+1, 3*time.Second) {
+		t.Fatal("ref creation in common dir did not trigger onChange")
+	}
+	time.Sleep(300 * time.Millisecond)
+
+	// Index of the worktree gitdir.
+	before = n.Load()
+	write(t, filepath.Join(main, ".git", "worktrees", "wt", "index"))
+	if !waitFor(n, before+1, 3*time.Second) {
+		t.Fatal("worktree index write did not trigger onChange")
 	}
 }

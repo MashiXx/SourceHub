@@ -2,6 +2,7 @@ package git
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -39,5 +40,16 @@ func TestFindGitNotFound(t *testing.T) {
 	lookPath = func(string) (string, error) { return "", errors.New("nope") }
 	if _, _, err := FindGit(); !errors.Is(err, ErrGitNotFound) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestVersionOfRealGit(t *testing.T) {
+	path, err := lookPath("git")
+	if err != nil {
+		t.Skip("git not on PATH")
+	}
+	out, err := versionOf(path)
+	if err != nil || !strings.HasPrefix(out, "git version") {
+		t.Fatalf("versionOf = %q, %v", out, err)
 	}
 }

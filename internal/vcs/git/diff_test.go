@@ -167,3 +167,25 @@ func TestFileDiffUnicodePath(t *testing.T) {
 		t.Fatalf("commit files = %#v, %v", files, err)
 	}
 }
+
+func TestFileDiffAutocrlfNoSpuriousChange(t *testing.T) {
+	dir, run := newTestRepo(t)
+	writeFile(t, dir, "f.txt", "one\ntwo\n")
+	run("add", "-A")
+	run("commit", "-q", "-m", "lf")
+	run("config", "core.autocrlf", "true")
+	if err := os.Remove(filepath.Join(dir, "f.txt")); err != nil {
+		t.Fatal(err)
+	}
+	run("checkout", "--", "f.txt")
+	if b, _ := os.ReadFile(filepath.Join(dir, "f.txt")); string(b) != "one\r\ntwo\r\n" {
+		t.Fatalf("checked-out file = %q, want CRLF", b)
+	}
+	d, err := openTest(t, dir).FileDiff(bg, vcs.DiffRequest{Path: "f.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Old != d.New {
+		t.Fatalf("spurious diff: old %q new %q", d.Old, d.New)
+	}
+}

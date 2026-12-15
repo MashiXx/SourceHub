@@ -234,3 +234,107 @@ func TestFetchCancel(t *testing.T) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
 }
+
+func remoteRef(t *testing.T, bare, ref string) string {
+	t.Helper()
+	return strings.TrimSpace(gitIn(t, bare)("rev-parse", ref))
+}
+
+// With push.default=matching a bare `push --force-with-lease` also force-pushes
+// every other matching branch, e.g. a stale local main over a colleague's work.
+func TestForcePushDoesNotTouchOtherBranches(t *testing.T) {
+	bare := seededRemote(t)
+	dirA, runA := cloneOf(t, bare)
+	runA("config", "push.default", "matching")
+	runA("checkout", "-q", "-b", "feature")
+	commitFile(t, dirA, runA, "f.txt", "f1\n", "feature 1")
+	a := openTest(t, dirA)
+	if err := a.Push(bg, vcs.PushOptions{}, nil); err != nil {
+		t.Fatalf("first Push: %v", err)
+	}
+
+	// A colleague advances main; A fetches but keeps a stale local main.
+	dirB, runB := cloneOf(t, bare)
+	commitFile(t, dirB, runB, "b.txt", "b\n", "colleague")
+	runB("push", "-q", "origin", "main")
+	colleague := remoteRef(t, bare, "refs/heads/main")
+	runA("fetch", "-q", "origin")
+
+	writeFile(t, dirA, "f.txt", "f2\n")
+	runA("add", "-A")
+	runA("commit", "-q", "--amend", "-m", "feature 1 amended")
+	if err := a.Push(bg, vcs.PushOptions{ForceWithLease: true}, nil); err != nil {
+		t.Fatalf("force Push: %v", err)
+	}
+	if got := remoteRef(t, bare, "refs/heads/main"); got != colleague {
+		t.Fatalf("remote main = %s, want colleague's %s (was overwritten)", got, colleague)
+	}
+	if got, want := remoteRef(t, bare, "refs/heads/feature"), strings.TrimSpace(runA("rev-parse", "HEAD")); got != want {
+		t.Fatalf("remote feature = %s, want %s", got, want)
+	}
+}
+
+// Force push must fail when the remote moved since our last fetch.
+func TestForcePushLeaseRejectsUnseenRemoteWork(t *testing.T) {
+	bare := seededRemote(t)
+	dirA, runA := cloneOf(t, bare)
+	dirB, runB := cloneOf(t, bare)
+	commitFile(t, dirB, runB, "b.txt", "b\n", "colleague")
+	runB("push", "-q", "origin", "main")
+	colleague := remoteRef(t, bare, "refs/heads/main")
+
+	commitFile(t, dirA, runA, "a2.txt", "a\n", "mine")
+	if err := openTest(t, dirA).Push(bg, vcs.PushOptions{ForceWithLease: true}, nil); err == nil {
+		t.Fatal("force Push succeeded over unseen remote work")
+	}
+	if got := remoteRef(t, bare, "refs/heads/main"); got != colleague {
+		t.Fatalf("remote main = %s, want %s", got, colleague)
+	}
+}
+
+// `git checkout -b fix origin/main`: local name differs from upstream branch.
+func TestPushUpstreamDifferentName(t *testing.T) {
+	bare := seededRemote(t)
+	dir, run := cloneOf(t, bare)
+	run("checkout", "-q", "-b", "fix", "--track", "origin/main")
+	commitFile(t, dir, run, "fix.txt", "fix\n", "fix")
+	if err := openTest(t, dir).Push(bg, vcs.PushOptions{}, nil); err != nil {
+		t.Fatalf("Push: %v", err)
+	}
+	if got, want := remoteRef(t, bare, "refs/heads/main"), strings.TrimSpace(run("rev-parse", "HEAD")); got != want {
+		t.Fatalf("remote main = %s, want %s", got, want)
+	}
+	if out := gitIn(t, bare)("branch", "--list", "fix"); strings.TrimSpace(out) != "" {
+		t.Fatalf("unexpected remote branch fix: %q", out)
+	}
+}
+
+func TestDefaultRemote(t *testing.T) {
+	dir, run := newTestRepo(t)
+	r := openTest(t, dir)
+	if _, err := r.defaultRemote(bg); !errors.Is(err, ErrNoRemote) {
+		t.Fatalf("no remotes: err = %v, want ErrNoRemote", err)
+	}
+	run("remote", "add", "up", newBare(t))
+	if got, err := r.defaultRemote(bg); err != nil || got != "up" {
+		t.Fatalf("one remote: %q, %v", got, err)
+	}
+	run("remote", "add", "alpha", newBare(t))
+	if _, err := r.defaultRemote(bg); !errors.Is(err, ErrAmbiguousRemote) {
+		t.Fatalf("two remotes: err = %v, want ErrAmbiguousRemote", err)
+	}
+	run("remote", "add", "origin", newBare(t))
+	if got, err := r.defaultRemote(bg); err != nil || got != "origin" {
+		t.Fatalf("with origin: %q, %v", got, err)
+	}
+}
+
+func TestPushAmbiguousRemote(t *testing.T) {
+	dir, run := newTestRepo(t)
+	commitFile(t, dir, run, "a.txt", "a\n", "init")
+	run("remote", "add", "up", newBare(t))
+	run("remote", "add", "alpha", newBare(t))
+	if err := openTest(t, dir).Push(bg, vcs.PushOptions{}, nil); !errors.Is(err, ErrAmbiguousRemote) {
+		t.Fatalf("err = %v, want ErrAmbiguousRemote", err)
+	}
+}

@@ -4,6 +4,9 @@ package git
 import (
 	"context"
 	"errors"
+	"os"
+	"strings"
+	"time"
 
 	"sourcehub/internal/execx"
 	"sourcehub/internal/vcs"
@@ -20,13 +23,24 @@ type Repo struct {
 
 var _ vcs.Repository = (*Repo)(nil)
 
+// sshCommand makes ssh fail fast instead of waiting on a prompt nobody can
+// see (passphrase, unknown host key); new host keys are accepted, changed ones rejected.
+const sshCommand = "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new"
+
 // NewRunner returns a Runner for the given git binary with the env every git call needs.
+// GIT_SSH_COMMAND (batch-mode ssh, so a hidden prompt can never hang) is only
+// set when the user has not chosen an ssh via GIT_SSH_COMMAND, GIT_SSH or a
+// global/system core.sshCommand (the env var would override that setting).
 func NewRunner(bin string) execx.Runner {
-	return execx.Runner{Bin: bin, Env: []string{
+	env := []string{
 		"GIT_TERMINAL_PROMPT=0",
 		"LC_ALL=C",
 		"LANGUAGE=C",
-	}}
+	}
+	if os.Getenv("GIT_SSH_COMMAND") == "" && os.Getenv("GIT_SSH") == "" && !userSSHCommand(bin) {
+		env = append(env, "GIT_SSH_COMMAND="+sshCommand)
+	}
+	return execx.Runner{Bin: bin, Env: env}
 }
 
 // Open returns a Repo for root (the working-tree top level).
@@ -40,7 +54,7 @@ func (r *Repo) Capabilities() vcs.Capabilities {
 	return vcs.Capabilities{Staging: true, Stash: true, Rebase: true}
 }
 
-// Close releases the write queue.
+// Close releases the write queue; later writes fail with execx.ErrQueueClosed.
 func (r *Repo) Close() { r.queue.Close() }
 
 var baseArgs = []string{"-c", "core.quotepath=false", "-c", "color.ui=false"}
@@ -59,7 +73,7 @@ func (r *Repo) read(ctx context.Context, args ...string) ([]byte, error) {
 // write runs a mutating git command through the repo's queue.
 func (r *Repo) write(ctx context.Context, args ...string) ([]byte, error) {
 	var out []byte
-	err := r.queue.Do(func() error {
+	err := r.queue.DoCtx(ctx, func() error {
 		var e error
 		out, e = r.runner.Run(ctx, r.root, withBase(args)...)
 		return e
@@ -70,7 +84,7 @@ func (r *Repo) write(ctx context.Context, args ...string) ([]byte, error) {
 // writeInput is write with stdin.
 func (r *Repo) writeInput(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
 	var out []byte
-	err := r.queue.Do(func() error {
+	err := r.queue.DoCtx(ctx, func() error {
 		var e error
 		out, e = r.runner.RunInput(ctx, r.root, stdin, withBase(args)...)
 		return e
@@ -80,7 +94,16 @@ func (r *Repo) writeInput(ctx context.Context, stdin []byte, args ...string) ([]
 
 // stream runs a long mutating command through the queue, reporting progress lines.
 func (r *Repo) stream(ctx context.Context, progress func(string), args ...string) error {
-	return r.queue.Do(func() error {
+	return r.queue.DoCtx(ctx, func() error {
 		return r.runner.Stream(ctx, r.root, progress, withBase(args)...)
 	})
+}
+
+// userSSHCommand reports whether core.sshCommand is set in global/system config.
+// Replaceable in tests.
+var userSSHCommand = func(bin string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := execx.Runner{Bin: bin}.Run(ctx, "", "config", "--get", "core.sshCommand")
+	return err == nil && strings.TrimSpace(string(out)) != ""
 }

@@ -3,7 +3,6 @@
 import {vcs} from '../models';
 import {settings} from '../models';
 import {app} from '../models';
-import {context} from '../models';
 
 export function Branches(arg1:string):Promise<Array<vcs.Branch>>;
 
@@ -46,8 +45,6 @@ export function StartFetch(arg1:string):Promise<string>;
 export function StartPull(arg1:string,arg2:boolean):Promise<string>;
 
 export function StartPush(arg1:string,arg2:boolean):Promise<string>;
-
-export function Startup(arg1:context.Context):Promise<void>;
 
 export function Status(arg1:string):Promise<vcs.Status>;
 

@@ -1,0 +1,380 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"sourcehub/internal/settings"
+	"sourcehub/internal/vcs"
+)
+
+// fakeRepo implements vcs.Repository; fetch is overridable.
+type fakeRepo struct {
+	root   string
+	fetch  func(ctx context.Context, progress func(string)) error
+	closed bool
+}
+
+func (f *fakeRepo) Kind() vcs.Kind                 { return vcs.KindGit }
+func (f *fakeRepo) Root() string                   { return f.root }
+func (f *fakeRepo) Capabilities() vcs.Capabilities { return vcs.Capabilities{Staging: true} }
+func (f *fakeRepo) Status(context.Context) (vcs.Status, error) {
+	return vcs.Status{Branch: "main"}, nil
+}
+func (f *fakeRepo) Stage(context.Context, []string) error           { return nil }
+func (f *fakeRepo) Unstage(context.Context, []string) error         { return nil }
+func (f *fakeRepo) Discard(context.Context, []vcs.FileChange) error { return nil }
+func (f *fakeRepo) Commit(context.Context, string, bool) error      { return nil }
+func (f *fakeRepo) HeadMessage(context.Context) (string, error)     { return "", nil }
+func (f *fakeRepo) Log(context.Context, vcs.LogQuery) ([]vcs.Commit, error) {
+	return nil, nil
+}
+func (f *fakeRepo) CommitFiles(context.Context, string) ([]vcs.FileChange, error) {
+	return nil, nil
+}
+func (f *fakeRepo) FileDiff(context.Context, vcs.DiffRequest) (vcs.FileDiff, error) {
+	return vcs.FileDiff{}, nil
+}
+func (f *fakeRepo) Branches(context.Context) ([]vcs.Branch, error) { return nil, nil }
+func (f *fakeRepo) Fetch(ctx context.Context, p func(string)) error {
+	if f.fetch != nil {
+		return f.fetch(ctx, p)
+	}
+	return nil
+}
+func (f *fakeRepo) Pull(context.Context, vcs.PullOptions, func(string)) error { return nil }
+func (f *fakeRepo) Push(context.Context, vcs.PushOptions, func(string)) error { return nil }
+func (f *fakeRepo) Close()                                                    { f.closed = true }
+
+type event struct {
+	name string
+	data any
+}
+
+type recorder struct {
+	mu     sync.Mutex
+	events []event
+	ch     chan event
+}
+
+func newRecorder() *recorder { return &recorder{ch: make(chan event, 100)} }
+
+func (r *recorder) emit(name string, data any) {
+	r.mu.Lock()
+	r.events = append(r.events, event{name, data})
+	r.mu.Unlock()
+	r.ch <- event{name, data}
+}
+
+func (r *recorder) next(t *testing.T) event {
+	t.Helper()
+	select {
+	case e := <-r.ch:
+		return e
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for event")
+		return event{}
+	}
+}
+
+// newTestApp returns an App with a fake repo opener and no watcher.
+func newTestApp(t *testing.T) (*App, *recorder, string, map[string]*fakeRepo) {
+	t.Helper()
+	settingsPath := filepath.Join(t.TempDir(), "settings.json")
+	rec := newRecorder()
+	a := NewApp(settingsPath, rec.emit)
+	t.Cleanup(func() { a.Shutdown(context.Background()) })
+	fakes := map[string]*fakeRepo{}
+	var mu sync.Mutex
+	a.openRepo = func(root string, kind vcs.Kind) (vcs.Repository, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		f := &fakeRepo{root: root}
+		fakes[root] = f
+		return f, nil
+	}
+	a.watch = nil
+	return a, rec, settingsPath, fakes
+}
+
+func makeRepoDir(t *testing.T, markers ...string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, m := range markers {
+		if err := os.Mkdir(filepath.Join(dir, m), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func TestOpenRepoTwiceSameID(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+	settingsPath := filepath.Join(t.TempDir(), "settings.json")
+	a := NewApp(settingsPath, nil)
+	a.watch = nil
+	t.Cleanup(func() { a.Shutdown(context.Background()) })
+	dir := t.TempDir()
+	if out, err := exec.Command("git", "init", "-q", dir).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	sub := filepath.Join(dir, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	i1, err := a.OpenRepo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i2, err := a.OpenRepo(sub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i1.ID != i2.ID || i1.ID != strings.ToLower(filepath.Clean(dir)) {
+		t.Fatalf("ids differ: %q %q", i1.ID, i2.ID)
+	}
+	if i1.Kind != vcs.KindGit || !i1.Capabilities.Staging || i1.Name != filepath.Base(dir) {
+		t.Fatalf("info %+v", i1)
+	}
+	if tabs := a.GetSettings().OpenTabs; len(tabs) != 1 {
+		t.Fatalf("tabs = %v", tabs)
+	}
+	if _, err := a.Status(i1.ID); err != nil {
+		t.Fatalf("status on real repo: %v", err)
+	}
+}
+
+func TestOpenNonRepo(t *testing.T) {
+	a, _, _, _ := newTestApp(t)
+	_, err := a.OpenRepo(t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "không phải repo") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestOpenAmbiguousThenChoose(t *testing.T) {
+	a, _, settingsPath, _ := newTestApp(t)
+	dir := makeRepoDir(t, ".git", ".svn")
+	_, err := a.OpenRepo(dir)
+	if err == nil || !strings.HasPrefix(err.Error(), "ambiguous:") {
+		t.Fatalf("err = %v", err)
+	}
+	if got := strings.TrimPrefix(err.Error(), "ambiguous:"); got != filepath.Clean(dir) {
+		t.Fatalf("root in error = %q", got)
+	}
+	info, err := a.OpenRepoAs(dir, vcs.KindGit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.CloseRepo(info.ID)
+	if _, err := a.OpenRepo(dir); err != nil {
+		t.Fatalf("second open asked again: %v", err)
+	}
+	s, err := settings.Load(settingsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.KindChoice[filepath.Clean(dir)] != vcs.KindGit {
+		t.Fatalf("KindChoice = %v", s.KindChoice)
+	}
+}
+
+func TestOpenSVNNotSupported(t *testing.T) {
+	a, _, _, _ := newTestApp(t)
+	dir := makeRepoDir(t, ".svn")
+	_, err := a.OpenRepo(dir)
+	if err == nil || err.Error() != "SVN sẽ được hỗ trợ ở phiên bản sau" {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestOpenGitMissing(t *testing.T) {
+	settingsPath := filepath.Join(t.TempDir(), "settings.json")
+	a := NewApp(settingsPath, nil)
+	a.watch = nil
+	a.findGit = func() (string, string, error) { return "", "", errors.New("không tìm thấy git") }
+	_, err := a.OpenRepo(makeRepoDir(t, ".git"))
+	if err == nil || !strings.Contains(err.Error(), "không tìm thấy git") {
+		t.Fatalf("err = %v", err)
+	}
+	if gi := a.GitInfo(); gi.OK || gi.Error == "" {
+		t.Fatalf("GitInfo = %+v", gi)
+	}
+}
+
+func TestOpenRecordsRecentAndTabs(t *testing.T) {
+	a, _, settingsPath, _ := newTestApp(t)
+	d1 := makeRepoDir(t, ".git")
+	d2 := makeRepoDir(t, ".git")
+	if _, err := a.OpenRepo(d1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.OpenRepo(d2); err != nil {
+		t.Fatal(err)
+	}
+	s, err := settings.Load(settingsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.OpenTabs) != 2 || s.OpenTabs[0] != d1 || s.OpenTabs[1] != d2 {
+		t.Fatalf("OpenTabs = %v", s.OpenTabs)
+	}
+	if len(s.Recent) != 2 || s.Recent[0].Path != d2 || s.Recent[0].Name != filepath.Base(d2) ||
+		s.Recent[0].Kind != vcs.KindGit || s.Recent[0].OpenedAt == 0 {
+		t.Fatalf("Recent = %+v", s.Recent)
+	}
+	if r := a.RecentRepos(); len(r) != 2 {
+		t.Fatalf("RecentRepos = %v", r)
+	}
+
+	// A fresh App restores the tabs; a vanished folder is dropped.
+	if err := os.RemoveAll(filepath.Join(d1, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	b := NewApp(settingsPath, nil)
+	b.openRepo = a.openRepo
+	b.watch = nil
+	infos := b.RestoreTabs()
+	if len(infos) != 1 || infos[0].Root != d2 {
+		t.Fatalf("restored %+v", infos)
+	}
+	if tabs := b.GetSettings().OpenTabs; len(tabs) != 1 || tabs[0] != d2 {
+		t.Fatalf("tabs after restore = %v", tabs)
+	}
+}
+
+func TestCloseRepoRemovesTab(t *testing.T) {
+	a, _, settingsPath, fakes := newTestApp(t)
+	dir := makeRepoDir(t, ".git")
+	info, err := a.OpenRepo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.CloseRepo(info.ID)
+	if !fakes[dir].closed {
+		t.Fatal("repo not closed")
+	}
+	s, err := settings.Load(settingsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.OpenTabs) != 0 {
+		t.Fatalf("OpenTabs = %v", s.OpenTabs)
+	}
+	if _, err := a.Status(info.ID); err == nil {
+		t.Fatal("status after close should fail")
+	}
+}
+
+func TestOpEmitsDoneAndChanged(t *testing.T) {
+	a, rec, _, fakes := newTestApp(t)
+	dir := makeRepoDir(t, ".git")
+	info, err := a.OpenRepo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fakes[dir].fetch = func(ctx context.Context, p func(string)) error {
+		p("Receiving objects: 100%")
+		return nil
+	}
+	opID := a.StartFetch(info.ID)
+	if opID == "" {
+		t.Fatal("empty op id")
+	}
+	e := rec.next(t)
+	if e.name != EventOpProgress || e.data.(OpProgress) != (OpProgress{OpID: opID, RepoID: info.ID, Line: "Receiving objects: 100%"}) {
+		t.Fatalf("progress event = %+v", e)
+	}
+	e = rec.next(t)
+	if e.name != EventOpDone || e.data.(OpDone) != (OpDone{OpID: opID, RepoID: info.ID, Kind: "fetch"}) {
+		t.Fatalf("done event = %+v", e)
+	}
+	e = rec.next(t)
+	if e.name != EventRepoChanged || e.data.(RepoChanged).RepoID != info.ID {
+		t.Fatalf("changed event = %+v", e)
+	}
+}
+
+func TestCancelOpEmitsCanceled(t *testing.T) {
+	a, rec, _, fakes := newTestApp(t)
+	dir := makeRepoDir(t, ".git")
+	info, err := a.OpenRepo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	fakes[dir].fetch = func(ctx context.Context, p func(string)) error {
+		close(started)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	opID := a.StartFetch(info.ID)
+	<-started
+	a.CancelOp(opID)
+	e := rec.next(t)
+	if e.name != EventOpDone || e.data.(OpDone).Error != "canceled" || e.data.(OpDone).OpID != opID {
+		t.Fatalf("done event = %+v", e)
+	}
+}
+
+func TestUnknownRepoID(t *testing.T) {
+	a, rec, _, _ := newTestApp(t)
+	if _, err := a.Status("nope"); err == nil || err.Error() != "repo chưa mở" {
+		t.Fatalf("Status err = %v", err)
+	}
+	if err := a.Stage("nope", []string{"a"}); err == nil {
+		t.Fatal("Stage should fail")
+	}
+	if _, err := a.Log("nope", vcs.LogQuery{}); err == nil {
+		t.Fatal("Log should fail")
+	}
+	opID := a.StartPush("nope", false)
+	if opID == "" {
+		t.Fatal("empty op id")
+	}
+	e := rec.next(t)
+	d, ok := e.data.(OpDone)
+	if e.name != EventOpDone || !ok || d.OpID != opID || d.Kind != "push" || d.Error == "" {
+		t.Fatalf("event = %+v", e)
+	}
+}
+
+func TestMutationEmitsChanged(t *testing.T) {
+	a, rec, _, _ := newTestApp(t)
+	info, err := a.OpenRepo(makeRepoDir(t, ".git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Stage(info.ID, []string{"x"}); err != nil {
+		t.Fatal(err)
+	}
+	if e := rec.next(t); e.name != EventRepoChanged {
+		t.Fatalf("event = %+v", e)
+	}
+}
+
+func TestSetTheme(t *testing.T) {
+	a, _, settingsPath, _ := newTestApp(t)
+	if err := a.SetTheme("neon"); err == nil {
+		t.Fatal("invalid theme accepted")
+	}
+	if err := a.SetTheme("dark"); err != nil {
+		t.Fatal(err)
+	}
+	s, err := settings.Load(settingsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Theme != "dark" || a.GetSettings().Theme != "dark" {
+		t.Fatalf("theme = %q", s.Theme)
+	}
+}

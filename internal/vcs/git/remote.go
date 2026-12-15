@@ -7,14 +7,16 @@ import (
 
 	"sourcehub/internal/execx"
 	"sourcehub/internal/vcs"
+
+	"sourcehub/internal/apperr"
 )
 
 // Errors returned before git is invoked, so the UI can show a clear message.
 var (
-	ErrNoUpstream      = errors.New("Nhánh hiện tại chưa theo dõi nhánh remote nào")
-	ErrNoRemote        = errors.New("Repo chưa có remote")
-	ErrDetached        = errors.New("Đang ở trạng thái detached HEAD")
-	ErrAmbiguousRemote = errors.New("Repo có nhiều remote nhưng không có 'origin' — hãy đặt upstream cho nhánh")
+	ErrNoUpstream      = apperr.New("no_upstream")
+	ErrNoRemote        = apperr.New("no_remote")
+	ErrDetached        = apperr.New("detached_head")
+	ErrAmbiguousRemote = apperr.New("ambiguous_remote")
 )
 
 // Fetch downloads from all remotes and prunes deleted remote branches.
@@ -22,8 +24,13 @@ func (r *Repo) Fetch(ctx context.Context, progress func(string)) error {
 	return r.stream(ctx, progress, "fetch", "--all", "--prune", "--progress")
 }
 
-// Pull integrates the upstream of the current branch (merge or rebase).
+// Pull integrates the upstream of the current branch (merge or rebase). The
+// checks and the pull run in one queue job, so they can't go stale.
 func (r *Repo) Pull(ctx context.Context, o vcs.PullOptions, progress func(string)) error {
+	return r.queue.DoCtx(ctx, func() error { return r.pullNow(ctx, o, progress) })
+}
+
+func (r *Repo) pullNow(ctx context.Context, o vcs.PullOptions, progress func(string)) error {
 	if _, err := r.currentBranch(ctx); err != nil {
 		return err
 	}
@@ -38,7 +45,7 @@ func (r *Repo) Pull(ctx context.Context, o vcs.PullOptions, progress func(string
 	if o.Rebase {
 		mode = "--rebase"
 	}
-	return r.stream(ctx, progress, "pull", "--progress", mode)
+	return r.streamNow(ctx, progress, "pull", "--progress", mode)
 }
 
 // Push pushes the current branch, always with an explicit
@@ -47,8 +54,13 @@ func (r *Repo) Pull(ctx context.Context, o vcs.PullOptions, progress func(string
 // pushes there, even when the upstream branch has a different name. Without
 // one it pushes to "origin" (or the only remote) and sets the upstream.
 // Force uses an explicit lease on the destination ref only, plus
-// --force-if-includes.
+// --force-if-includes. Every read that decides the refspec/lease runs in the
+// same queue job as the push itself.
 func (r *Repo) Push(ctx context.Context, o vcs.PushOptions, progress func(string)) error {
+	return r.queue.DoCtx(ctx, func() error { return r.pushNow(ctx, o, progress) })
+}
+
+func (r *Repo) pushNow(ctx context.Context, o vcs.PushOptions, progress func(string)) error {
 	branch, err := r.currentBranch(ctx)
 	if err != nil {
 		return err
@@ -90,7 +102,7 @@ func (r *Repo) Push(ctx context.Context, o vcs.PushOptions, progress func(string
 		args = append(args, "-u")
 	}
 	args = append(args, remote, "HEAD:"+dest)
-	return r.stream(ctx, progress, args...)
+	return r.streamNow(ctx, progress, args...)
 }
 
 // upstreamConfig returns branch.<b>.remote and branch.<b>.merge (a full ref such

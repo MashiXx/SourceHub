@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"sourcehub/internal/apperr"
 )
 
 var gitTestEnv = []string{
@@ -98,31 +100,31 @@ func TestCmdErrorMessageRules(t *testing.T) {
 		}
 	}
 	e := CmdError{Args: []string{"x"}, ExitCode: 2}
-	if !strings.Contains(e.Error(), "mã 2") {
+	if apperr.Code(&e) != "" || !strings.Contains(e.Error(), `"code":"command_failed"`) || !strings.Contains(e.Error(), `"exitCode":2`) {
 		t.Errorf("empty fallback: %q", e.Error())
 	}
 }
 
-func TestCancelErrorIsVietnamese(t *testing.T) {
+func TestCancelErrorIsCoded(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() { time.Sleep(100 * time.Millisecond); cancel() }()
 	_, err := helper("sleep").Run(ctx, "", "-test.run=^TestHelperProcess$")
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("want Canceled, got %v", err)
 	}
-	if !strings.Contains(err.Error(), "đã hủy") || strings.Contains(err.Error(), "context") {
+	if apperr.Code(err) != "canceled" || strings.Contains(err.Error(), "context") {
 		t.Fatalf("message = %q", err.Error())
 	}
 }
 
-func TestTimeoutErrorIsVietnamese(t *testing.T) {
+func TestTimeoutErrorIsCoded(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	err := helper("sleep").Stream(ctx, "", nil, "-test.run=^TestHelperProcess$")
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("want DeadlineExceeded, got %v", err)
 	}
-	if !strings.Contains(err.Error(), "quá thời gian chờ") || strings.Contains(err.Error(), "deadline") {
+	if apperr.Code(err) != "timeout" || strings.Contains(err.Error(), "deadline") {
 		t.Fatalf("message = %q", err.Error())
 	}
 }

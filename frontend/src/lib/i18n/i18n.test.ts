@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { i18n, t, tn, translateError } from './index.svelte'
-import { backendMessages } from './backend-messages'
+import { errorCode, errorDetail, errorParams, i18n, t, tn, translateError } from './index.svelte'
+import { errorMessages } from './error-messages'
 import { messages } from './messages'
 import { menuMessages } from './menu-messages'
 
@@ -12,11 +12,13 @@ describe('i18n', () => {
   it('passes unknown backend text through', () => {
     i18n.lang = 'en'
     expect(translateError('fatal: something')).toBe('fatal: something')
+    expect(translateError('canceled')).toBe('canceled')
+    expect(translateError('')).toBe('')
     i18n.lang = 'vi'
-    expect(translateError('repo chưa mở')).toBe('repo chưa mở')
+    expect(translateError('{not json')).toBe('{not json')
   })
   it('vi and en dictionaries have the same keys', () => {
-    for (const d of [messages, menuMessages]) {
+    for (const d of [messages, menuMessages, errorMessages]) {
       const vi = Object.keys(d.vi).sort()
       const en = Object.keys(d.en).sort()
       expect(en).toEqual(vi)
@@ -37,43 +39,52 @@ describe('i18n', () => {
   })
 })
 
+const wire = (code: string, params: Record<string, unknown> = {}, detail = '') => JSON.stringify({ code, params, detail })
+
 describe('translateError', () => {
   afterEach(() => {
     i18n.lang = 'vi'
   })
-  it('exact matches', () => {
+  it('translates codes in both languages', () => {
     i18n.lang = 'en'
-    expect(translateError('repo chưa mở')).toBe('Repository is not open')
-    expect(translateError('Nhánh hiện tại chưa theo dõi nhánh remote nào')).toBe("The current branch isn't tracking a remote branch")
-    expect(translateError('đã hủy')).toBe('Canceled')
-  })
-  it('prefix matches keep the variable tail', () => {
-    i18n.lang = 'en'
-    expect(translateError('loại repo không hợp lệ: "hg"')).toBe('Invalid repository type: "hg"')
-    expect(translateError('không tìm thấy commit abc123')).toBe('Commit not found: abc123')
-    expect(
-      translateError('không tìm thấy git. Hãy cài Git ≥ 2.30 từ https://git-scm.com/download/win: exec: "git": not found'),
-    ).toBe('Git was not found. Install Git 2.30 or later from https://git-scm.com/download/win: exec: "git": not found')
-  })
-  it('placeholder patterns handle variables in the middle', () => {
-    i18n.lang = 'en'
-    expect(translateError("không thể hủy: 'a b/c.txt' là một repo Git lồng bên trong")).toBe(
-      "Can't discard: 'a b/c.txt' is a nested Git repository",
-    )
-    expect(translateError("không thể hủy: 'x' không còn là tệp chưa theo dõi — hãy làm mới")).toBe(
-      "Can't discard: 'x' is no longer untracked — refresh and try again",
-    )
-    expect(translateError('lệnh thất bại (mã 128): git push origin')).toBe('Command failed (exit code 128): git push origin')
-    expect(translateError('không đọc được lịch sử commit (3 trường)')).toBe("Couldn't read the commit history (3 fields)")
-  })
-  it('leaves Vietnamese untouched in vi', () => {
+    expect(translateError(wire('repo_not_open'))).toBe('Repository is not open')
+    expect(translateError(wire('no_upstream'))).toBe("The current branch isn't tracking a remote branch")
     i18n.lang = 'vi'
-    expect(translateError("không thể hủy: 'x' là một repo Git lồng bên trong")).toBe("không thể hủy: 'x' là một repo Git lồng bên trong")
+    expect(translateError(wire('repo_not_open'))).toBe('Repo chưa được mở')
   })
-  it('every backend message has a non-empty English translation', () => {
-    for (const [vi, en] of Object.entries(backendMessages)) {
-      expect(en, vi).toBeTruthy()
-      expect(vi.endsWith('…')).toBe(en.endsWith('…'))
+  it('fills params, including numbers', () => {
+    i18n.lang = 'en'
+    expect(translateError(wire('discard_nested_repo', { path: 'a b/c' }))).toBe("Can't discard: 'a b/c' is a nested repository")
+    expect(translateError(wire('command_failed', { exitCode: 128, command: 'git push origin' }))).toBe(
+      'Command failed (exit code 128): git push origin',
+    )
+    expect(translateError(wire('ambiguous_repo', { root: 'D:\\x' }))).toBe('D:\\x contains both Git and SVN')
+  })
+  it('keeps the detail out of the message and exposes it separately', () => {
+    i18n.lang = 'en'
+    const msg = wire('git_not_found', {}, 'exec: "git": executable file not found')
+    expect(translateError(msg)).toBe('Git was not found. Install Git 2.30 or later from https://git-scm.com/download/win')
+    expect(errorDetail(msg)).toBe('exec: "git": executable file not found')
+    expect(errorDetail(wire('no_remote'))).toBeUndefined()
+    expect(errorDetail('fatal: raw git')).toBeUndefined()
+  })
+  it('unknown codes fall back to detail, then the code', () => {
+    expect(translateError(wire('brand_new_code', {}, 'raw text'))).toBe('raw text')
+    expect(translateError(wire('brand_new_code'))).toBe('brand_new_code')
+  })
+  it('exposes code and params', () => {
+    const msg = wire('ambiguous_repo', { root: 'C:\\r' })
+    expect(errorCode(msg)).toBe('ambiguous_repo')
+    expect(errorParams(msg)).toEqual({ root: 'C:\\r' })
+    expect(errorCode('ambiguous:C:\\r')).toBeUndefined()
+    expect(errorParams('plain')).toEqual({})
+  })
+  it('every error message has a non-empty translation with the same placeholders', () => {
+    for (const [k, vi] of Object.entries(errorMessages.vi)) {
+      const en = errorMessages.en[k]
+      expect(en, k).toBeTruthy()
+      const ph = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort()
+      expect(ph(en), k).toEqual(ph(vi))
     }
   })
 })

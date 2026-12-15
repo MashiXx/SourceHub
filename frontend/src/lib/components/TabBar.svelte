@@ -20,16 +20,16 @@
   }
 </script>
 
-<div class="tabbar relative flex h-8 shrink-0 items-stretch bg-surface-0">
+<div class="tabbar relative flex h-[34px] shrink-0 items-stretch bg-chrome">
   <div class="absolute inset-x-0 bottom-0 h-px bg-line"></div>
   <div class="flex min-w-0 items-stretch overflow-x-auto overflow-y-hidden" role="tablist">
     {#each ui.tabs as t (t.id)}
       {@const active = t.id === ui.activeId}
       {@const b = branchLabel(t.id)}
       <div
-        class="group relative flex max-w-[260px] min-w-[120px] shrink-0 cursor-default items-center gap-1.5 border-r border-line pr-1 pl-3 {active
-          ? 'z-10 bg-surface-1 text-fg'
-          : 'text-muted hover:bg-surface-2 hover:text-fg'}"
+        class="group relative flex max-w-[260px] min-w-[120px] shrink-0 cursor-default items-center gap-1.5 pr-1 pl-3 {active
+          ? 'tab-on z-10 bg-surface-0 text-fg'
+          : 'tab-off text-muted hover:bg-hover hover:text-fg'}"
         role="tab"
         tabindex="0"
         aria-selected={active}
@@ -41,7 +41,7 @@
       >
         {#if active}<div class="absolute inset-x-0 top-0 h-0.5 bg-accent"></div>{/if}
         <span class="max-w-[140px] shrink-0 truncate font-medium {active ? 'text-fg' : ''}">{t.name}</span>
-        <span class="kind-badge">{t.kind || 'git'}</span>
+        <span class="kind-badge" aria-hidden="true">{t.kind || 'git'}</span>
         {#if b.kind !== 'none'}
           <span
             class="flex min-w-0 items-center gap-1 text-[12px] text-muted {b.kind === 'detached' ? 'font-mono' : ''} {b.kind ===
@@ -70,7 +70,7 @@
     {/each}
   </div>
   <button
-    class="relative z-10 my-1 ml-1 grid w-7 shrink-0 place-items-center rounded-md text-muted hover:bg-surface-2 hover:text-fg"
+    class="relative z-10 my-1 ml-1 grid w-7 shrink-0 place-items-center rounded-md text-muted hover:bg-hover hover:text-fg"
     title={tr('tabs.openFolder')}
     aria-label={tr('tabs.openFolderAria')}
     onclick={openFolderDialog}
@@ -84,20 +84,39 @@
   .tabbar :global(::-webkit-scrollbar) {
     height: 0;
   }
+  /* Tabs sit on the chrome band; the active one takes the toolbar surface and joins it (no bottom line). */
+  .tab-on {
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+    margin: 0 -1px;
+  }
+  .tab-on::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0 0;
+    height: 1px;
+    background: var(--surface-0);
+  }
+  .tab-off + .tab-off::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 9px;
+    bottom: 9px;
+    width: 1px;
+    background: var(--border);
+  }
   .kind-badge {
     flex-shrink: 0;
-    height: 15px;
+    height: 16px;
     padding: 0 4px;
-    border-radius: 3px;
+    border-radius: 4px;
     font-size: 10px;
-    line-height: 13px;
+    line-height: 14px;
     font-weight: 600;
     letter-spacing: 0.02em;
-    color: #e0703a;
-    background: rgb(240 80 51 / 0.12);
-    border: 1px solid rgb(240 80 51 / 0.32);
-  }
-  :global([data-theme='light']) .kind-badge {
-    color: #c2410c;
+    color: var(--text-muted);
+    background: var(--chip-bg);
+    border: 1px solid var(--chip-border);
   }
 </style>

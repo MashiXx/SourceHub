@@ -1,0 +1,752 @@
+package svn
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"sourcehub/internal/apperr"
+	"sourcehub/internal/execx"
+	"sourcehub/internal/vcs"
+)
+
+const viFile = "thư mục/tệp mới.txt"
+
+func find(cs []vcs.FileChange, p string) (vcs.FileChange, bool) {
+	for _, c := range cs {
+		if c.Path == p {
+			return c, true
+		}
+	}
+	return vcs.FileChange{}, false
+}
+
+func mustStatus(t *testing.T, r *Repo) vcs.Status {
+	t.Helper()
+	st, err := r.Status(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+// base commits a.txt, b.txt and d/c.txt (r2).
+func base(t *testing.T, f *fixture) {
+	t.Helper()
+	writeFile(t, f.wc, "a.txt", "a\n")
+	writeFile(t, f.wc, "b.txt", "b\n")
+	writeFile(t, f.wc, "d/c.txt", "c\n")
+	commitAll(t, f.wc, "base")
+}
+
+func TestStatusMappingAndHeader(t *testing.T) {
+	f := newFixture(t)
+	base(t, f)
+	writeFile(t, f.wc, "a.txt", "a2\n")
+	os.Remove(filepath.Join(f.wc, "b.txt"))
+	writeFile(t, f.wc, viFile, "xin chào\n")
+	writeFile(t, f.wc, "added.txt", "x\n")
+	sv(t, f.wc, "add", "added.txt")
+
+	st := mustStatus(t, f.repo)
+	if st.Branch != "trunk" || st.Upstream != f.url+"/trunk" || st.NoCommits || st.Detached || st.Behind != 0 {
+		t.Fatalf("header %+v", st)
+	}
+	if st.HeadShort != "r1" { // root dir stays at r1 until update (mixed revisions)
+		t.Fatalf("HeadShort %q", st.HeadShort)
+	}
+	if len(st.Staged) != 0 {
+		t.Fatalf("staged %+v", st.Staged)
+	}
+	for p, k := range map[string]vcs.ChangeKind{"a.txt": vcs.Modified, "b.txt": vcs.Deleted, viFile: vcs.Untracked, "added.txt": vcs.Added} {
+		c, ok := find(st.Unstaged, p)
+		if !ok || c.Kind != k || c.Staged {
+			t.Errorf("%s: %+v (found %v), want %s", p, c, ok, k)
+		}
+	}
+	if len(st.Unstaged) != 4 {
+		t.Fatalf("unstaged %+v", st.Unstaged)
+	}
+}
+
+func TestVirtualStaging(t *testing.T) {
+	f := newFixture(t)
+	base(t, f)
+	writeFile(t, f.wc, "a.txt", "a2\n")
+	writeFile(t, f.wc, "d/c.txt", "c2\n")
+	writeFile(t, f.wc, viFile, "x\n")
+	writeFile(t, f.wc, "thư mục/khác.txt", "y\n")
+	r := f.repo
+
+	if err := r.Stage(bg, []string{"a.txt", "thư mục"}); err != nil {
+		t.Fatal(err)
+	}
+	st := mustStatus(t, r)
+	got := []string{}
+	for _, c := range st.Staged {
+		if !c.Staged {
+			t.Fatalf("Staged flag false: %+v", c)
+		}
+		got = append(got, c.Path)
+	}
+	if !slices.Equal(got, []string{"a.txt", "thư mục/khác.txt", viFile}) {
+		t.Fatalf("staged %v", got)
+	}
+	if len(st.Unstaged) != 1 || st.Unstaged[0].Path != "d/c.txt" {
+		t.Fatalf("unstaged %+v", st.Unstaged)
+	}
+	// Unstaging one file of a selected directory keeps its siblings selected.
+	if err := r.Unstage(bg, []string{viFile}); err != nil {
+		t.Fatal(err)
+	}
+	st = mustStatus(t, r)
+	if len(st.Staged) != 2 || st.Staged[1].Path != "thư mục/khác.txt" {
+		t.Fatalf("after unstage %+v", st.Staged)
+	}
+	// Stale selection is dropped: a reverted file no longer counts as selected
+	// when it changes again later.
+	sv(t, f.wc, "revert", "a.txt")
+	st = mustStatus(t, r)
+	if _, ok := find(st.Staged, "a.txt"); ok {
+		t.Fatal("reverted file still staged")
+	}
+	writeFile(t, f.wc, "a.txt", "a3\n")
+	st = mustStatus(t, r)
+	if c, ok := find(st.Unstaged, "a.txt"); !ok || c.Staged {
+		t.Fatalf("stale selection came back: %+v", st)
+	}
+}
+
+func TestCommitSelected(t *testing.T) {
+	f := newFixture(t)
+	base(t, f)
+	r := f.repo
+	writeFile(t, f.wc, "a.txt", "a2\n")
+	os.Remove(filepath.Join(f.wc, "b.txt"))
+	writeFile(t, f.wc, viFile, "xin chào\n")
+	writeFile(t, f.wc, "d/c.txt", "not selected\n")
+	writeFile(t, f.wc, "keep.txt", "unversioned, not selected\n")
+	mustStatus(t, r)
+	if err := r.Stage(bg, []string{"a.txt", "b.txt", viFile}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Commit(bg, "Thêm tệp mới\n\nchi tiết", false); err != nil {
+		t.Fatal(err)
+	}
+	st := mustStatus(t, r)
+	if len(st.Staged) != 0 {
+		t.Fatalf("selection not cleared: %+v", st.Staged)
+	}
+	if st.HeadShort != "r3" {
+		t.Fatalf("HeadShort %q", st.HeadShort)
+	}
+	if c, ok := find(st.Unstaged, "d/c.txt"); !ok || c.Kind != vcs.Modified {
+		t.Fatalf("unselected change lost: %+v", st.Unstaged)
+	}
+	if c, ok := find(st.Unstaged, "keep.txt"); !ok || c.Kind != vcs.Untracked {
+		t.Fatalf("unselected untracked lost: %+v", st.Unstaged)
+	}
+	if len(st.Unstaged) != 2 {
+		t.Fatalf("unstaged %+v", st.Unstaged)
+	}
+	out := sv(t, f.wc, "log", "-v", "-r", "3", f.url)
+	for _, want := range []string{"M /trunk/a.txt", "D /trunk/b.txt", "A /trunk/thư mục", "A /trunk/" + viFile, "Thêm tệp mới"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("log missing %q:\n%s", want, out)
+		}
+	}
+	// Commit with the WC's message and log round-trip.
+	log, err := r.Log(bg, vcs.LogQuery{Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(log) != 1 || log[0].Subject != "Thêm tệp mới" || log[0].Body != "chi tiết" || log[0].Hash != "3" || !slices.Equal(log[0].Refs, []string{"HEAD"}) {
+		t.Fatalf("log %+v", log)
+	}
+}
+
+func TestCommitErrors(t *testing.T) {
+	f := newFixture(t)
+	base(t, f)
+	r := f.repo
+	writeFile(t, f.wc, "a.txt", "a2\n")
+	if err := r.Commit(bg, "  \n", false); !errors.Is(err, ErrEmptyMessage) || apperr.Code(err) != "empty_commit_message" {
+		t.Fatalf("empty: %v", err)
+	}
+	if err := r.Commit(bg, "msg", false); !errors.Is(err, ErrNothingSelected) {
+		t.Fatalf("nothing selected: %v", err)
+	}
+	r.Stage(bg, []string{"a.txt"})
+	if err := r.Commit(bg, "msg", true); apperr.Code(err) != "svn_amend_unsupported" {
+		t.Fatalf("amend: %v", err)
+	}
+	if err := r.Push(bg, vcs.PushOptions{}, nil); apperr.Code(err) != "svn_push_unsupported" {
+		t.Fatalf("push: %v", err)
+	}
+	if msg, err := r.HeadMessage(bg); msg != "" || err != nil {
+		t.Fatal(msg, err)
+	}
+	caps := r.Capabilities()
+	if !caps.Staging || !caps.VirtualStaging || caps.Amend || caps.Push || !caps.Fetch || !caps.Resolve || !caps.Cleanup || caps.Stash || caps.Rebase {
+		t.Fatalf("caps %+v", caps)
+	}
+}
+
+func TestCommitAddedDirAndRename(t *testing.T) {
+	f := newFixture(t)
+	base(t, f)
+	r := f.repo
+	sv(t, f.wc, "mv", "a.txt", "renamed.txt")
+	sv(t, f.wc, "rm", "d")
+	st := mustStatus(t, r)
+	c, ok := find(st.Unstaged, "renamed.txt")
+	if !ok || c.Kind != vcs.Renamed || c.OldPath != "a.txt" {
+		t.Fatalf("rename status %+v", st.Unstaged)
+	}
+	if _, ok := find(st.Unstaged, "a.txt"); ok {
+		t.Fatal("moved-away half should be hidden")
+	}
+	r.Stage(bg, []string{"renamed.txt", "d"})
+	if err := r.Commit(bg, "move", false); err != nil {
+		t.Fatal(err)
+	}
+	if st := mustStatus(t, r); len(st.Staged)+len(st.Unstaged) != 0 {
+		t.Fatalf("left over %+v", st)
+	}
+	files, err := r.CommitFiles(bg, "3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []vcs.FileChange{{Path: "d", Kind: vcs.Deleted}, {Path: "renamed.txt", OldPath: "a.txt", Kind: vcs.Renamed}}
+	if !slices.Equal(files, want) {
+		t.Fatalf("CommitFiles %+v", files)
+	}
+	files, err = r.CommitFiles(bg, "r2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 3 || files[0].Path != "a.txt" || files[0].Kind != vcs.Added || files[2].Path != "d/c.txt" {
+		t.Fatalf("CommitFiles r2 %+v", files)
+	}
+	// A branch copy is outside the WC: repository path with ^/.
+	sv(t, "", "copy", "-m", "branch", f.url+"/trunk", f.url+"/branches/b1")
+	files, err = r.CommitFiles(bg, "4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || files[0].Path != "^/branches/b1" || files[0].Kind != vcs.Copied || files[0].OldPath != "." {
+		t.Fatalf("branch copy %+v", files)
+	}
+}
+
+func TestDiscard(t *testing.T) {
+	f := newFixture(t)
+	base(t, f)
+	r := f.repo
+	writeFile(t, f.wc, "a.txt", "changed\n")
+	os.Remove(filepath.Join(f.wc, "b.txt"))
+	writeFile(t, f.wc, viFile, "x\n")
+	writeFile(t, f.wc, "added.txt", "x\n")
+	sv(t, f.wc, "add", "added.txt")
+	err := r.Discard(bg, []vcs.FileChange{
+		{Path: "a.txt", Kind: vcs.Modified},
+		{Path: "b.txt", Kind: vcs.Deleted},
+		{Path: viFile, Kind: vcs.Untracked},
+		{Path: "added.txt", Kind: vcs.Added},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if readFile(t, f.wc, "a.txt") != "a\n" || readFile(t, f.wc, "b.txt") != "b\n" || exists(f.wc, viFile) {
+		t.Fatal("discard did not restore")
+	}
+	if !exists(f.wc, "added.txt") { // revert of an add keeps the file (now unversioned)
+		t.Fatal("added file deleted")
+	}
+	st := mustStatus(t, r)
+	// The emptied unversioned folder stays (listed as one entry).
+	if c, ok := find(st.Unstaged, "added.txt"); !ok || c.Kind != vcs.Untracked || len(st.Unstaged) != 2 {
+		t.Fatalf("status after discard %+v", st.Unstaged)
+	}
+}
+
+func TestDiscardSafety(t *testing.T) {
+	f := newFixture(t)
+	base(t, f)
+	r := f.repo
+	// Nested working copy and nested git repo.
+	nested := filepath.Join(f.wc, "nested")
+	sv(t, "", "checkout", f.url+"/trunk", nested)
+	writeFile(t, f.wc, "gitdir/.git/HEAD", "ref: refs/heads/main\n")
+	writeFile(t, f.wc, "gitdir/x.txt", "x\n")
+	st := mustStatus(t, r)
+	if c, ok := find(st.Unstaged, "nested"); !ok || c.Kind != vcs.Untracked {
+		t.Fatalf("nested WC should be one untracked entry: %+v", st.Unstaged)
+	}
+	for _, p := range []string{"nested", "gitdir"} {
+		err := r.Discard(bg, []vcs.FileChange{{Path: p, Kind: vcs.Untracked}})
+		if apperr.Code(err) != "discard_nested_repo" {
+			t.Fatalf("%s: %v", p, err)
+		}
+	}
+	if !exists(f.wc, "nested/a.txt") || !exists(f.wc, "gitdir/x.txt") {
+		t.Fatal("nested content deleted")
+	}
+	// Bad paths.
+	for p, code := range map[string]string{"../x": "path_outside_repo", ".svn/wc.db": "path_in_admin_dir", "": "invalid_path", `C:\x`: "invalid_path"} {
+		if err := r.Discard(bg, []vcs.FileChange{{Path: p, Kind: vcs.Untracked}}); apperr.Code(err) != code {
+			t.Errorf("%q: %v", p, err)
+		}
+	}
+	// Stale kind: the client thinks it is untracked but it was added since.
+	writeFile(t, f.wc, "new.txt", "x\n")
+	sv(t, f.wc, "add", "new.txt")
+	if err := r.Discard(bg, []vcs.FileChange{{Path: "new.txt", Kind: vcs.Untracked}}); apperr.Code(err) != "discard_not_untracked" {
+		t.Fatalf("stale: %v", err)
+	}
+	if !exists(f.wc, "new.txt") {
+		t.Fatal("versioned file deleted")
+	}
+	// A versioned file claimed untracked.
+	if err := r.Discard(bg, []vcs.FileChange{{Path: "a.txt", Kind: vcs.Untracked}}); apperr.Code(err) != "discard_not_untracked" {
+		t.Fatalf("versioned: %v", err)
+	}
+}
+
+func TestDiscardRefusesLinkAncestor(t *testing.T) {
+	f := newFixture(t)
+	target := filepath.Join(f.dir, "outside")
+	writeFile(t, target, "victim.txt", "keep\n")
+	link := filepath.Join(f.wc, "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlink not permitted: %v", err)
+	}
+	err := f.repo.Discard(bg, []vcs.FileChange{{Path: "link/victim.txt", Kind: vcs.Untracked}})
+	if apperr.Code(err) != "discard_link" {
+		t.Fatalf("err %v", err)
+	}
+	if !exists(target, "victim.txt") {
+		t.Fatal("deleted through link")
+	}
+}
+
+func TestFetchAndPull(t *testing.T) {
+	f := newFixture(t)
+	base(t, f)
+	sv(t, f.wc, "update") // WC at r2
+	other := f.checkout(t, "other")
+	writeFile(t, other, "a.txt", "theirs\n")
+	writeFile(t, other, "z.txt", "new\n")
+	sv(t, other, "add", "z.txt")
+	sv(t, other, "commit", "-m", "theirs")
+
+	r := f.repo
+	if st := mustStatus(t, r); st.Behind != 0 {
+		t.Fatal("behind before fetch")
+	}
+	var lines []string
+	if err := r.Fetch(bg, func(s string) { lines = append(lines, s) }); err != nil {
+		t.Fatal(err)
+	}
+	if st := mustStatus(t, r); st.Behind < 1 {
+		t.Fatalf("Behind = %d", st.Behind)
+	}
+	if err := r.Pull(bg, vcs.PullOptions{Rebase: true}, func(s string) { lines = append(lines, s) }); err != nil {
+		t.Fatal(err)
+	}
+	st := mustStatus(t, r)
+	if st.Behind != 0 || st.HeadShort != "r3" {
+		t.Fatalf("after pull %+v", st)
+	}
+	if readFile(t, f.wc, "a.txt") != "theirs\n" || !exists(f.wc, "z.txt") {
+		t.Fatal("update did not apply")
+	}
+	if !slices.ContainsFunc(lines, func(s string) bool { return strings.Contains(s, "Updated to revision 3") }) {
+		t.Fatalf("progress %q", lines)
+	}
+	if err := r.Fetch(bg, nil); err != nil {
+		t.Fatal(err)
+	}
+	if st := mustStatus(t, r); st.Behind != 0 {
+		t.Fatalf("Behind after up-to-date fetch = %d", st.Behind)
+	}
+}
+
+func TestConflictResolve(t *testing.T) {
+	f := newFixture(t)
+	base(t, f)
+	other := f.checkout(t, "other")
+	writeFile(t, other, "a.txt", "theirs\n")
+	sv(t, other, "commit", "-m", "theirs")
+	writeFile(t, f.wc, "a.txt", "mine\n")
+	r := f.repo
+	if err := r.Pull(bg, vcs.PullOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	st := mustStatus(t, r)
+	if c, ok := find(st.Unstaged, "a.txt"); !ok || c.Kind != vcs.Conflicted {
+		t.Fatalf("not conflicted: %+v", st.Unstaged)
+	}
+	writeFile(t, f.wc, "a.txt", "merged\n")
+	if err := r.Resolve(bg, []string{"a.txt"}); err != nil {
+		t.Fatal(err)
+	}
+	st = mustStatus(t, r)
+	c, ok := find(st.Unstaged, "a.txt")
+	if !ok || c.Kind != vcs.Modified {
+		t.Fatalf("after resolve %+v", st.Unstaged)
+	}
+	if len(st.Unstaged) != 1 { // svn resolve removes a.txt.mine/.rN
+		t.Fatalf("leftover files %+v", st.Unstaged)
+	}
+	if err := r.Resolve(bg, []string{"../x"}); apperr.Code(err) != "path_outside_repo" {
+		t.Fatal(err)
+	}
+}
+
+func TestCleanup(t *testing.T) {
+	f := newFixture(t)
+	base(t, f)
+	if err := f.repo.Cleanup(bg); err != nil {
+		t.Fatal(err)
+	}
+	mustStatus(t, f.repo)
+}
+
+func TestLogPaging(t *testing.T) {
+	f := newFixture(t)
+	for i := 2; i <= 7; i++ { // r1 (layout) + 6 commits = 7 revisions of /trunk
+		writeFile(t, f.wc, "f.txt", strconv.Itoa(i))
+		commitAll(t, f.wc, "commit "+strconv.Itoa(i))
+	}
+	sv(t, "", "mkdir", "-m", "unrelated", f.url+"/branches/other") // r8: not in trunk's history
+	sv(t, f.wc, "update", "-r", "6")
+	r := f.repo
+	p1, err := r.Log(bg, vcs.LogQuery{Limit: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p2, err := r.Log(bg, vcs.LogQuery{Skip: 5, Limit: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p1) != 5 || len(p2) != 2 {
+		t.Fatalf("pages %d %d", len(p1), len(p2))
+	}
+	revs := []string{}
+	for _, c := range append(p1, p2...) {
+		revs = append(revs, c.Hash)
+	}
+	if !slices.Equal(revs, []string{"7", "6", "5", "4", "3", "2", "1"}) {
+		t.Fatalf("revs %v", revs)
+	}
+	if p1[0].Subject != "commit 7" || p1[0].ShortHash != "r7" || !slices.Equal(p1[0].Parents, []string{"6"}) {
+		t.Fatalf("first %+v", p1[0])
+	}
+	if !slices.Equal(p1[4].Parents, []string{"2"}) || len(p2[1].Parents) != 0 {
+		t.Fatalf("parents %+v %+v", p1[4], p2[1])
+	}
+	// WC is at r6 (newer r7 exists in the repository): HEAD marks r6 only.
+	for _, c := range append(p1, p2...) {
+		if (c.Hash == "6") != slices.Equal(c.Refs, []string{"HEAD"}) {
+			t.Fatalf("refs on %s: %v", c.Hash, c.Refs)
+		}
+	}
+	if p3, err := r.Log(bg, vcs.LogQuery{Skip: 7, Limit: 5}); err != nil || len(p3) != 0 {
+		t.Fatalf("past end %v %v", p3, err)
+	}
+	// Unknown boundary on a fresh Repo.
+	r2 := openTest(t, f.wc)
+	p, err := r2.Log(bg, vcs.LogQuery{Skip: 3, Limit: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p) != 2 || p[0].Hash != "4" || p[1].Hash != "3" {
+		t.Fatalf("skip 3: %+v", p)
+	}
+}
+
+func TestEmptyRepository(t *testing.T) {
+	requireSVN(t)
+	dir := t.TempDir()
+	run(t, "", "svnadmin", "create", filepath.Join(dir, "repo"))
+	wc := filepath.Join(dir, "wc")
+	sv(t, "", "checkout", fileURL(filepath.Join(dir, "repo")), wc)
+	r := openTest(t, wc)
+	st := mustStatus(t, r)
+	if !st.NoCommits || st.HeadShort != "" || st.Branch != "^/" {
+		t.Fatalf("%+v", st)
+	}
+	log, err := r.Log(bg, vcs.LogQuery{})
+	if err != nil || len(log) != 0 {
+		t.Fatal(log, err)
+	}
+	writeFile(t, wc, "first.txt", "1\n")
+	r.Stage(bg, []string{"first.txt"})
+	if err := r.Commit(bg, "first", false); err != nil {
+		t.Fatal(err)
+	}
+	if st := mustStatus(t, r); st.NoCommits || st.HeadShort != "r1" {
+		t.Fatalf("%+v", st)
+	}
+}
+
+func TestFileDiff(t *testing.T) {
+	f := newFixture(t)
+	base(t, f)
+	r := f.repo
+	writeFile(t, f.wc, "a.txt", "a2\n")
+	writeFile(t, f.wc, viFile, "mới\n")
+
+	d, err := r.FileDiff(bg, vcs.DiffRequest{Path: "a.txt"})
+	if err != nil || d.Old != "a\n" || d.New != "a2\n" || d.Binary || d.TooLarge {
+		t.Fatalf("working %+v %v", d, err)
+	}
+	d2, err := r.FileDiff(bg, vcs.DiffRequest{Path: "a.txt", Staged: true})
+	if err != nil || d2 != d {
+		t.Fatalf("staged %+v %v", d2, err)
+	}
+	d, err = r.FileDiff(bg, vcs.DiffRequest{Path: viFile})
+	if err != nil || d.Old != "" || d.New != "mới\n" {
+		t.Fatalf("untracked %+v %v", d, err)
+	}
+	os.Remove(filepath.Join(f.wc, "b.txt"))
+	d, err = r.FileDiff(bg, vcs.DiffRequest{Path: "b.txt"})
+	if err != nil || d.Old != "b\n" || d.New != "" {
+		t.Fatalf("missing %+v %v", d, err)
+	}
+	if _, err := r.FileDiff(bg, vcs.DiffRequest{Path: "../x"}); apperr.Code(err) != "path_outside_repo" {
+		t.Fatal(err)
+	}
+
+	// Commit diffs: r3 modifies a.txt, adds the Vietnamese file, deletes b.txt.
+	r.Stage(bg, []string{"a.txt", viFile, "b.txt"})
+	if err := r.Commit(bg, "r3", false); err != nil {
+		t.Fatal(err)
+	}
+	d, err = r.FileDiff(bg, vcs.DiffRequest{Path: "a.txt", Commit: "3"})
+	if err != nil || d.Old != "a\n" || d.New != "a2\n" {
+		t.Fatalf("commit %+v %v", d, err)
+	}
+	d, err = r.FileDiff(bg, vcs.DiffRequest{Path: viFile, Commit: "3"})
+	if err != nil || d.Old != "" || d.New != "mới\n" {
+		t.Fatalf("commit add %+v %v", d, err)
+	}
+	d, err = r.FileDiff(bg, vcs.DiffRequest{Path: "b.txt", Commit: "r3"})
+	if err != nil || d.Old != "b\n" || d.New != "" {
+		t.Fatalf("commit delete %+v %v", d, err)
+	}
+	d, err = r.FileDiff(bg, vcs.DiffRequest{Path: "^/trunk/a.txt", Commit: "3"})
+	if err != nil || d.New != "a2\n" {
+		t.Fatalf("repo path %+v %v", d, err)
+	}
+}
+
+func TestFileDiffBinaryAndTooLarge(t *testing.T) {
+	f := newFixture(t)
+	writeFile(t, f.wc, "bin.dat", "ab\x00cd")
+	writeFile(t, f.wc, "img.png", "not really png but text")
+	writeFile(t, f.wc, "big.txt", strings.Repeat("x", maxDiffBytes+1))
+	commitAll(t, f.wc, "files")
+	sv(t, f.wc, "propset", "svn:mime-type", "image/png", "img.png")
+	sv(t, f.wc, "commit", "-m", "mime")
+	r := f.repo
+	writeFile(t, f.wc, "bin.dat", "ab\x00ce")
+	for _, req := range []vcs.DiffRequest{{Path: "bin.dat"}, {Path: "bin.dat", Commit: "2"}, {Path: "img.png"}, {Path: "img.png", Commit: "3"}} {
+		d, err := r.FileDiff(bg, req)
+		if err != nil || !d.Binary || d.Old != "" || d.New != "" {
+			t.Errorf("%+v: %+v %v", req, d, err)
+		}
+	}
+	for _, req := range []vcs.DiffRequest{{Path: "big.txt"}, {Path: "big.txt", Commit: "2"}} {
+		d, err := r.FileDiff(bg, req)
+		if err != nil || !d.TooLarge || d.Old != "" || d.New != "" {
+			t.Errorf("%+v: tooLarge=%v %v", req, d.TooLarge, err)
+		}
+	}
+	// Large only in BASE (working file small): detected via the pristine size.
+	writeFile(t, f.wc, "big.txt", "small\n")
+	if d, err := r.FileDiff(bg, vcs.DiffRequest{Path: "big.txt"}); err != nil || !d.TooLarge {
+		t.Fatalf("base too large: %v %v", d.TooLarge, err)
+	}
+}
+
+func TestBranches(t *testing.T) {
+	f := newFixture(t)
+	sv(t, "", "copy", "-m", "b", f.url+"/trunk", f.url+"/branches/feature x")
+	sv(t, "", "copy", "-m", "t", f.url+"/trunk", f.url+"/tags/v1")
+	bs, err := f.repo.Branches(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []vcs.Branch{
+		{Name: "trunk", Current: true, Hash: "1"},
+		{Name: "feature x", Hash: "2"},
+		{Name: "v1", Tag: true, Hash: "3"},
+	}
+	if !slices.Equal(bs, want) {
+		t.Fatalf("%+v", bs)
+	}
+	// A working copy of the tag.
+	tagWC := filepath.Join(f.dir, "tagwc")
+	sv(t, "", "checkout", f.url+"/tags/v1", tagWC)
+	r := openTest(t, tagWC)
+	if st := mustStatus(t, r); st.Branch != "tags/v1" {
+		t.Fatal(st.Branch)
+	}
+	bs, err = r.Branches(bg)
+	if err != nil || bs[0].Name != "v1" || !bs[0].Tag || !bs[0].Current || len(bs) != 3 || bs[1].Name != "trunk" {
+		t.Fatalf("%+v %v", bs, err)
+	}
+}
+
+func TestCheckout(t *testing.T) {
+	f := newFixture(t)
+	base(t, f)
+	notEmpty := filepath.Join(f.dir, "ne")
+	writeFile(t, notEmpty, "x", "x")
+	err := Checkout(bg, NewRunner("svn"), f.url+"/trunk", notEmpty, "", "", nil)
+	if apperr.Code(err) != "checkout_dir_not_empty" {
+		t.Fatal(err)
+	}
+	var lines []string
+	dst := filepath.Join(f.dir, "co", "thư mục")
+	if err := Checkout(bg, NewRunner("svn"), f.url+"/trunk", dst, "", "", func(s string) { lines = append(lines, s) }); err != nil {
+		t.Fatal(err)
+	}
+	if readFile(t, dst, "d/c.txt") != "c\n" || len(lines) == 0 {
+		t.Fatalf("checkout result, progress %q", lines)
+	}
+	empty := filepath.Join(f.dir, "empty")
+	os.Mkdir(empty, 0o755)
+	if err := Checkout(bg, NewRunner("svn"), f.url+"/trunk", empty, "", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := Checkout(bg, NewRunner("svn"), "--force", filepath.Join(f.dir, "z"), "", "", nil); apperr.Code(err) != "svn_invalid_url" {
+		t.Fatal(err)
+	}
+}
+
+func TestCredentials(t *testing.T) {
+	f := newFixture(t)
+	base(t, f)
+	r := f.repo
+	rec := &recorder{inner: r.exec}
+	r.exec = rec
+	r.SetCredentials("bob", "p@ss w0rd")
+
+	mustStatus(t, r)
+	if err := r.Fetch(bg, nil); err != nil { // file:// ignores credentials
+		t.Fatal(err)
+	}
+	if _, err := r.Log(bg, vcs.LogQuery{Limit: 1}); err != nil {
+		t.Fatal(err)
+	}
+	var sawNetwork bool
+	for _, a := range rec.all() {
+		hasPass := slices.Contains(a, "p@ss w0rd")
+		if !slices.Contains(a, "--non-interactive") {
+			t.Errorf("missing --non-interactive: %v", a)
+		}
+		switch a[0] {
+		case "status":
+			if slices.Contains(a, "-u") {
+				sawNetwork = true
+				if !hasPass || !slices.Contains(a, "bob") {
+					t.Errorf("credentials not passed: %v", a)
+				}
+			} else if hasPass {
+				t.Errorf("credentials on local command: %v", a)
+			}
+		case "info":
+			if hasPass {
+				t.Errorf("credentials on local command: %v", a)
+			}
+		case "log":
+			if !hasPass {
+				t.Errorf("credentials not passed to log: %v", a)
+			}
+		}
+	}
+	if !sawNetwork {
+		t.Fatal("no status -u recorded")
+	}
+
+	// A failing network command whose error would echo the args.
+	rec.fail = func(args []string) error {
+		if args[0] == "update" {
+			return &execx.CmdError{Args: args, ExitCode: 1}
+		}
+		return nil
+	}
+	err := r.Pull(bg, vcs.PullOptions{}, nil)
+	if err == nil || strings.Contains(err.Error(), "p@ss w0rd") || !strings.Contains(err.Error(), "***") {
+		t.Fatalf("password leaked or unexpected: %v", err)
+	}
+	rec.fail = func(args []string) error {
+		if args[0] == "update" {
+			return &execx.CmdError{Args: args, ExitCode: 1, Stderr: "svn: E215004: Authentication failed for bob / p@ss w0rd"}
+		}
+		return nil
+	}
+	err = r.Pull(bg, vcs.PullOptions{}, nil)
+	if apperr.Code(err) != "svn_auth_required" || strings.Contains(err.Error(), "p@ss w0rd") {
+		t.Fatalf("auth error %v", err)
+	}
+	var ae *apperr.Error
+	if !errors.As(err, &ae) || ae.Params["url"] != f.url+"/trunk" {
+		t.Fatalf("url param %+v", ae)
+	}
+
+	// Clearing credentials stops passing them.
+	r.SetCredentials("", "x")
+	rec.fail = nil
+	n := len(rec.all())
+	if err := r.Fetch(bg, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range rec.all()[n:] {
+		if slices.Contains(a, "--password") {
+			t.Fatalf("credentials still passed: %v", a)
+		}
+	}
+}
+
+func TestQueueClosed(t *testing.T) {
+	f := newFixture(t)
+	r := Open(NewRunner("svn"), f.wc)
+	r.Close()
+	if err := r.Cleanup(context.Background()); !errors.Is(err, execx.ErrQueueClosed) {
+		t.Fatal(err)
+	}
+}
+
+func TestDiscardRename(t *testing.T) {
+	f := newFixture(t)
+	base(t, f)
+	sv(t, f.wc, "mv", "a.txt", "moved.txt")
+	st := mustStatus(t, f.repo)
+	c, ok := find(st.Unstaged, "moved.txt")
+	if !ok || c.Kind != vcs.Renamed {
+		t.Fatalf("%+v", st.Unstaged)
+	}
+	if err := f.repo.Discard(bg, []vcs.FileChange{c}); err != nil {
+		t.Fatal(err)
+	}
+	st = mustStatus(t, f.repo)
+	// svn 1.14 also removes the unmodified moved-here copy; an older svn may
+	// leave it unversioned. Either way no versioned change remains.
+	for _, c := range st.Unstaged {
+		if c.Kind != vcs.Untracked {
+			t.Fatalf("after discard %+v", st.Unstaged)
+		}
+	}
+	if readFile(t, f.wc, "a.txt") != "a\n" {
+		t.Fatalf("after discard %+v", st.Unstaged)
+	}
+}

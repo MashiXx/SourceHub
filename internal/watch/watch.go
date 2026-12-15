@@ -18,6 +18,7 @@ type event struct {
 	path     string // absolute path
 	write    bool   // content/mtime modification (not create/remove/rename)
 	overflow bool   // events were lost; treat as "something changed"
+	err      error  // the backend stopped watching (e.g. the directory vanished)
 }
 
 // source is one watched directory plus the rules that filter its events.
@@ -29,13 +30,17 @@ type source struct {
 
 // Watch watches root (recursively) and calls onChange once changes have been
 // quiet for debounce, or at most maxWait after the first unreported change.
+// refs is true when anything in the batch may have moved HEAD or refs (.git/HEAD,
+// refs/**, packed-refs, FETCH_HEAD, ORIG_HEAD, MERGE_HEAD, ... or lost events)
+// and false for working-tree/index-only changes.
 // Directories for which ignore returns true are skipped (ignore may be nil);
 // any node_modules directory is always skipped. Inside .git only top-level
 // files and refs/** count; *.lock files are ignored. When root/.git is a
 // "gitdir:" file (worktree, submodule) the referenced git dir and its common
 // dir are watched with the same .git rules. Watch blocks until ctx is done and
-// then returns nil; it returns an error only if root cannot be watched.
-func Watch(ctx context.Context, root string, ignore func(dir string) bool, debounce time.Duration, onChange func()) error {
+// then returns nil; it returns an error if root cannot be watched or if a
+// backend stops watching while ctx is still live.
+func Watch(ctx context.Context, root string, ignore func(dir string) bool, debounce time.Duration, onChange func(refs bool)) error {
 	root = filepath.Clean(root)
 	sources := []*source{{dir: root, gitDir: filepath.Join(root, ".git"), ignore: ignore}}
 	for _, gd := range linkedGitDirs(root) {
@@ -86,15 +91,28 @@ func Watch(ctx context.Context, root string, ignore func(dir string) bool, debou
 	timer.Stop()
 	defer timer.Stop()
 	var first time.Time // first unreported change; zero when none pending
+	refs := false       // OR of the pending changes' refs flags
 
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case t := <-events:
-			if !t.ev.overflow && !t.src.relevant(t.ev.path, t.ev.write) {
-				continue
+			if t.ev.err != nil {
+				if ctx.Err() != nil {
+					return nil
+				}
+				return t.ev.err
 			}
+			isRefs := true
+			if !t.ev.overflow {
+				ok, r := t.src.classify(t.ev.path, t.ev.write)
+				if !ok {
+					continue
+				}
+				isRefs = r
+			}
+			refs = refs || isRefs
 			now := time.Now()
 			if first.IsZero() {
 				first = now
@@ -106,7 +124,9 @@ func Watch(ctx context.Context, root string, ignore func(dir string) bool, debou
 			timer.Reset(wait)
 		case <-timer.C:
 			first = time.Time{}
-			onChange()
+			r := refs
+			refs = false
+			onChange(r)
 		}
 	}
 }
@@ -193,30 +213,40 @@ func isDir(p string) bool {
 	return err == nil && fi.IsDir()
 }
 
-// relevant filters out noise: lock files, the .git dir entry itself, .git
+// refFiles are top-level git files whose change means HEAD or refs (and so
+// history/branches) may have changed.
+var refFiles = map[string]bool{
+	"HEAD": true, "packed-refs": true, "FETCH_HEAD": true, "ORIG_HEAD": true,
+	"MERGE_HEAD": true, "CHERRY_PICK_HEAD": true, "REVERT_HEAD": true, "REBASE_HEAD": true,
+}
+
+// classify filters out noise (lock files, the .git dir entry itself, .git
 // internals other than top-level files and refs, ignored dirs, and pure
-// directory-mtime writes.
-func (s *source) relevant(p string, write bool) bool {
+// directory-mtime writes) and reports whether a relevant change touches refs.
+func (s *source) classify(p string, write bool) (relevant, refs bool) {
 	name := filepath.Clean(p)
 	if strings.HasSuffix(filepath.Base(name), ".lock") {
-		return false
+		return false, false
 	}
 	if write && isDir(name) {
-		return false // directory mtime change; the child event is reported separately
+		return false, false // directory mtime change; the child event is reported separately
 	}
 	if rel, in := s.gitRel(name); in {
 		if rel == "." {
-			return false
+			return false, false
 		}
 		if isRefs(rel) {
-			return true
+			return true, true
 		}
 		// Top-level git files (HEAD, index, packed-refs, ...) only; skip dirs
 		// such as objects/ or logs/.
 		if strings.ContainsRune(rel, filepath.Separator) {
-			return false
+			return false, false
 		}
-		return !isDir(name)
+		if isDir(name) {
+			return false, false
+		}
+		return true, refFiles[rel]
 	}
-	return !s.ignored(name)
+	return !s.ignored(name), false
 }

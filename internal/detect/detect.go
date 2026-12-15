@@ -2,15 +2,16 @@
 package detect
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 
 	"sourcehub/internal/vcs"
+
+	"sourcehub/internal/apperr"
 )
 
 // ErrNotRepo is returned when no .git or .svn is found in path or any parent.
-var ErrNotRepo = errors.New("thư mục không phải repo Git hoặc SVN")
+var ErrNotRepo = apperr.New("not_repo")
 
 // Result describes the nearest working copy containing a path.
 type Result struct {
@@ -38,7 +39,7 @@ func Detect(path string) (Result, error) {
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return Result{}, ErrNotRepo
+			return Result{}, apperr.New("not_repo", "path", path)
 		}
 		dir = parent
 	}

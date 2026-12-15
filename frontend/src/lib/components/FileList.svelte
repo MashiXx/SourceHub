@@ -4,6 +4,8 @@
   import type { FileChange } from '../api'
   import { baseName, changeColor, changeLetter, dirName } from '../format'
   import { rangeSelect } from '../views/changes-logic'
+  import { t } from '../i18n/index.svelte'
+  import { menuKeyIndex } from '../a11y/roving'
 
   type MenuItem = { label: string; danger?: boolean; run: () => void }
 
@@ -14,6 +16,7 @@
     onPrimary,
     primaryLabel,
     contextItems,
+    label,
   }: {
     files: FileChange[]
     selected: string | null
@@ -21,7 +24,12 @@
     onPrimary?: (fs: FileChange[]) => void
     primaryLabel?: string
     contextItems?: (fs: FileChange[]) => MenuItem[]
+    /** Accessible name of the list (e.g. "Unstaged files"). */
+    label?: string
   } = $props()
+
+  const uid = $props.id()
+  const optId = (i: number) => `${uid}-opt-${i}`
 
   const ROW = 28
 
@@ -29,7 +37,7 @@
   let marked = $state<Set<string>>(new Set())
   let anchor = $state<string | null>(null)
   let root: HTMLDivElement
-  let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null)
+  let menu = $state<{ x: number; y: number; items: MenuItem[]; keyboard: boolean } | null>(null)
   let menuEl: HTMLDivElement | undefined = $state()
 
   const paths = $derived(files.map((f) => f.path))
@@ -106,13 +114,29 @@
     } else if (e.key === 'a' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault()
       marked = new Set(paths)
+    } else if ((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu') {
+      e.preventDefault()
+      openMenuForActive()
     } else if (e.key === 'Escape' && menu) {
       menu = null
     }
   }
 
-  async function openMenu(e: MouseEvent, i: number) {
+  function onRowContextMenu(e: MouseEvent, i: number) {
     e.preventDefault()
+    e.stopPropagation()
+    openMenu(i, e.clientX, e.clientY, false)
+  }
+
+  /** Keyboard context menu (Shift+F10 / Menu key): opens at the active row. */
+  function openMenuForActive() {
+    if (menu || !files.length) return
+    const i = selIndex >= 0 ? selIndex : 0
+    const r = document.getElementById(optId(i))?.getBoundingClientRect() ?? root.getBoundingClientRect()
+    openMenu(i, r.left + 24, r.bottom, true)
+  }
+
+  async function openMenu(i: number, x: number, y: number, keyboard: boolean) {
     const f = files[i]
     if (!marked.has(f.path)) {
       marked = new Set([f.path])
@@ -122,14 +146,42 @@
     root.focus()
     const items = contextItems?.(selectedFiles()) ?? []
     if (!items.length) return
-    menu = { x: e.clientX, y: e.clientY, items }
+    menu = { x, y, items, keyboard }
     await tick()
     // Keep the popover inside the window.
     if (menuEl && menu) {
       const r = menuEl.getBoundingClientRect()
-      menu.x = Math.min(menu.x, window.innerWidth - r.width - 4)
-      menu.y = Math.min(menu.y, window.innerHeight - r.height - 4)
+      menu.x = Math.max(4, Math.min(menu.x, window.innerWidth - r.width - 4))
+      menu.y = Math.max(4, Math.min(menu.y, window.innerHeight - r.height - 4))
+      // Real DOM focus in the menu: first item from the keyboard, the menu itself for the mouse.
+      if (keyboard) menuItems()[0]?.focus()
+      else menuEl.focus()
     }
+  }
+
+  const menuItems = () => [...(menuEl?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])]
+
+  function closeMenu(refocus: boolean) {
+    menu = null
+    if (refocus) root?.focus()
+  }
+
+  function menuKey(e: KeyboardEvent) {
+    const list = menuItems()
+    const cur = list.indexOf(document.activeElement as HTMLButtonElement)
+    const next = menuKeyIndex(e.key, list.length, cur)
+    if (next !== null) {
+      e.preventDefault()
+      if (next >= 0) list[next].focus()
+    } else if (e.key === 'Tab') {
+      e.preventDefault()
+      closeMenu(true)
+    }
+  }
+
+  function runItem(item: MenuItem) {
+    closeMenu(true)
+    item.run()
   }
 
   $effect(() => {
@@ -137,7 +189,12 @@
     const close = (e: Event) => {
       if (e instanceof KeyboardEvent && e.key !== 'Escape') return
       if (e.type === 'pointerdown' && menuEl?.contains(e.target as Node)) return
-      menu = null
+      if (e instanceof KeyboardEvent) {
+        // Escape returns focus to the list (and doesn't also close a surrounding view).
+        e.preventDefault()
+        e.stopPropagation()
+      }
+      closeMenu(e.type === 'keydown')
     }
     const t = setTimeout(() => {
       window.addEventListener('pointerdown', close, true)
@@ -155,14 +212,22 @@
   })
 </script>
 
-<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div
   bind:this={root}
-  class="file-list h-full min-h-0 outline-none"
+  class="file-list h-full min-h-0"
   tabindex="0"
   role="listbox"
   aria-multiselectable="true"
+  aria-label={label ?? t('fileList.label')}
+  aria-activedescendant={selIndex >= 0 ? optId(selIndex) : undefined}
+  aria-keyshortcuts={onPrimary ? 'Space Enter Shift+F10' : 'Shift+F10'}
   onkeydown={key}
+  oncontextmenu={(e) => {
+    // Menu key / Shift+F10 fire contextmenu on the focused list itself.
+    if (e.target !== root) return
+    e.preventDefault()
+    openMenuForActive()
+  }}
 >
   <VirtualList count={files.length} rowHeight={ROW} scrollToIndex={selIndex}>
     {#snippet row(i)}
@@ -171,19 +236,23 @@
       {@const dir = dirName(f.path)}
       <!-- svelte-ignore a11y_click_events_have_key_events -->
       <div
+        id={optId(i)}
         class="row group flex h-7 cursor-default items-center gap-2 pl-3 pr-1.5 {on
-          ? 'bg-accent-soft'
-          : 'hover:bg-surface-2'} {f.path === selected ? 'focused' : ''}"
+          ? 'sel bg-selection text-selection-fg'
+          : 'hover:bg-hover'} {f.path === selected ? 'focused' : ''}"
         role="option"
         tabindex="-1"
         aria-selected={on}
+        aria-setsize={files.length}
+        aria-posinset={i + 1}
         title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}
         onclick={(e) => click(e, i)}
         ondblclick={() => primary(marked.has(f.path) ? selectedFiles() : [f])}
-        oncontextmenu={(e) => openMenu(e, i)}
+        oncontextmenu={(e) => onRowContextMenu(e, i)}
       >
         <span
           class="badge"
+          aria-hidden="true"
           style="color:{changeColor(f.kind)}; background:color-mix(in srgb, {changeColor(f.kind)} 16%, transparent)"
           >{changeLetter(f.kind)}</span
         >
@@ -204,6 +273,7 @@
             type="button"
             class="primary-btn shrink-0"
             tabindex="-1"
+            aria-label={t('fileList.primaryNamed', { action: primaryLabel, name: baseName(f.path) })}
             onclick={(e) => {
               e.stopPropagation()
               primary(marked.has(f.path) ? selectedFiles() : [f])
@@ -219,21 +289,21 @@
 {#if menu}
   <div
     bind:this={menuEl}
-    class="fixed z-50 min-w-[168px] rounded-[8px] border border-line bg-surface-1 py-1 shadow-pop"
+    class="ctx fixed z-50 min-w-[168px] rounded-[8px] border border-line bg-surface-1 py-1 shadow-pop"
     style="left:{menu.x}px; top:{menu.y}px"
     role="menu"
+    tabindex="-1"
+    aria-label={label ?? t('fileList.label')}
+    onkeydown={menuKey}
   >
     {#each menu.items as item}
       <button
         type="button"
         role="menuitem"
-        class="flex h-7 w-full items-center px-3 text-left text-[13px] hover:bg-surface-2 {item.danger
-          ? 'text-deleted'
-          : 'text-fg'}"
-        onclick={() => {
-          menu = null
-          item.run()
-        }}>{item.label}</button
+        tabindex="-1"
+        class="ctx-item flex h-7 w-full items-center px-3 text-left text-[13px] {item.danger ? 'text-deleted' : 'text-fg'}"
+        onmouseenter={(e) => e.currentTarget.focus()}
+        onclick={() => runItem(item)}>{item.label}</button
       >
     {/each}
   </div>
@@ -253,8 +323,23 @@
     font-weight: 600;
     line-height: 1;
   }
+  .file-list:focus-visible {
+    outline: 2px solid var(--focus-ring, var(--accent));
+    outline-offset: -2px;
+  }
   .file-list:focus-within .row.focused {
-    box-shadow: inset 2px 0 0 var(--accent);
+    box-shadow: inset 2px 0 0 var(--focus-ring, var(--accent));
+  }
+  .ctx:focus {
+    outline: none; /* the menu container only holds focus for mouse-opened menus; items show focus below */
+  }
+  .ctx-item:hover,
+  .ctx-item:focus {
+    background: var(--hover, var(--surface-2));
+    outline: none;
+  }
+  .ctx-item:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--focus-ring, var(--accent));
   }
   .primary-btn {
     visibility: hidden;
@@ -266,10 +351,16 @@
     background: var(--surface-3);
   }
   .primary-btn:hover {
-    background: var(--accent);
-    color: white;
+    background: var(--button-primary);
+    color: var(--button-primary-text);
   }
-  .row:hover .primary-btn {
+  .primary-btn:focus-visible {
+    outline: 2px solid var(--focus-ring, var(--accent));
+    outline-offset: 1px;
+  }
+  /* Visible on hover and on selected rows, so the action isn't hidden from keyboard users. */
+  .row:hover .primary-btn,
+  .row.sel .primary-btn {
     visibility: visible;
   }
 </style>

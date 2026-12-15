@@ -25,7 +25,7 @@
 
   let seq = 0
   $effect(() => {
-    void ui.version[repo.id]
+    void ui.refsVersion[repo.id] // branches change only with refs
     const id = repo.id
     const my = ++seq
     api
@@ -104,8 +104,8 @@
     {#if n.branch}
       {@const b = n.branch}
       <div
-        class="row {b.current ? 'font-semibold text-fg' : 'text-fg/90'}"
-        style="padding-left: {pad(depth) + 16}px; --shade: {Math.min(depth, 4) * 2.5}%"
+        class="row {b.current ? 'font-semibold' : ''}"
+        style="padding-left: {pad(depth) + 16}px"
         title={b.upstream ? `${b.name} → ${b.upstream}` : b.name}
       >
         {#if section === 'tags'}
@@ -121,8 +121,8 @@
     {:else}
       {@const open = !collapsed.has(n.key)}
       <button
-        class="row w-full text-left text-fg/90"
-        style="padding-left: {pad(depth)}px; --shade: {Math.min(depth, 4) * 2.5}%"
+        class="row text-left"
+        style="padding-left: {pad(depth)}px"
         title={n.label}
         aria-expanded={open}
         onclick={() => toggle(n.key)}
@@ -180,7 +180,7 @@
         {#if s.nodes.length}
           {@render tree(s.nodes, 0, s.key)}
         {:else if loaded && !loadError}
-          <div class="row text-[12px] italic text-muted" style="padding-left: {pad(0) + 16}px; --shade: 0%">{s.empty}</div>
+          <div class="row text-[12px] italic text-muted" style="padding-left: {pad(0) + 16}px">{s.empty}</div>
         {/if}
       {/if}
     {/each}
@@ -199,12 +199,15 @@
     text-align: left;
   }
   .nav:hover {
-    background: var(--surface-2);
+    background: var(--hover);
   }
   .nav.on {
-    background: var(--accent-soft);
-    color: var(--accent);
+    background: var(--selection);
+    color: var(--selection-text);
     font-weight: 600;
+  }
+  .nav.on :global(svg) {
+    color: var(--accent);
   }
   .pill {
     min-width: 20px;
@@ -213,14 +216,14 @@
     border-radius: 9px;
     background: var(--surface-3);
     color: var(--text);
-    font-size: 11px;
+    font-size: var(--fs-label);
     font-weight: 600;
     line-height: 18px;
     text-align: center;
   }
   .nav.on .pill {
-    background: var(--accent);
-    color: #fff;
+    background: var(--badge-bg);
+    color: var(--badge-text);
   }
   .sec {
     display: flex;
@@ -228,8 +231,8 @@
     gap: 4px;
     width: 100%;
     height: 28px;
-    margin-top: 6px;
-    padding: 0 12px 0 8px;
+    margin-top: 8px;
+    padding: 0 14px 0 14px;
     text-align: left;
   }
   .sec:hover {
@@ -240,11 +243,16 @@
     align-items: center;
     gap: 6px;
     height: 28px;
+    margin: 0 6px;
     padding-right: 8px;
+    border-radius: 6px;
+    color: var(--text);
     white-space: nowrap;
-    background: color-mix(in srgb, var(--text) var(--shade, 0%), transparent);
+  }
+  button.row {
+    width: calc(100% - 12px);
   }
   .row:hover {
-    background: color-mix(in srgb, var(--text) calc(var(--shade, 0%) + 6%), transparent);
+    background: var(--hover);
   }
 </style>

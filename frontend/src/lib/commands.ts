@@ -6,7 +6,8 @@ import { api, errText } from './api'
 import { dialog } from './dialogs.svelte'
 import { diffMode, setDiffMode } from './diff-mode.svelte'
 import { i18n, t, type Lang } from './i18n/index.svelte'
-import { activeRepo, applyTheme, closeTab, openFolderDialog, refresh, setLanguage, startOp, ui } from './state.svelte'
+import { activeRepo, applyTheme, closeTab, openFolderDialog, refresh, refreshAll, setLanguage, startOp, ui } from './state.svelte'
+import { pullMode } from './pull-mode.svelte'
 import { toast } from './toast.svelte'
 
 export type MenuId = 'file' | 'edit' | 'view' | 'repo' | 'window' | 'help'
@@ -136,19 +137,12 @@ function cycleTab(step: number) {
   ui.activeId = ui.tabs[(i + step + n) % n].id
 }
 
-function pullMode(): 'merge' | 'rebase' {
-  try {
-    return localStorage.getItem('sh.pullMode') === 'rebase' ? 'rebase' : 'merge'
-  } catch {
-    return 'merge'
-  }
-}
-
 async function op(kind: 'fetch' | 'pull' | 'push') {
   const id = repoId()
   if (!id) return
   try {
-    await startOp(id, kind, kind === 'pull' ? { rebase: pullMode() === 'rebase' } : {})
+    // startOp reserves the repo synchronously and reports "already running" itself.
+    await startOp(id, kind, kind === 'pull' ? { rebase: pullMode.value === 'rebase' } : {})
   } catch (e) {
     toast('error', t('menu.err.op', { name: kind[0].toUpperCase() + kind.slice(1) }), errText(e))
   }
@@ -264,11 +258,11 @@ export const commands: Command[] = [
   { id: 'view.zoomOut', group: 'view', labelKey: 'cmd.view.zoomOut', shortcut: 'Ctrl+-', run: () => stepZoom(-1) },
   { id: 'view.zoomReset', group: 'view', labelKey: 'cmd.view.zoomReset', shortcut: 'Ctrl+0', run: () => setZoom(1) },
   { id: 'view.fullscreen', group: 'view', labelKey: 'cmd.view.fullscreen', shortcut: 'F11', run: windowCtl.toggleFullscreen },
-  { id: 'view.refresh', group: 'view', labelKey: 'cmd.view.refresh', shortcut: 'F5', enabled: hasRepo, run: () => { const id = repoId(); if (id) { ui.version[id] = (ui.version[id] ?? 0) + 1; refresh(id) } } },
+  { id: 'view.refresh', group: 'view', labelKey: 'cmd.view.refresh', shortcut: 'F5', enabled: hasRepo, run: () => { const id = repoId(); if (id) refreshAll(id) } },
 
   // Repository
   { id: 'repo.fetch', group: 'repo', labelKey: 'cmd.repo.fetch', shortcut: 'Ctrl+Shift+F', enabled: idle, run: () => op('fetch') },
-  { id: 'repo.pull', group: 'repo', labelKey: 'cmd.repo.pull', label: () => `${t('cmd.repo.pull')} (${pullMode()})`, shortcut: 'Ctrl+Shift+L', enabled: idle, run: () => op('pull') },
+  { id: 'repo.pull', group: 'repo', labelKey: 'cmd.repo.pull', label: () => `${t('cmd.repo.pull')} (${pullMode.value})`, shortcut: 'Ctrl+Shift+L', enabled: idle, run: () => op('pull') },
   { id: 'repo.push', group: 'repo', labelKey: 'cmd.repo.push', shortcut: 'Ctrl+Shift+K', enabled: idle, run: () => op('push') },
   { id: 'repo.stageAll', group: 'repo', labelKey: 'cmd.repo.stageAll', shortcut: 'Ctrl+Shift+S', enabled: () => idle() && !!ui.status[repoId()!]?.unstaged?.length, run: () => stageAll(true) },
   { id: 'repo.unstageAll', group: 'repo', labelKey: 'cmd.repo.unstageAll', shortcut: 'Ctrl+Shift+U', enabled: () => idle() && !!ui.status[repoId()!]?.staged?.length, run: () => stageAll(false) },

@@ -3,16 +3,17 @@ package git
 
 import (
 	"context"
-	"errors"
 	"os"
 	"strings"
 	"time"
 
 	"sourcehub/internal/execx"
 	"sourcehub/internal/vcs"
+
+	"sourcehub/internal/apperr"
 )
 
-var errNotImplemented = errors.New("chưa hỗ trợ")
+var errNotImplemented = apperr.New("not_implemented")
 
 // Repo is a Git working tree.
 type Repo struct {
@@ -51,7 +52,8 @@ func Open(r execx.Runner, root string) *Repo {
 func (r *Repo) Kind() vcs.Kind { return vcs.KindGit }
 func (r *Repo) Root() string   { return r.root }
 func (r *Repo) Capabilities() vcs.Capabilities {
-	return vcs.Capabilities{Staging: true, Stash: true, Rebase: true}
+	return vcs.Capabilities{Staging: true, Stash: true, Rebase: true,
+		Amend: true, Push: true, Fetch: true, Branches: true}
 }
 
 // Close releases the write queue; later writes fail with execx.ErrQueueClosed.
@@ -97,6 +99,17 @@ func (r *Repo) stream(ctx context.Context, progress func(string), args ...string
 	return r.queue.DoCtx(ctx, func() error {
 		return r.runner.Stream(ctx, r.root, progress, withBase(args)...)
 	})
+}
+
+// runNow runs a mutating git command (stdin may be nil) without going through
+// the queue: the caller must already be inside a queue job.
+func (r *Repo) runNow(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
+	return r.runner.RunInput(ctx, r.root, stdin, withBase(args)...)
+}
+
+// streamNow is stream for a caller already inside a queue job.
+func (r *Repo) streamNow(ctx context.Context, progress func(string), args ...string) error {
+	return r.runner.Stream(ctx, r.root, progress, withBase(args)...)
 }
 
 // userSSHCommand reports whether core.sshCommand is set in global/system config.

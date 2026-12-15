@@ -2,6 +2,8 @@ package git
 
 import (
 	"testing"
+
+	"sourcehub/internal/apperr"
 )
 
 func TestCommitAndAmend(t *testing.T) {
@@ -41,7 +43,7 @@ func TestCommitEmptyMessageRejected(t *testing.T) {
 	r := openTest(t, t.TempDir())
 	for _, m := range []string{"", "   ", "\n\t \n"} {
 		err := r.Commit(bg, m, false)
-		if err == nil || err.Error() != "Nội dung commit trống" {
+		if err == nil || apperr.Code(err) != "empty_commit_message" {
 			t.Fatalf("Commit(%q) err = %v", m, err)
 		}
 	}

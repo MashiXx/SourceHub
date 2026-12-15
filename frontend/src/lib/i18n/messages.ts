@@ -93,6 +93,17 @@ const vi: Record<string, string> = {
   'ops.running.push': 'Đang push…',
   'ops.canceling': 'Đang hủy…',
   'ops.cancelFailed': 'Không hủy được',
+  'ops.alreadyRunning': '{name} đang chạy, hãy đợi hoàn tất',
+  'ops.pullMergeNow': 'Pull (merge) ngay',
+  'ops.pullRebaseNow': 'Pull (rebase) ngay',
+  'ops.pullModeRemembered': 'Chạy ngay và ghi nhớ kiểu pull cho nút Pull',
+  'ops.forceTarget': 'Nhánh: {branch} → {upstream}',
+  'ops.noUpstream': '(chưa có upstream)',
+  'changes.statusFailed': 'Không tải được trạng thái repo',
+  'changes.statusStale': 'Dữ liệu đang hiển thị có thể đã cũ; tạm khóa Hủy thay đổi.',
+  'changes.retry': 'Thử lại',
+  'watch.off': 'Tự làm mới đã tắt',
+  'watch.offHint': 'Không theo dõi được thay đổi trên đĩa ({error}). Dùng Làm mới (F5) để cập nhật.',
 
   // Local changes
   'changes.unstaged': 'Chưa stage',
@@ -160,6 +171,25 @@ const vi: Record<string, string> = {
   // Dialogs
   'dialog.repoKind.title': 'Chọn loại repo',
   'dialog.repoKind.message': 'Thư mục này có cả Git và SVN — dùng loại nào?',
+  'dialog.andMore': '… và {n} mục khác',
+
+  // Accessibility: toasts, file lists, splitters, discard confirmation
+  'toast.copyDetails': 'Sao chép chi tiết',
+  'toast.copied': 'Đã sao chép',
+  'toast.dismiss': 'Đóng thông báo: {title}',
+  'toast.dismissShort': 'Đóng',
+  'fileList.label': 'Tệp',
+  'fileList.unstaged': 'Tệp chưa stage',
+  'fileList.staged': 'Tệp đã stage',
+  'fileList.primaryNamed': '{action} {name}',
+  'split.resize': 'Đổi kích thước ngăn',
+  'split.sidebar': 'Đổi độ rộng thanh bên',
+  'split.changes': 'Đổi độ rộng danh sách tệp',
+  'split.changes-left': 'Chia tệp chưa stage và đã stage',
+  'split.history': 'Chia lịch sử và chi tiết commit',
+  'split.commit-detail': 'Đổi độ rộng danh sách tệp của commit',
+  'changes.discardUntracked': '{n} tệp chưa theo dõi sẽ bị xóa vĩnh viễn khỏi ổ đĩa.',
+  'changes.discardUntracked.one': '{n} tệp chưa theo dõi sẽ bị xóa vĩnh viễn khỏi ổ đĩa.',
 }
 
 const en: Record<string, string> = {
@@ -246,6 +276,17 @@ const en: Record<string, string> = {
   'ops.running.push': 'Pushing…',
   'ops.canceling': 'Canceling…',
   'ops.cancelFailed': "Couldn't cancel",
+  'ops.alreadyRunning': '{name} is already running',
+  'ops.pullMergeNow': 'Pull (merge) now',
+  'ops.pullRebaseNow': 'Pull (rebase) now',
+  'ops.pullModeRemembered': 'Runs now and remembers the mode for the Pull button',
+  'ops.forceTarget': 'Branch: {branch} → {upstream}',
+  'ops.noUpstream': '(no upstream)',
+  'changes.statusFailed': "Couldn't load the repository status",
+  'changes.statusStale': 'The data shown may be outdated; Discard is disabled.',
+  'changes.retry': 'Retry',
+  'watch.off': 'Auto-refresh unavailable',
+  'watch.offHint': "Can't watch the folder for changes ({error}). Use Refresh (F5) to update.",
 
   'changes.unstaged': 'Unstaged',
   'changes.staged': 'Staged',
@@ -307,6 +348,24 @@ const en: Record<string, string> = {
 
   'dialog.repoKind.title': 'Choose Repository Type',
   'dialog.repoKind.message': 'This folder contains both Git and SVN. Which one do you want to use?',
+  'dialog.andMore': '… and {n} more',
+
+  'toast.copyDetails': 'Copy details',
+  'toast.copied': 'Copied',
+  'toast.dismiss': 'Dismiss notification: {title}',
+  'toast.dismissShort': 'Dismiss',
+  'fileList.label': 'Files',
+  'fileList.unstaged': 'Unstaged files',
+  'fileList.staged': 'Staged files',
+  'fileList.primaryNamed': '{action} {name}',
+  'split.resize': 'Resize panes',
+  'split.sidebar': 'Resize sidebar',
+  'split.changes': 'Resize file list',
+  'split.changes-left': 'Resize unstaged and staged lists',
+  'split.history': 'Resize history and commit details',
+  'split.commit-detail': 'Resize commit file list',
+  'changes.discardUntracked': '{n} untracked files will be permanently deleted from disk.',
+  'changes.discardUntracked.one': '{n} untracked file will be permanently deleted from disk.',
 }
 
 export const messages: { vi: Record<string, string>; en: Record<string, string> } = { vi, en }

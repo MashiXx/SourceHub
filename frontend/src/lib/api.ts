@@ -19,7 +19,18 @@ export type ChangeKind =
 export type OpKind = 'fetch' | 'pull' | 'push'
 export interface OpProgress { opId: string; repoId: string; line: string }
 export interface OpDone { opId: string; repoId: string; kind: OpKind; error: string }
-export interface RepoChanged { repoId: string }
+/** `refs` is true when HEAD/refs/history may have changed (history and branches reload). */
+export interface RepoChanged { repoId: string; refs: boolean }
+/** The repo's file watcher failed to start or stopped: auto-refresh is unavailable. */
+export interface WatchError { repoId: string; error: string }
+
+export interface EventPayloads {
+  'op:progress': OpProgress
+  'op:done': OpDone
+  'repo:changed': RepoChanged
+  'watch:error': WatchError
+}
+export type EventName = keyof EventPayloads
 
 export const api = {
   gitInfo: () => App.GitInfo(),
@@ -52,8 +63,8 @@ export const api = {
   openURL: (url: string) => BrowserOpenURL(url),
 }
 
-export function onEvent<T>(name: 'op:progress' | 'op:done' | 'repo:changed', cb: (p: T) => void): () => void {
-  return EventsOn(name, (p: T) => cb(p))
+export function onEvent<N extends EventName>(name: N, cb: (p: EventPayloads[N]) => void): () => void {
+  return EventsOn(name, (p: EventPayloads[N]) => cb(p))
 }
 
 /** Error text from a rejected Wails call (Go errors arrive as strings). */

@@ -29,7 +29,7 @@
           <div class="mt-0.5 text-[12px] leading-relaxed text-muted">{translateError(ui.git.error) || t('welcome.gitMissing.detail')}</div>
         </div>
         <button
-          class="flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-line bg-surface-1 px-2.5 text-[12px] font-medium hover:bg-surface-2"
+          class="flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-line bg-surface-1 px-2.5 text-[12px] font-medium hover:bg-hover"
           onclick={() => api.openURL('https://git-scm.com/download/win')}
         >
           <Download size={14} />{t('welcome.downloadGit')}
@@ -37,7 +37,7 @@
       </div>
     {/if}
 
-    <div class="rounded-lg border border-line bg-surface-1 shadow-[0_1px_2px_rgb(0_0_0/0.06)]">
+    <div class="overflow-hidden rounded-[10px] border border-line bg-surface-1 shadow-[0_1px_2px_rgb(16_24_40/0.05)]">
       <div class="flex items-center gap-3 px-6 pt-6 pb-5">
         <AppLogo size={44} />
         <div>
@@ -48,16 +48,16 @@
 
       <div class="px-6 pb-5">
         <button
-          class="flex h-8 items-center gap-2 rounded-md bg-accent px-3 font-medium text-white hover:brightness-110 active:brightness-95"
+          class="flex h-8 items-center gap-2 rounded-md bg-primary px-3 font-medium text-on-primary hover:bg-primary-hover"
           onclick={openFolderDialog}
         >
           <FolderOpen size={16} />
           {t('welcome.openFolder')}
-          <kbd class="ml-1 rounded bg-white/20 px-1 font-sans text-[11px]">Ctrl+O</kbd>
+          <kbd class="ml-1 rounded bg-white/20 px-1 font-sans text-[11px] text-on-primary">Ctrl+O</kbd>
         </button>
       </div>
 
-      {#if loaded}<div class="border-t border-line px-3 pt-3 pb-2">
+      {#if loaded}<div class="border-t border-line bg-surface-0 px-3 pt-3 pb-2">
         <div class="section-header px-3 pb-1">{t('welcome.recent')}</div>
         {#if recent.length === 0}
           <div class="px-3 py-3 text-[12px] text-muted">{t('welcome.noRecent')}</div>
@@ -65,7 +65,7 @@
         <div class="max-h-[280px] overflow-y-auto">
           {#each recent as r (r.path)}
             <button
-              class="group flex h-11 w-full items-center gap-3 rounded-md px-3 text-left hover:bg-surface-2"
+              class="group flex h-11 w-full items-center gap-3 rounded-md px-3 text-left hover:bg-hover"
               title={r.path}
               onclick={() => openPath(r.path)}
             >
@@ -75,7 +75,7 @@
                 <div class="truncate text-[12px] text-muted">{r.path}</div>
               </div>
               {#if r.openedAt}
-                <div class="shrink-0 text-[11px] text-muted">{relativeTime(r.openedAt)}</div>
+                <div class="shrink-0 text-[12px] text-muted">{relativeTime(r.openedAt)}</div>
               {/if}
             </button>
           {/each}

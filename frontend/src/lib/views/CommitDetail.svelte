@@ -107,7 +107,7 @@
     <div class="shrink-0 border-b border-line px-3 pt-2.5 pb-2">
       <div class="text-[14px] font-semibold leading-5 text-fg select-text">{commit.subject}</div>
       {#if body}
-        <div class="mt-1 max-h-24 overflow-y-auto text-[12px] leading-[18px] whitespace-pre-wrap text-fg/85 select-text">{body}</div>
+        <div class="mt-1 max-h-24 overflow-y-auto text-[12px] leading-[18px] whitespace-pre-wrap text-fg select-text">{body}</div>
       {/if}
       <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-muted">
         <span class="select-text">
@@ -116,9 +116,9 @@
         </span>
         <span>{fullDateTime(commit.time)}</span>
         <span class="flex items-center gap-1">
-          <span class="font-mono text-[11.5px] text-fg/90 select-text">{commit.hash}</span>
+          <span class="font-mono text-[12px] text-fg select-text">{commit.hash}</span>
           <button
-            class="grid h-5 w-5 place-items-center rounded-[4px] text-muted hover:bg-surface-3 hover:text-fg"
+            class="grid h-5 w-5 place-items-center rounded-[4px] text-muted hover:bg-hover hover:text-fg"
             title={t('history.copyHash')}
             onclick={copyHash}
           >
@@ -129,7 +129,7 @@
           <span class="flex items-center gap-1">
             {commit.parents.length > 1 ? t('history.parentsMerge') : t('history.parent')}
             {#each commit.parents as p (p)}
-              <span class="font-mono text-[11.5px] text-fg/90 select-text" title={p}>{p.slice(0, 7)}</span>
+              <span class="font-mono text-[12px] text-fg select-text" title={p}>{p.slice(0, 7)}</span>
             {/each}
           </span>
         {/if}

@@ -2,7 +2,6 @@ package git
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os/exec"
 	"regexp"
@@ -11,11 +10,13 @@ import (
 	"time"
 
 	"sourcehub/internal/execx"
+
+	"sourcehub/internal/apperr"
 )
 
 var (
-	ErrGitNotFound = errors.New("không tìm thấy git. Hãy cài Git ≥ 2.30 từ https://git-scm.com/download/win")
-	ErrGitTooOld   = errors.New("phiên bản git quá cũ (cần ≥ 2.30). Hãy cập nhật từ https://git-scm.com/download/win")
+	ErrGitNotFound = apperr.New("git_not_found")
+	ErrGitTooOld   = apperr.New("git_too_old")
 )
 
 // versionOf is replaceable in tests. It goes through execx.Runner so the
@@ -37,18 +38,18 @@ func FindGit() (path string, version string, err error) {
 	}
 	out, err := versionOf(path)
 	if err != nil {
-		return path, "", fmt.Errorf("%w: %v", ErrGitNotFound, err)
+		return path, "", apperr.Wrap("git_not_found", err)
 	}
 	major, minor, ok := parseGitVersion(out)
 	if !ok {
-		return path, strings.TrimSpace(out), fmt.Errorf("không đọc được phiên bản git: %q", strings.TrimSpace(out))
+		return path, strings.TrimSpace(out), apperr.New("git_version_unreadable", "output", strings.TrimSpace(out))
 	}
 	version = fmt.Sprintf("%d.%d", major, minor)
 	if m := verRe.FindStringSubmatch(out); m != nil {
 		version = m[0][len("git version "):]
 	}
 	if major < 2 || (major == 2 && minor < 30) {
-		return path, version, ErrGitTooOld
+		return path, version, apperr.New("git_too_old", "version", version)
 	}
 	return path, version, nil
 }

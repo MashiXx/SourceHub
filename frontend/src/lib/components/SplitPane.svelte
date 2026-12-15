@@ -1,11 +1,14 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte'
+  import { t } from '../i18n/index.svelte'
+  import { clampSize, splitterKey } from '../a11y/splitter'
 
   let {
     name,
     direction = 'h',
     initial,
     min = 120,
+    label,
     a,
     b,
   }: {
@@ -15,6 +18,8 @@
     direction?: 'h' | 'v'
     initial: number
     min?: number
+    /** Accessible name of the separator; defaults to the `split.<name>` translation. */
+    label?: string
     a: Snippet
     b: Snippet
   } = $props()
@@ -23,6 +28,28 @@
   let size = $state(Number(localStorage.getItem(key)) || untrack(() => initial))
   let box: HTMLDivElement
   let dragging = $state(false)
+  /** Container length along the split axis (for the separator's value range). */
+  let total = $state(0)
+  const max = $derived(Math.max(min, total - min))
+  const ariaLabel = $derived.by(() => {
+    if (label) return label
+    const k = `split.${name}`
+    const s = t(k)
+    return s === k ? t('split.resize') : s
+  })
+
+  $effect(() => {
+    const ro = new ResizeObserver(() => {
+      const r = box.getBoundingClientRect()
+      total = direction === 'h' ? r.width : r.height
+    })
+    ro.observe(box)
+    return () => ro.disconnect()
+  })
+
+  function persist() {
+    localStorage.setItem(key, String(Math.round(size)))
+  }
 
   function down(e: PointerEvent) {
     dragging = true
@@ -31,14 +58,22 @@
   function move(e: PointerEvent) {
     if (!dragging) return
     const r = box.getBoundingClientRect()
-    const total = direction === 'h' ? r.width : r.height
+    const len = direction === 'h' ? r.width : r.height
     const pos = direction === 'h' ? e.clientX - r.left : e.clientY - r.top
-    size = Math.max(min, Math.min(total - min, pos))
+    size = Math.max(min, Math.min(len - min, pos))
   }
   function up() {
     if (!dragging) return
     dragging = false
-    localStorage.setItem(key, String(Math.round(size)))
+    persist()
+  }
+  function keydown(e: KeyboardEvent) {
+    if (e.ctrlKey || e.altKey || e.metaKey) return
+    const next = splitterKey(e.key, e.shiftKey, direction, size, min, max)
+    if (next === null) return
+    e.preventDefault()
+    size = next
+    persist()
   }
 </script>
 
@@ -46,14 +81,23 @@
   <div class="min-h-0 min-w-0 shrink-0 overflow-hidden" style="{direction === 'h' ? 'width' : 'height'}: {size}px">
     {@render a()}
   </div>
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <!-- A focusable separator is an interactive widget (WAI-ARIA window splitter); the linter treats it as static. -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div
-    class="shrink-0 bg-line hover:bg-accent transition-colors {dragging ? 'bg-accent' : ''} {direction === 'h'
+    class="sep shrink-0 bg-line hover:bg-accent transition-colors {dragging ? 'bg-accent' : ''} {direction === 'h'
       ? 'w-px cursor-col-resize'
       : 'h-px cursor-row-resize'} relative"
+    role="separator"
+    tabindex="0"
+    aria-orientation={direction === 'h' ? 'vertical' : 'horizontal'}
+    aria-label={ariaLabel}
+    aria-valuenow={Math.round(total ? clampSize(size, min, max) : size)}
+    aria-valuemin={min}
+    aria-valuemax={Math.round(total ? max : Math.max(min, size))}
     onpointerdown={down}
     onpointermove={move}
     onpointerup={up}
+    onkeydown={keydown}
   >
     <div class="absolute {direction === 'h' ? '-left-1 -right-1 inset-y-0' : '-top-1 -bottom-1 inset-x-0'}"></div>
   </div>
@@ -61,3 +105,14 @@
     {@render b()}
   </div>
 </div>
+
+<style>
+  .sep {
+    z-index: 1;
+  }
+  .sep:focus-visible {
+    background: var(--focus-ring, var(--accent));
+    outline: 2px solid var(--focus-ring, var(--accent));
+    outline-offset: 0;
+  }
+</style>

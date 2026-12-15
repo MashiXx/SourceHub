@@ -1,7 +1,7 @@
 <script lang="ts">
   import { LoaderCircle } from '@lucide/svelte'
-  import { api, errText, type RepoInfo } from '../api'
-  import { ui } from '../state.svelte'
+  import { errText, type RepoInfo } from '../api'
+  import { cancelOp, ui } from '../state.svelte'
   import { lastProgress } from '../ops'
   import { toast } from '../toast.svelte'
   import { t } from '../i18n/index.svelte'
@@ -12,16 +12,16 @@
   const progress = $derived(op ? lastProgress(op.line) : null)
   let canceling = $state(false)
 
+  // Reset once the op is gone (a cancel requested while pending survives the id arriving).
   $effect(() => {
-    op?.opId
-    canceling = false
+    if (!op) canceling = false
   })
 
   async function cancel() {
     if (!op) return
     canceling = true
     try {
-      await api.cancelOp(op.opId)
+      await cancelOp(repo.id)
     } catch (e) {
       canceling = false
       toast('error', t('ops.cancelFailed'), errText(e))
@@ -30,7 +30,7 @@
 </script>
 
 {#if op && progress}
-  <div class="flex h-7 shrink-0 items-center gap-2 border-b border-line bg-surface-1 px-3 text-[12px]" role="status">
+  <div class="flex h-7 shrink-0 items-center gap-2 border-b border-line bg-surface-0 px-3 text-[12px]" role="status">
     <LoaderCircle size={14} class="shrink-0 animate-spin text-accent" />
     <span class="shrink-0 font-medium text-fg">{t(`ops.running.${op.kind}`)}</span>
     <span class="min-w-0 flex-1 truncate text-muted" title={progress.phase}>{progress.phase}</span>
@@ -45,7 +45,7 @@
       {progress.percent === null ? '' : `${progress.percent}%`}
     </span>
     <button
-      class="h-[22px] shrink-0 rounded-md border border-line px-2.5 text-[12px] text-fg hover:bg-surface-3 disabled:opacity-50"
+      class="h-[22px] shrink-0 rounded-md border border-line bg-surface-1 px-2.5 text-[12px] text-fg hover:bg-hover disabled:opacity-50"
       disabled={canceling}
       onclick={cancel}
     >

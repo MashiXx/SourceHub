@@ -35,7 +35,7 @@
 
 <div class="relative" bind:this={root}>
   <button
-    class="appbar-btn {open ? 'bg-surface-3' : ''}"
+    class="appbar-btn"
     title={t('theme.tip', { name: t(current.key) })}
     aria-haspopup="menu"
     aria-expanded={open}
@@ -48,7 +48,7 @@
     <div class="absolute top-full right-0 z-40 mt-1 w-44 rounded-lg border border-line bg-surface-1 p-1 shadow-pop" role="menu">
       {#each options as o (o.value)}
         <button
-          class="flex h-7 w-full items-center gap-2 rounded-md px-2 text-left hover:bg-surface-2 {o.value === ui.theme
+          class="flex h-7 w-full items-center gap-2 rounded-md px-2 text-left hover:bg-hover {o.value === ui.theme
             ? 'text-accent'
             : ''}"
           role="menuitemradio"

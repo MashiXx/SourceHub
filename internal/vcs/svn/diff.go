@@ -1,0 +1,244 @@
+package svn
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io/fs"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"sourcehub/internal/vcs"
+)
+
+// maxDiffBytes is the largest side (in bytes) FileDiff will load.
+const maxDiffBytes = 2 << 20
+
+// binarySniffBytes is how much of each side is scanned for a NUL byte.
+const binarySniffBytes = 8000
+
+// diffSide is one side of a diff: local BASE, a disk file, or a URL@rev.
+type diffSide struct {
+	base string // WC-relative path whose BASE (pristine) text is wanted
+	disk string // absolute path of a working file
+	url  string // repository URL (with peg revision)
+	none bool
+	size int64 // -1 = unknown until read
+}
+
+// FileDiff returns both full sides of one file.
+//
+// Working tree (Commit == ""; Staged is the same since SVN has no index): old
+// = BASE (`svn cat -r BASE`, empty for unversioned/added files), new = the
+// file on disk. Commit "N": old = path (or OldPath) at N-1, new = path at N,
+// read from the repository. Paths starting with "^/" are repository paths.
+// Binary: NUL in the first 8000 bytes or a non-text svn:mime-type. TooLarge:
+// a side over 2 MB (sizes are checked before reading).
+func (r *Repo) FileDiff(ctx context.Context, req vcs.DiffRequest) (vcs.FileDiff, error) {
+	res := vcs.FileDiff{Path: req.Path}
+	p := filepath.ToSlash(req.Path)
+	oldPath := p
+	if req.OldPath != "" {
+		oldPath = filepath.ToSlash(req.OldPath)
+	}
+	var oldSide, newSide diffSide
+	var mimeTarget string
+	if req.Commit == "" {
+		if strings.HasPrefix(p, "^/") {
+			return res, pathErr(ErrInvalidPath, req.Path)
+		}
+		if _, _, err := r.insideRoot(p); err != nil {
+			return res, err
+		}
+		oldSide = diffSide{base: oldPath}
+		newSide = diffSide{disk: filepath.Join(r.root, filepath.FromSlash(p))}
+		mimeTarget = pegEscape(p)
+	} else {
+		rev, err := parseRev(req.Commit)
+		if err != nil {
+			return res, err
+		}
+		wi, err := r.info(ctx)
+		if err != nil {
+			return res, err
+		}
+		newSide = diffSide{url: repoURL(wi, p) + "@" + strconv.FormatInt(rev, 10)}
+		if rev > 1 {
+			oldSide = diffSide{url: repoURL(wi, oldPath) + "@" + strconv.FormatInt(rev-1, 10)}
+		} else {
+			oldSide = diffSide{none: true}
+		}
+		mimeTarget = newSide.url
+	}
+
+	for _, s := range []*diffSide{&oldSide, &newSide} {
+		if err := r.sideSize(ctx, s); err != nil {
+			return res, err
+		}
+		if s.size > maxDiffBytes {
+			res.TooLarge = true
+			return res, nil
+		}
+	}
+	if newSide.none && req.Commit != "" {
+		mimeTarget = oldSide.url
+	}
+	oldData, err := r.sideRead(ctx, oldSide)
+	if err != nil {
+		return res, err
+	}
+	newData, err := r.sideRead(ctx, newSide)
+	if err != nil {
+		return res, err
+	}
+	if len(oldData) > maxDiffBytes || len(newData) > maxDiffBytes {
+		res.TooLarge = true
+		return res, nil
+	}
+	if isBinary(oldData) || isBinary(newData) || (mimeTarget != "" && r.binaryMime(ctx, mimeTarget, req.Commit != "")) {
+		res.Binary = true
+		return res, nil
+	}
+	res.Old = string(oldData)
+	res.New = string(newData)
+	return res, nil
+}
+
+// repoURL returns the URL of a WC-relative path ("a/b.txt") or a repository
+// path ("^/branches/x/b.txt").
+func repoURL(wi wcInfo, p string) string {
+	if strings.HasPrefix(p, "^/") {
+		return strings.TrimSuffix(wi.RepoRoot, "/") + escapePath(p[1:])
+	}
+	if p == "." || p == "" {
+		return wi.URL
+	}
+	return strings.TrimSuffix(wi.URL, "/") + escapePath("/"+p)
+}
+
+// escapePath URI-escapes each segment (and "@", so only our peg is parsed).
+func escapePath(p string) string {
+	parts := strings.Split(p, "/")
+	for i, s := range parts {
+		parts[i] = strings.ReplaceAll(url.PathEscape(s), "@", "%40")
+	}
+	return strings.Join(parts, "/")
+}
+
+func (r *Repo) sideSize(ctx context.Context, s *diffSide) error {
+	s.size = -1
+	switch {
+	case s.none:
+		s.size = 0
+	case s.disk != "":
+		fi, err := os.Stat(s.disk)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				s.none = true
+				s.size = 0
+				return nil
+			}
+			return err
+		}
+		if !fi.Mode().IsRegular() {
+			s.none = true
+			s.size = 0
+			return nil
+		}
+		s.size = fi.Size()
+	case s.base != "":
+		out, err := r.run(ctx, false, "info", "--xml", pegEscape(s.base))
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			s.none = true // unversioned
+			s.size = 0
+			return nil
+		}
+		entries, err := parseInfo(out)
+		if err != nil {
+			return err
+		}
+		if len(entries) == 0 || entries[0].Kind != "file" || entries[0].Checksum == "" {
+			s.none = true // directory, or added without history (no BASE)
+			s.size = 0
+			return nil
+		}
+		if sum := entries[0].Checksum; len(sum) > 2 {
+			pristine := filepath.Join(r.root, ".svn", "pristine", sum[:2], sum+".svn-base")
+			if fi, err := os.Stat(pristine); err == nil {
+				s.size = fi.Size()
+			}
+		}
+	case s.url != "":
+		out, err := r.run(ctx, true, "list", "--xml", s.url)
+		if err != nil {
+			if ctx.Err() != nil || isCoded(err) {
+				return err
+			}
+			s.none = true // path absent at that revision
+			s.size = 0
+			return nil
+		}
+		entries, err := parseList(out)
+		if err != nil {
+			return err
+		}
+		if len(entries) != 1 || entries[0].Kind != "file" {
+			s.none = true
+			s.size = 0
+			return nil
+		}
+		s.size = entries[0].size()
+	}
+	return nil
+}
+
+func (r *Repo) sideRead(ctx context.Context, s diffSide) ([]byte, error) {
+	switch {
+	case s.none:
+		return nil, nil
+	case s.disk != "":
+		return os.ReadFile(s.disk)
+	case s.base != "":
+		out, err := r.run(ctx, false, "cat", "-r", "BASE", pegEscape(s.base))
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, err
+			}
+			return nil, nil // no BASE text
+		}
+		return out, nil
+	default:
+		return r.run(ctx, true, "cat", s.url)
+	}
+}
+
+// binaryMime reports whether target's svn:mime-type marks it binary (svn's
+// own rule: set, not text/*, and not image/x-xbitmap|x-xpixmap). Errors → false.
+func (r *Repo) binaryMime(ctx context.Context, target string, network bool) bool {
+	out, err := r.run(ctx, network, "propget", "svn:mime-type", target)
+	if err != nil {
+		return false
+	}
+	return mimeIsBinary(string(out))
+}
+
+func mimeIsBinary(m string) bool {
+	m = strings.ToLower(strings.TrimSpace(m))
+	if m == "" || strings.HasPrefix(m, "text/") {
+		return false
+	}
+	return m != "image/x-xbitmap" && m != "image/x-xpixmap"
+}
+
+func isBinary(b []byte) bool {
+	if len(b) > binarySniffBytes {
+		b = b[:binarySniffBytes]
+	}
+	return bytes.IndexByte(b, 0) >= 0
+}

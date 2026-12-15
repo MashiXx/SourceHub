@@ -8,6 +8,7 @@
   import SplitPane from '../components/SplitPane.svelte'
   import VirtualList from '../components/VirtualList.svelte'
   import CommitDetail from './CommitDetail.svelte'
+  import { appendPage, mergeFirstPage } from './history-logic'
   import { t, translateError } from '../i18n/index.svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
@@ -29,19 +30,26 @@
   const selected = $derived(selectedIndex >= 0 ? commits[selectedIndex] : null)
   let now = $state(Date.now() / 1000)
 
+  /** Repo whose commits are in `commits` (a different repo starts from scratch). */
+  let loadedFor = ''
+
   async function reload() {
     const g = ++gen
-    // Re-fetch at least as many commits as were shown, so the list doesn't jump back.
-    const limit = Math.max(PAGE, Math.ceil(commits.length / PAGE) * PAGE)
+    const id = repo.id
+    // Only the first page is re-fetched; the loaded tail below it is kept when unchanged
+    // (see mergeFirstPage), and paging continues from there.
     loading = true
     error = ''
     try {
-      const page = (await api.log(repo.id, 0, limit)) ?? []
+      const page = (await api.log(id, 0, PAGE)) ?? []
       if (g !== gen) return
       now = Date.now() / 1000
-      commits = page
-      done = page.length < limit
-      if (!selectedHash || !page.some((c) => c.hash === selectedHash)) selectedHash = page[0]?.hash ?? null
+      const merged = mergeFirstPage(loadedFor === id ? commits : [], page, PAGE)
+      loadedFor = id
+      commits = merged.list
+      if (merged.done !== null) done = merged.done
+      // Keep the selected commit (and so the scroll anchor) when it still exists.
+      if (!selectedHash || !commits.some((c) => c.hash === selectedHash)) selectedHash = commits[0]?.hash ?? null
     } catch (e) {
       if (g !== gen) return
       error = errText(e)
@@ -62,7 +70,7 @@
     try {
       const page = (await api.log(repo.id, commits.length, PAGE)) ?? []
       if (g !== gen) return
-      commits.push(...page)
+      commits = appendPage(commits, page)
       done = page.length < PAGE
     } catch (e) {
       if (g !== gen) return
@@ -84,10 +92,11 @@
     }
   }
 
-  // Full reload when the repo changes on disk (or a different repo is shown).
+  // Reload when refs/history may have changed (repo:changed with refs: true, manual refresh)
+  // or a different repo is shown. Working-tree-only changes don't touch history.
   $effect(() => {
     repo.id
-    ui.version[repo.id]
+    ui.refsVersion[repo.id]
     untrack(() => {
       reload()
       loadRemotes()
@@ -113,28 +122,20 @@
     else move(d)
   }
 
-  const chipVar: Record<RefKind, string> = {
-    head: 'var(--accent)',
-    branch: 'var(--added)',
-    remote: 'var(--renamed)',
-    tag: 'var(--modified)',
-  }
-  function chipStyle(kind: RefKind) {
-    const c = chipVar[kind]
-    return `color:${c};background:color-mix(in srgb, ${c} 18%, transparent);border-color:color-mix(in srgb, ${c} 40%, transparent)`
-  }
 </script>
 
 {#snippet commitRow(i: number)}
   {@const c = commits[i]}
   {#if c}
     {@const sel = c.hash === selectedHash}
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_interactive_supports_focus -->
     <div
-      role="row"
-      tabindex="-1"
+      role="option"
+      id="commit-{repo.id.length}-{c.hash}"
       aria-selected={sel}
-      class="grid h-7 cursor-default items-center gap-3 px-3 {sel ? 'bg-accent-soft' : 'hover:bg-surface-2'}"
+      aria-posinset={i + 1}
+      aria-setsize={commits.length}
+      class="grid h-7 cursor-default items-center gap-3 px-3 {sel ? 'bg-selection text-selection-fg' : 'hover:bg-hover'}"
       style="grid-template-columns: minmax(0,1fr) 160px 104px 72px"
       onclick={() => {
         selectedHash = c.hash
@@ -145,8 +146,7 @@
         {#each c.refs ?? [] as r (r)}
           {@const chip = refChip(r, remotes)}
           <span
-            class="inline-flex h-[18px] max-w-[180px] shrink-0 items-center gap-1 rounded-[4px] border px-1.5 text-[11px] leading-none {chip.kind === 'head' ? 'font-semibold' : 'font-medium'}"
-            style={chipStyle(chip.kind)}
+            class="ref-chip ref-{chip.kind}"
             title={r}
           >
             {#if chip.kind === 'tag'}<Tag size={10} strokeWidth={2.25} />
@@ -159,7 +159,7 @@
       </div>
       <div class="truncate text-[12px] text-muted" title="{c.author} <{c.email}>">{c.author}</div>
       <div class="truncate text-[12px] text-muted" title={fullDateTime(c.time)}>{relativeTime(c.time, now)}</div>
-      <div class="truncate font-mono text-[11.5px] text-muted">{c.shortHash}</div>
+      <div class="truncate font-mono text-[12px] text-muted">{c.shortHash}</div>
     </div>
   {/if}
 {/snippet}
@@ -175,8 +175,15 @@
       <div class="truncate">{t('history.date')}</div>
       <div class="truncate">{t('history.commit')}</div>
     </div>
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div bind:this={listEl} class="relative min-h-0 flex-1 outline-none" tabindex="0" role="grid" aria-label={t('history.aria')} onkeydown={onKey}>
+    <div
+      bind:this={listEl}
+      class="relative min-h-0 flex-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+      tabindex="0"
+      role="listbox"
+      aria-label={t('history.aria')}
+      aria-activedescendant={selectedHash ? `commit-${repo.id.length}-${selectedHash}` : undefined}
+      onkeydown={onKey}
+    >
       {#if error && !commits.length}
         <div class="p-4 text-[12px] text-deleted select-text">{t('history.loadFailed', { error: translateError(error) })}</div>
       {:else if loaded && !commits.length}
@@ -198,3 +205,36 @@
 {/snippet}
 
 <SplitPane name="history" direction="v" initial={380} min={140} a={listPane} b={detailPane} />
+
+<style>
+  /* Ref chips: neutral fill, semantic text + icon (readable on plain, hover and selected rows). */
+  .ref-chip {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 3px;
+    max-width: 180px;
+    height: 18px;
+    padding: 0 5px;
+    border: 1px solid var(--chip-border);
+    border-radius: 4px;
+    background: var(--chip-bg);
+    font-size: var(--fs-label);
+    font-weight: 500;
+    line-height: 1;
+  }
+  .ref-head {
+    color: var(--accent);
+    font-weight: 600;
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--chip-border));
+  }
+  .ref-branch {
+    color: var(--added);
+  }
+  .ref-remote {
+    color: var(--renamed);
+  }
+  .ref-tag {
+    color: var(--modified);
+  }
+</style>

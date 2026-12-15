@@ -18,7 +18,7 @@ func startWatch(t *testing.T, root string, ignore func(string) bool, debounce ti
 	var n atomic.Int32
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- Watch(ctx, root, ignore, debounce, func() { n.Add(1) }) }()
+	go func() { done <- Watch(ctx, root, ignore, debounce, func(bool) { n.Add(1) }) }()
 	t.Cleanup(func() {
 		cancel()
 		select {
@@ -233,5 +233,130 @@ func TestWatchWorktreeGitDir(t *testing.T) {
 	write(t, filepath.Join(main, ".git", "worktrees", "wt", "index"))
 	if !waitFor(n, before+1, 3*time.Second) {
 		t.Fatal("worktree index write did not trigger onChange")
+	}
+}
+
+// startWatchFlags runs Watch and delivers each onChange refs flag on a channel.
+func startWatchFlags(t *testing.T, root string, debounce time.Duration) <-chan bool {
+	t.Helper()
+	ch := make(chan bool, 100)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- Watch(ctx, root, nil, debounce, func(refs bool) { ch <- refs }) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			t.Error("Watch did not return after cancel")
+		}
+	})
+	time.Sleep(200 * time.Millisecond)
+	return ch
+}
+
+func nextFlag(t *testing.T, ch <-chan bool) bool {
+	t.Helper()
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(3 * time.Second):
+		t.Fatal("onChange not called")
+		return false
+	}
+}
+
+func TestWatchRefsFlag(t *testing.T) {
+	root := t.TempDir()
+	gd := filepath.Join(root, ".git")
+	if err := os.MkdirAll(filepath.Join(gd, "refs", "heads"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ch := startWatchFlags(t, root, 100*time.Millisecond)
+	settle := func() {
+		time.Sleep(300 * time.Millisecond)
+		for len(ch) > 0 {
+			<-ch
+		}
+	}
+
+	cases := []struct {
+		path string
+		refs bool
+	}{
+		{filepath.Join(root, "work.txt"), false},
+		{filepath.Join(gd, "index"), false},
+		{filepath.Join(gd, "HEAD"), true},
+		{filepath.Join(gd, "refs", "heads", "main"), true},
+		{filepath.Join(gd, "packed-refs"), true},
+		{filepath.Join(gd, "FETCH_HEAD"), true},
+		{filepath.Join(gd, "ORIG_HEAD"), true},
+		{filepath.Join(gd, "MERGE_HEAD"), true},
+	}
+	for _, c := range cases {
+		write(t, c.path)
+		if got := nextFlag(t, ch); got != c.refs {
+			t.Errorf("%s: refs = %v, want %v", c.path, got, c.refs)
+		}
+		settle()
+	}
+}
+
+// Changes within one debounce window are merged: refs is the OR of all of them.
+func TestWatchMergesRefsFlag(t *testing.T) {
+	root := t.TempDir()
+	gd := filepath.Join(root, ".git")
+	if err := os.MkdirAll(gd, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ch := startWatchFlags(t, root, 300*time.Millisecond)
+	write(t, filepath.Join(gd, "HEAD"))
+	time.Sleep(20 * time.Millisecond)
+	write(t, filepath.Join(root, "a.txt"))
+	if !nextFlag(t, ch) {
+		t.Fatal("merged batch lost refs=true")
+	}
+	time.Sleep(500 * time.Millisecond)
+	select {
+	case v := <-ch:
+		t.Fatalf("extra onChange(%v)", v)
+	default:
+	}
+	// The flag resets after a report.
+	write(t, filepath.Join(root, "b.txt"))
+	if nextFlag(t, ch) {
+		t.Fatal("refs flag not reset after report")
+	}
+}
+
+// Watch returns an error (instead of silently going deaf) when the watched
+// root disappears.
+func TestWatchReportsRuntimeFailure(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "repo")
+	if err := os.Mkdir(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- Watch(ctx, root, nil, 50*time.Millisecond, func(bool) {}) }()
+	time.Sleep(200 * time.Millisecond)
+	if err := os.RemoveAll(root); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("Watch returned nil after its root was removed")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Watch kept running after its root was removed")
+	}
+}
+
+func TestWatchStartFailure(t *testing.T) {
+	err := Watch(context.Background(), filepath.Join(t.TempDir(), "missing"), nil, time.Millisecond, func(bool) {})
+	if err == nil {
+		t.Fatal("Watch on a missing dir returned nil")
 	}
 }

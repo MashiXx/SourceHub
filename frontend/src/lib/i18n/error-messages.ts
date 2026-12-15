@@ -1,0 +1,139 @@
+// Backend error codes → text. The Go side returns known errors as JSON
+// {"code","params","detail"} (internal/apperr); translateError() looks up
+// "err.<code>" here and fills {param} placeholders from params.
+// A Go test (internal/apperr/codes_test.go) checks that every code used in
+// internal/ has an entry here.
+export const errorMessages: { vi: Record<string, string>; en: Record<string, string> } = {
+  vi: {
+    // app
+    'err.repo_not_open': 'Repo chưa được mở',
+    'err.app_not_ready': 'Ứng dụng chưa sẵn sàng',
+    'err.invalid_theme': 'Giao diện không hợp lệ (system | dark | light)',
+    'err.invalid_language': 'Ngôn ngữ không hợp lệ',
+    'err.invalid_repo_kind': 'Loại repo không hợp lệ: {kind}',
+    'err.ambiguous_repo': 'Thư mục {root} có cả Git và SVN',
+    'err.svn_unsupported': 'SVN sẽ được hỗ trợ ở phiên bản sau',
+    'err.internal': 'Lỗi nội bộ',
+    'err.not_repo': 'Thư mục không phải repo Git hoặc SVN',
+    'err.open_failed': 'Không mở được thư mục {path}',
+    'err.pick_folder_failed': 'Không mở được hộp thoại chọn thư mục',
+    'err.settings_save_failed': 'Không lưu được cài đặt',
+    'err.open_explorer_failed': 'Không mở được trình quản lý tệp',
+    'err.open_terminal_failed': 'Không mở được terminal',
+    'err.watch_failed': 'Tự làm mới đã tắt — hãy dùng Làm mới',
+
+    // process execution
+    'err.repo_closed': 'Repo đã đóng',
+    'err.canceled': 'Đã hủy',
+    'err.timeout': 'Quá thời gian chờ',
+    'err.command_failed': 'Lệnh thất bại (mã {exitCode}): {command}',
+
+    // git binary
+    'err.git_not_found': 'Không tìm thấy git. Hãy cài Git ≥ 2.30 từ https://git-scm.com/download/win',
+    'err.git_too_old': 'Phiên bản git quá cũ ({version}); cần ≥ 2.30. Hãy cập nhật từ https://git-scm.com/download/win',
+    'err.git_version_unreadable': 'Không đọc được phiên bản git: {output}',
+
+    // commit / log
+    'err.empty_commit_message': 'Nội dung commit trống',
+    'err.log_parse': 'Không đọc được lịch sử commit ({fields} trường)',
+    'err.log_bad_time': 'Thời gian commit không hợp lệ: {value}',
+    'err.commit_not_found': 'Không tìm thấy commit {hash}',
+    'err.not_implemented': 'Chưa hỗ trợ',
+
+    // remotes
+    'err.no_upstream': 'Nhánh hiện tại chưa theo dõi nhánh remote nào',
+    'err.no_remote': 'Repo chưa có remote',
+    'err.detached_head': 'Đang ở trạng thái detached HEAD',
+    'err.ambiguous_remote': "Repo có nhiều remote nhưng không có 'origin' — hãy đặt upstream cho nhánh",
+
+    // status / discard
+    'err.discard_not_untracked': "Không thể hủy: '{path}' không còn là tệp chưa theo dõi — hãy làm mới",
+    'err.discard_nested_repo': "Không thể hủy: '{path}' là một repo lồng bên trong",
+    'err.discard_link': "Không thể hủy: '{path}' nằm trong một liên kết (symlink/junction) trỏ ra ngoài",
+    'err.invalid_path': 'Đường dẫn không hợp lệ: {path}',
+    'err.path_outside_repo': 'Đường dẫn nằm ngoài repo: {path}',
+    'err.path_in_git_dir': 'Không thể xóa trong .git: {path}',
+    'err.path_in_admin_dir': 'Không thể xóa trong thư mục quản trị (.git/.svn): {path}',
+    'err.status_parse': 'Không đọc được trạng thái repo',
+    'err.nothing_selected': 'Chưa chọn tệp nào',
+
+    // svn
+    'err.svn_not_found': 'Không tìm thấy svn. Hãy cài Subversion (ví dụ TortoiseSVN kèm command line tools)',
+    'err.svn_too_old': 'Phiên bản svn quá cũ ({version}); cần ≥ {required}',
+    'err.svn_version_unknown': 'Không đọc được phiên bản svn: {output}',
+    'err.svn_amend_unsupported': 'SVN không hỗ trợ sửa commit trước',
+    'err.svn_push_unsupported': 'SVN không có push — commit được gửi thẳng lên server',
+    'err.checkout_dir_not_empty': 'Thư mục đích không trống',
+    'err.svn_auth_required': 'Cần đăng nhập cho {url}',
+    'err.svn_cert_untrusted': 'Chứng chỉ của {url} không được tin cậy',
+    'err.svn_bad_output': 'Không đọc được kết quả svn ({what})',
+    'err.svn_invalid_revision': 'Revision không hợp lệ: {rev}',
+    'err.svn_invalid_url': 'URL repo không hợp lệ: {url}',
+  },
+  en: {
+    // app
+    'err.repo_not_open': 'Repository is not open',
+    'err.app_not_ready': 'The app is not ready yet',
+    'err.invalid_theme': 'Invalid theme (system | dark | light)',
+    'err.invalid_language': 'Invalid language',
+    'err.invalid_repo_kind': 'Invalid repository type: {kind}',
+    'err.ambiguous_repo': '{root} contains both Git and SVN',
+    'err.svn_unsupported': 'SVN will be supported in a later version',
+    'err.internal': 'Internal error',
+    'err.not_repo': 'The folder is not a Git or SVN repository',
+    'err.open_failed': "Couldn't open the folder {path}",
+    'err.pick_folder_failed': "Couldn't open the folder picker",
+    'err.settings_save_failed': "Couldn't save settings",
+    'err.open_explorer_failed': "Couldn't open the file manager",
+    'err.open_terminal_failed': "Couldn't open a terminal",
+    'err.watch_failed': 'Auto-refresh unavailable — use Refresh',
+
+    // process execution
+    'err.repo_closed': 'Repository was closed',
+    'err.canceled': 'Canceled',
+    'err.timeout': 'Timed out',
+    'err.command_failed': 'Command failed (exit code {exitCode}): {command}',
+
+    // git binary
+    'err.git_not_found': 'Git was not found. Install Git 2.30 or later from https://git-scm.com/download/win',
+    'err.git_too_old': 'Git {version} is too old (2.30 or later is required). Update it from https://git-scm.com/download/win',
+    'err.git_version_unreadable': "Couldn't read the Git version: {output}",
+
+    // commit / log
+    'err.empty_commit_message': 'The commit message is empty',
+    'err.log_parse': "Couldn't read the commit history ({fields} fields)",
+    'err.log_bad_time': 'Invalid commit time: {value}',
+    'err.commit_not_found': 'Commit not found: {hash}',
+    'err.not_implemented': 'Not supported yet',
+
+    // remotes
+    'err.no_upstream': "The current branch isn't tracking a remote branch",
+    'err.no_remote': 'This repository has no remote',
+    'err.detached_head': 'HEAD is detached',
+    'err.ambiguous_remote': "The repository has several remotes but no 'origin' — set an upstream for the branch",
+
+    // status / discard
+    'err.discard_not_untracked': "Can't discard: '{path}' is no longer untracked — refresh and try again",
+    'err.discard_nested_repo': "Can't discard: '{path}' is a nested repository",
+    'err.discard_link': "Can't discard: '{path}' is inside a link (symlink/junction) that points elsewhere",
+    'err.invalid_path': 'Invalid path: {path}',
+    'err.path_outside_repo': 'Path is outside the repository: {path}',
+    'err.path_in_git_dir': "Can't delete inside .git: {path}",
+    'err.path_in_admin_dir': "Can't delete inside the admin folder (.git/.svn): {path}",
+    'err.status_parse': "Couldn't read the repository status",
+    'err.nothing_selected': 'No files selected',
+
+    // svn
+    'err.svn_not_found': 'svn was not found. Install Subversion (e.g. TortoiseSVN with the command line tools)',
+    'err.svn_too_old': 'svn {version} is too old ({required} or later is required)',
+    'err.svn_version_unknown': "Couldn't read the svn version: {output}",
+    'err.svn_amend_unsupported': "SVN can't amend a commit",
+    'err.svn_push_unsupported': 'SVN has no push — commits go straight to the server',
+    'err.checkout_dir_not_empty': 'The target folder is not empty',
+    'err.svn_auth_required': 'Sign-in required for {url}',
+    'err.svn_cert_untrusted': 'The certificate of {url} is not trusted',
+    'err.svn_bad_output': "Couldn't read svn output ({what})",
+    'err.svn_invalid_revision': 'Invalid revision: {rev}',
+    'err.svn_invalid_url': 'Invalid repository URL: {url}',
+  },
+}

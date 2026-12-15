@@ -1,0 +1,319 @@
+package svn
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+
+	"sourcehub/internal/apperr"
+	"sourcehub/internal/execx"
+	"sourcehub/internal/vcs"
+)
+
+const defaultLogLimit = 500
+
+// logCache remembers page boundaries so Skip-based paging maps to revision
+// ranges without re-reading history. Reset by Log(Skip=0) and by Commit.
+type logCache struct {
+	url   string
+	peg   int64         // newest revision of the history being paged
+	start map[int]int64 // skip → revision of the entry at that position
+	prev  map[int]int64 // skip → revision of the entry just before it
+}
+
+// Log returns one page of the history of the working copy's URL, newest
+// first. Paging starts at the newest revision that touched the URL in the
+// repository (HEAD side), so commits not yet updated into the working copy
+// are listed too; the entry the WC is at gets Refs ["HEAD"]. If the URL no
+// longer exists at HEAD it falls back to the WC revision.
+//
+// Hash is the revision number ("1234"), ShortHash "r1234", Parents the next
+// older revision of this history.
+func (r *Repo) Log(ctx context.Context, q vcs.LogQuery) ([]vcs.Commit, error) {
+	wi, err := r.info(ctx)
+	if err != nil {
+		return nil, err
+	}
+	wcRev := r.effectiveRev(wi)
+	if wcRev == 0 {
+		return []vcs.Commit{}, nil
+	}
+	limit := q.Limit
+	if limit <= 0 {
+		limit = defaultLogLimit
+	}
+	skip := max(q.Skip, 0)
+
+	r.mu.Lock()
+	lc := r.log
+	r.mu.Unlock()
+	if skip == 0 || lc.url != wi.URL || lc.peg == 0 {
+		lc = logCache{url: wi.URL, start: map[int]int64{}, prev: map[int]int64{}}
+	}
+
+	var entries []xLogEntry
+	switch {
+	case lc.peg == 0 && skip == 0:
+		entries, err = r.logPage(ctx, wi.URL, "HEAD", limit+1, false)
+		if fallback(ctx, err) {
+			entries, err = r.logPage(ctx, wi.URL, strconv.FormatInt(wcRev, 10), limit+1, false)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if len(entries) > 0 {
+			lc.peg = entries[0].Revision
+			lc.start[0] = lc.peg
+		}
+	default:
+		if lc.peg == 0 {
+			if err := r.resolvePeg(ctx, &lc, wcRev); err != nil {
+				return nil, err
+			}
+			if lc.peg == 0 {
+				return []vcs.Commit{}, nil
+			}
+		}
+		start, ok := lc.start[skip]
+		if !ok {
+			// Unknown boundary: find the revision at position skip with one quiet log.
+			q, err := r.logRange(ctx, wi.URL, lc.peg, lc.peg, skip+1, true)
+			if err != nil {
+				return nil, err
+			}
+			if len(q) <= skip {
+				r.storeLog(lc)
+				return []vcs.Commit{}, nil
+			}
+			start = q[skip].Revision
+			lc.start[skip] = start
+			lc.prev[skip] = q[skip-1].Revision
+		}
+		entries, err = r.logRange(ctx, wi.URL, lc.peg, start, limit+1, false)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	commits := []vcs.Commit{}
+	prev := lc.prev[skip]
+	for i, e := range entries {
+		if i == limit {
+			lc.start[skip+limit] = e.Revision
+			lc.prev[skip+limit] = entries[i-1].Revision
+			break
+		}
+		c := toCommit(e)
+		if i+1 < len(entries) {
+			c.Parents = []string{strconv.FormatInt(entries[i+1].Revision, 10)}
+		}
+		if e.Revision <= wcRev && (prev == 0 || prev > wcRev) {
+			c.Refs = []string{"HEAD"}
+		}
+		prev = e.Revision
+		commits = append(commits, c)
+	}
+	r.storeLog(lc)
+	return commits, nil
+}
+
+func (r *Repo) storeLog(lc logCache) {
+	r.mu.Lock()
+	r.log = lc
+	r.mu.Unlock()
+}
+
+// resolvePeg sets lc.peg to the newest revision of the URL's history.
+func (r *Repo) resolvePeg(ctx context.Context, lc *logCache, wcRev int64) error {
+	e, err := r.logPage(ctx, lc.url, "HEAD", 1, true)
+	if fallback(ctx, err) {
+		e, err = r.logPage(ctx, lc.url, strconv.FormatInt(wcRev, 10), 1, true)
+	}
+	if err != nil {
+		return err
+	}
+	if len(e) > 0 {
+		lc.peg = e[0].Revision
+		lc.start[0] = lc.peg
+	}
+	return nil
+}
+
+// fallback reports whether a HEAD-pegged log failed for a reason worth
+// retrying at the WC revision (path gone at HEAD) rather than auth/network.
+func fallback(ctx context.Context, err error) bool {
+	if err == nil || ctx.Err() != nil || apperr.Code(err) != "" {
+		return false
+	}
+	var ce *execx.CmdError
+	return errors.As(err, &ce)
+}
+
+// logPage runs `svn log -r <peg>:1 URL@<peg>`.
+func (r *Repo) logPage(ctx context.Context, u, peg string, limit int, quiet bool) ([]xLogEntry, error) {
+	args := []string{"log", "--xml", "-l", strconv.Itoa(limit), "-r", peg + ":1"}
+	if quiet {
+		args = append(args, "-q")
+	}
+	out, err := r.run(ctx, true, append(args, u+"@"+peg)...)
+	if err != nil {
+		return nil, err
+	}
+	return parseLog(out)
+}
+
+// logRange runs `svn log -r <start>:1 URL@<peg>`.
+func (r *Repo) logRange(ctx context.Context, u string, peg, start int64, limit int, quiet bool) ([]xLogEntry, error) {
+	args := []string{"log", "--xml", "-l", strconv.Itoa(limit), "-r", strconv.FormatInt(start, 10) + ":1"}
+	if quiet {
+		args = append(args, "-q")
+	}
+	out, err := r.run(ctx, true, append(args, u+"@"+strconv.FormatInt(peg, 10))...)
+	if err != nil {
+		return nil, err
+	}
+	return parseLog(out)
+}
+
+func toCommit(e xLogEntry) vcs.Commit {
+	rev := strconv.FormatInt(e.Revision, 10)
+	subject, body := splitMessage(e.Msg)
+	return vcs.Commit{
+		Hash:      rev,
+		ShortHash: "r" + rev,
+		Parents:   []string{},
+		Author:    e.Author,
+		Time:      parseSVNTime(e.Date),
+		Subject:   subject,
+		Body:      body,
+		Refs:      []string{},
+	}
+}
+
+// parseRev accepts "1234" or "r1234".
+func parseRev(s string) (int64, error) {
+	n, err := strconv.ParseInt(strings.TrimPrefix(strings.TrimSpace(s), "r"), 10, 64)
+	if err != nil || n < 0 {
+		return 0, apperr.New(ErrInvalidRevision.Code, "rev", s)
+	}
+	return n, nil
+}
+
+// CommitFiles lists the paths changed in revision hash ("1234" or "r1234").
+// Paths under the working copy's URL are WC-relative; others keep their
+// repository path as "^/branches/x/a.go".
+func (r *Repo) CommitFiles(ctx context.Context, hash string) ([]vcs.FileChange, error) {
+	rev, err := parseRev(hash)
+	if err != nil {
+		return nil, err
+	}
+	wi, err := r.info(ctx)
+	if err != nil {
+		return nil, err
+	}
+	n := strconv.FormatInt(rev, 10)
+	out, err := r.run(ctx, true, "log", "-v", "--xml", "-r", n, wi.RepoRoot+"@"+n)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := parseLog(out)
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) == 0 {
+		return []vcs.FileChange{}, nil
+	}
+	return changedPaths(entries[0].Paths, wcPrefix(wi.RelativeURL)), nil
+}
+
+// wcPrefix turns "^/trunk" (URI-encoded) into the repository path "/trunk".
+func wcPrefix(rel string) string {
+	p := strings.TrimPrefix(rel, "^")
+	if d, err := url.PathUnescape(p); err == nil {
+		p = d
+	}
+	p = strings.TrimSuffix(p, "/")
+	if p != "" && !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return p
+}
+
+// mapRepoPath maps a repository path to a WC-relative path when it is under
+// prefix, else to "^/…". The prefix itself maps to ".".
+func mapRepoPath(p, prefix string) string {
+	if prefix == "" {
+		if q := strings.TrimPrefix(p, "/"); q != "" {
+			return q
+		}
+		return "."
+	}
+	if p == prefix {
+		return "."
+	}
+	if strings.HasPrefix(p, prefix+"/") {
+		return p[len(prefix)+1:]
+	}
+	return "^" + p
+}
+
+// changedPaths maps `svn log -v` paths to FileChanges. A = added (renamed when
+// copied from a path deleted in the same revision, copied otherwise), M =
+// modified, D = deleted, R (replaced) = modified. Directory entries are
+// dropped when files below them are listed (an added directory lists its files).
+func changedPaths(paths []xLogPath, prefix string) []vcs.FileChange {
+	deleted := map[string]bool{}
+	for _, p := range paths {
+		if p.Action == "D" {
+			deleted[p.Path] = true
+		}
+	}
+	renamedFrom := map[string]bool{}
+	for _, p := range paths {
+		if p.Action == "A" && p.CopyFromPath != "" && deleted[p.CopyFromPath] {
+			renamedFrom[p.CopyFromPath] = true
+		}
+	}
+	hasChild := func(dir string) bool {
+		for _, q := range paths {
+			if strings.HasPrefix(q.Path, dir+"/") {
+				if q.Action == "D" && renamedFrom[q.Path] {
+					continue
+				}
+				return true
+			}
+		}
+		return false
+	}
+	res := []vcs.FileChange{}
+	for _, p := range paths {
+		if p.Action == "D" && renamedFrom[p.Path] {
+			continue
+		}
+		if p.Kind == "dir" && hasChild(p.Path) {
+			continue
+		}
+		c := vcs.FileChange{Path: mapRepoPath(p.Path, prefix)}
+		switch p.Action {
+		case "A":
+			c.Kind = vcs.Added
+			if p.CopyFromPath != "" {
+				c.OldPath = mapRepoPath(p.CopyFromPath, prefix)
+				c.Kind = vcs.Copied
+				if renamedFrom[p.CopyFromPath] {
+					c.Kind = vcs.Renamed
+				}
+			}
+		case "D":
+			c.Kind = vcs.Deleted
+		default: // M, R
+			c.Kind = vcs.Modified
+		}
+		res = append(res, c)
+	}
+	sort.SliceStable(res, func(i, j int) bool { return res[i].Path < res[j].Path })
+	return res
+}

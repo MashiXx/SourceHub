@@ -9,12 +9,18 @@
     items,
     path,
     sub = false,
+    prefix = [],
+    labelledby,
     onhover,
     onactivate,
   }: {
     items: ResolvedItem[]
     path: number[]
     sub?: boolean
+    /** Absolute path of this level (for `data-menu-path`, which the menu bar uses to move focus). */
+    prefix?: number[]
+    /** Id of the element naming this menu (bar item or parent item). */
+    labelledby?: string
     onhover: (path: number[]) => void
     onactivate: (path: number[]) => void
   } = $props()
@@ -49,17 +55,20 @@
     {sub ? (flip ? 'right-full top-[-5px] mr-0.5' : 'left-full top-[-5px] ml-0.5') : 'top-full left-0 mt-px'}"
   role="menu"
   tabindex="-1"
+  aria-labelledby={labelledby}
   style="--wails-draggable:no-drag"
 >
   {#each items as it, i (i)}
     {#if it.type === 'sep'}
-      <div class="mx-2 my-1 h-px bg-line" role="separator"></div>
+      <div class="mx-2 my-1 h-px bg-line" role="separator" aria-orientation="horizontal"></div>
     {:else}
       {@const active = path[0] === i && it.enabled}
       {@const subOpen = it.type === 'sub' && path[0] === i && path.length > 1}
-      <div class="relative">
+      <div class="relative" role="none">
         <button
           type="button"
+          id="sh-menu-{[...prefix, i].join('-')}"
+          data-menu-path={[...prefix, i].join('.')}
           class="item {active ? 'active' : ''}"
           role={it.type === 'item' && it.checked !== undefined ? (it.radio ? 'menuitemradio' : 'menuitemcheckbox') : 'menuitem'}
           aria-checked={it.type === 'item' && it.checked !== undefined ? it.checked : undefined}
@@ -89,6 +98,8 @@
             items={it.items}
             path={path.slice(1)}
             sub
+            prefix={[...prefix, i]}
+            labelledby="sh-menu-{[...prefix, i].join('-')}"
             onhover={(p) => onhover([i, ...p])}
             onactivate={(p) => onactivate([i, ...p])}
           />
@@ -129,8 +140,8 @@
     opacity: 0.55;
   }
   .item.active {
-    background: var(--accent);
-    color: #fff;
+    background: var(--selection);
+    color: var(--selection-text);
   }
   .check {
     display: grid;
@@ -138,7 +149,7 @@
     color: var(--accent);
   }
   .item.active .check {
-    color: #fff;
+    color: var(--accent);
   }
   .label {
     max-width: 320px;
@@ -157,7 +168,7 @@
   }
   .item.active .shortcut,
   .item.active .hint {
-    color: rgb(255 255 255 / 0.82);
+    color: var(--text-muted);
   }
   .chev {
     display: grid;
@@ -165,6 +176,6 @@
     color: var(--text-muted);
   }
   .item.active .chev {
-    color: #fff;
+    color: var(--selection-text);
   }
 </style>

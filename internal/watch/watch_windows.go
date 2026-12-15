@@ -79,7 +79,10 @@ func readLoop(ctx context.Context, h, ioEvent, stopEvent windows.Handle, dir str
 		windows.ResetEvent(ioEvent)
 		err := windows.ReadDirectoryChanges(h, &buf[0], uint32(len(buf)), true, notifyFilter, nil, ov, 0)
 		if err != nil {
-			return // directory gone or handle unusable; nothing more to watch
+			// Directory gone or handle unusable: report it so the app knows
+			// auto-refresh stopped.
+			send(event{err: &os.PathError{Op: "watch", Path: dir, Err: err}})
+			return
 		}
 		which, err := windows.WaitForMultipleObjects([]windows.Handle{ioEvent, stopEvent}, false, windows.INFINITE)
 		if err != nil || which != windows.WAIT_OBJECT_0 {
@@ -98,6 +101,7 @@ func readLoop(ctx context.Context, h, ioEvent, stopEvent windows.Handle, dir str
 				}
 				continue
 			}
+			send(event{err: &os.PathError{Op: "watch", Path: dir, Err: err}})
 			return
 		}
 		if n == 0 { // buffer overflow: changes were lost

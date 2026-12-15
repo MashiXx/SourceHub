@@ -6,9 +6,11 @@ import (
 	"strings"
 
 	"sourcehub/internal/execx"
+
+	"sourcehub/internal/apperr"
 )
 
-var errEmptyMessage = errors.New("Nội dung commit trống")
+var errEmptyMessage = apperr.New("empty_commit_message")
 
 // Commit records the staged changes with message; amend rewrites HEAD (rewording works with nothing staged).
 func (r *Repo) Commit(ctx context.Context, message string, amend bool) error {

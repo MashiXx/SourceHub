@@ -1,0 +1,100 @@
+// Runs computeDiff in a Web Worker with a time budget, so large diffs never block the UI.
+// CodeMirror's diffConfig.override is synchronous, so the editor is built only after the
+// result arrives, with an override that returns the precomputed changes (cachedOverride).
+import type { Change } from '@codemirror/merge'
+import { coarseDiff, computeDiff, fastDiff, toChanges, type DiffResult } from './line-diff'
+import type { DiffRequestMsg, DiffResponseMsg } from './line-diff.worker'
+
+/** Time the worker may spend before falling back to a coarse block. */
+export const WORKER_BUDGET_MS = 1500
+/** Extra wait for the worker's answer (startup, transfer) before it is killed. */
+const WORKER_SLACK_MS = 1000
+/** Diffs of at most this many characters (a + b) are computed on the UI thread. */
+const SYNC_LIMIT = 40_000
+const SYNC_BUDGET_MS = 100
+
+/** CodeMirror documents use "\n" (its default line separator splits \r\n, \r and \n). */
+export function normalizeEol(s: string): string {
+  return s.indexOf('\r') < 0 ? s : s.replace(/\r\n?/g, '\n')
+}
+
+let worker: Worker | null = null
+let nextId = 0
+/** Pending requests; called with null when the worker died or was killed. */
+const waiting = new Map<number, (r: DiffResponseMsg | null) => void>()
+
+function getWorker(): Worker {
+  if (!worker) {
+    worker = new Worker(new URL('./line-diff.worker.ts', import.meta.url), { type: 'module' })
+    worker.onmessage = (e: MessageEvent<DiffResponseMsg>) => {
+      const cb = waiting.get(e.data.id)
+      waiting.delete(e.data.id)
+      cb?.(e.data)
+    }
+    worker.onerror = () => killWorker()
+  }
+  return worker
+}
+
+/** Terminates the worker; every waiting request settles with the coarse fallback. */
+function killWorker() {
+  worker?.terminate()
+  worker = null
+  const cbs = [...waiting.values()]
+  waiting.clear()
+  for (const cb of cbs) cb(null)
+}
+
+export interface DiffJob {
+  promise: Promise<DiffResult>
+  /** The result is no longer needed (a newer diff is shown). */
+  cancel(): void
+}
+
+/** Diffs `a` and `b` (already EOL-normalized) without blocking the UI for long. */
+export function diffAsync(a: string, b: string, budgetMs = WORKER_BUDGET_MS): DiffJob {
+  if (a.length + b.length <= SYNC_LIMIT || typeof Worker === 'undefined') {
+    return {
+      promise: Promise.resolve(computeDiff(a, b, { deadline: performance.now() + SYNC_BUDGET_MS })),
+      cancel: () => {},
+    }
+  }
+  const id = ++nextId
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const promise = new Promise<DiffResult>((resolve) => {
+    let w: Worker
+    try {
+      w = getWorker()
+    } catch {
+      resolve(coarseDiff(a, b))
+      return
+    }
+    waiting.set(id, (r) => {
+      clearTimeout(timer)
+      resolve(r ? { changes: r.changes, coarse: r.coarse } : coarseDiff(a, b))
+    })
+    // The worker checks its own deadline; this guards against it hanging (e.g. a huge
+    // inner character diff) — kill it and fall back.
+    timer = setTimeout(() => {
+      if (waiting.has(id)) killWorker()
+    }, budgetMs + WORKER_SLACK_MS)
+    w.postMessage({ id, a, b, budgetMs } satisfies DiffRequestMsg)
+  })
+  return {
+    promise,
+    cancel: () => {
+      clearTimeout(timer)
+      // Stop a superseded job instead of letting newer ones queue behind it.
+      if (waiting.delete(id) && waiting.size === 0) killWorker()
+    },
+  }
+}
+
+/**
+ * A `diffConfig.override` that returns the precomputed changes for exactly (a, b) and a
+ * synchronous, time-budgeted diff for anything else.
+ */
+export function cachedOverride(a: string, b: string, r: DiffResult): (x: string, y: string) => readonly Change[] {
+  const changes = toChanges(r.changes)
+  return (x, y) => (x === a && y === b ? changes : fastDiff(x, y))
+}

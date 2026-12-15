@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"sourcehub/internal/apperr"
 	"sourcehub/internal/settings"
 	"sourcehub/internal/vcs"
 )
@@ -157,7 +160,7 @@ func TestOpenRepoTwiceSameID(t *testing.T) {
 func TestOpenNonRepo(t *testing.T) {
 	a, _, _, _ := newTestApp(t)
 	_, err := a.OpenRepo(t.TempDir())
-	if err == nil || !strings.Contains(err.Error(), "không phải repo") {
+	if apperr.Code(err) != "not_repo" || !isWireJSON(err.Error()) {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -166,11 +169,12 @@ func TestOpenAmbiguousThenChoose(t *testing.T) {
 	a, _, settingsPath, _ := newTestApp(t)
 	dir := makeRepoDir(t, ".git", ".svn")
 	_, err := a.OpenRepo(dir)
-	if err == nil || !strings.HasPrefix(err.Error(), "ambiguous:") {
+	var ae *apperr.Error
+	if !errors.As(err, &ae) || ae.Code != "ambiguous_repo" {
 		t.Fatalf("err = %v", err)
 	}
-	if got := strings.TrimPrefix(err.Error(), "ambiguous:"); got != filepath.Clean(dir) {
-		t.Fatalf("root in error = %q", got)
+	if got := wireParams(t, err.Error())["root"]; got != filepath.Clean(dir) {
+		t.Fatalf("root in error = %v", got)
 	}
 	info, err := a.OpenRepoAs(dir, vcs.KindGit)
 	if err != nil {
@@ -193,7 +197,7 @@ func TestOpenSVNNotSupported(t *testing.T) {
 	a, _, _, _ := newTestApp(t)
 	dir := makeRepoDir(t, ".svn")
 	_, err := a.OpenRepo(dir)
-	if err == nil || err.Error() != "SVN sẽ được hỗ trợ ở phiên bản sau" {
+	if apperr.Code(err) != "svn_unsupported" {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -202,12 +206,14 @@ func TestOpenGitMissing(t *testing.T) {
 	settingsPath := filepath.Join(t.TempDir(), "settings.json")
 	a := NewApp(settingsPath, nil)
 	a.watch = nil
-	a.findGit = func() (string, string, error) { return "", "", errors.New("không tìm thấy git") }
+	a.findGit = func() (string, string, error) {
+		return "", "", apperr.Wrap("git_not_found", errors.New("exec: not found"))
+	}
 	_, err := a.OpenRepo(makeRepoDir(t, ".git"))
-	if err == nil || !strings.Contains(err.Error(), "không tìm thấy git") {
+	if apperr.Code(err) != "git_not_found" {
 		t.Fatalf("err = %v", err)
 	}
-	if gi := a.GitInfo(); gi.OK || gi.Error == "" {
+	if gi := a.GitInfo(); gi.OK || !strings.Contains(gi.Error, `"code":"git_not_found"`) {
 		t.Fatalf("GitInfo = %+v", gi)
 	}
 }
@@ -300,7 +306,7 @@ func TestOpEmitsDoneAndChanged(t *testing.T) {
 		t.Fatalf("done event = %+v", e)
 	}
 	e = rec.next(t)
-	if e.name != EventRepoChanged || e.data.(RepoChanged).RepoID != info.ID {
+	if e.name != EventRepoChanged || e.data.(RepoChanged) != (RepoChanged{RepoID: info.ID, Refs: true}) {
 		t.Fatalf("changed event = %+v", e)
 	}
 }
@@ -329,7 +335,7 @@ func TestCancelOpEmitsCanceled(t *testing.T) {
 
 func TestUnknownRepoID(t *testing.T) {
 	a, rec, _, _ := newTestApp(t)
-	if _, err := a.Status("nope"); err == nil || err.Error() != "repo chưa mở" {
+	if _, err := a.Status("nope"); apperr.Code(err) != "repo_not_open" || !isWireJSON(err.Error()) {
 		t.Fatalf("Status err = %v", err)
 	}
 	if err := a.Stage("nope", []string{"a"}); err == nil {
@@ -344,7 +350,7 @@ func TestUnknownRepoID(t *testing.T) {
 	}
 	e := rec.next(t)
 	d, ok := e.data.(OpDone)
-	if e.name != EventOpDone || !ok || d.OpID != opID || d.Kind != "push" || d.Error == "" {
+	if e.name != EventOpDone || !ok || d.OpID != opID || d.Kind != "push" || wireCode(t, d.Error) != "repo_not_open" {
 		t.Fatalf("event = %+v", e)
 	}
 }
@@ -358,8 +364,26 @@ func TestMutationEmitsChanged(t *testing.T) {
 	if err := a.Stage(info.ID, []string{"x"}); err != nil {
 		t.Fatal(err)
 	}
-	if e := rec.next(t); e.name != EventRepoChanged {
-		t.Fatalf("event = %+v", e)
+	if e := rec.next(t); e.name != EventRepoChanged || e.data.(RepoChanged) != (RepoChanged{RepoID: info.ID}) {
+		t.Fatalf("stage event = %+v", e)
+	}
+	if err := a.Unstage(info.ID, []string{"x"}); err != nil {
+		t.Fatal(err)
+	}
+	if e := rec.next(t); e.data.(RepoChanged).Refs {
+		t.Fatalf("unstage event = %+v", e)
+	}
+	if err := a.Discard(info.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if e := rec.next(t); e.data.(RepoChanged).Refs {
+		t.Fatalf("discard event = %+v", e)
+	}
+	if err := a.Commit(info.ID, "m", false); err != nil {
+		t.Fatal(err)
+	}
+	if e := rec.next(t); e.data.(RepoChanged) != (RepoChanged{RepoID: info.ID, Refs: true}) {
+		t.Fatalf("commit event = %+v", e)
 	}
 }
 
@@ -421,7 +445,7 @@ func TestOpPanicBecomesError(t *testing.T) {
 	opID := a.StartFetch(info.ID)
 	e := rec.next(t)
 	d, ok := e.data.(OpDone)
-	if e.name != EventOpDone || !ok || d.OpID != opID || !strings.Contains(d.Error, "boom in fetch") {
+	if e.name != EventOpDone || !ok || d.OpID != opID || wireCode(t, d.Error) != "internal" || !strings.Contains(d.Error, "boom in fetch") {
 		t.Fatalf("done event = %+v", e)
 	}
 	// The app still works afterwards.
@@ -517,5 +541,173 @@ func TestOpenInExplorerUnknownRepo(t *testing.T) {
 	}
 	if err := a.OpenInTerminal("nope"); err == nil {
 		t.Fatal("want error")
+	}
+}
+
+func TestCorruptSettingsBackupFailureIsReadOnly(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte("{oops"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(path+".bak", "x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a := NewApp(path, nil)
+	a.watch = nil
+	if !a.settingsReadOnly {
+		t.Fatal("session must be read-only when the corrupt file can't be backed up")
+	}
+	if err := a.SetTheme("dark"); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "{oops" {
+		t.Fatalf("corrupt settings overwritten: %q", b)
+	}
+}
+
+func isWireJSON(s string) bool {
+	var m map[string]any
+	return json.Unmarshal([]byte(s), &m) == nil && m["code"] != nil
+}
+
+func wireMap(t *testing.T, s string) map[string]any {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal([]byte(s), &m); err != nil {
+		t.Fatalf("not a structured error: %q", s)
+	}
+	return m
+}
+
+func wireCode(t *testing.T, s string) string {
+	t.Helper()
+	c, _ := wireMap(t, s)["code"].(string)
+	return c
+}
+
+func wireParams(t *testing.T, s string) map[string]any {
+	t.Helper()
+	p, _ := wireMap(t, s)["params"].(map[string]any)
+	return p
+}
+
+// A second Start* while an op runs on the same repo returns "" and emits nothing.
+func TestOneOpPerRepo(t *testing.T) {
+	a, rec, _, fakes := newTestApp(t)
+	dir := makeRepoDir(t, ".git")
+	info, err := a.OpenRepo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	fakes[dir].fetch = func(ctx context.Context, p func(string)) error {
+		close(started)
+		<-release
+		return nil
+	}
+	op1 := a.StartFetch(info.ID)
+	<-started
+	if op2 := a.StartPull(info.ID, false); op2 != "" {
+		t.Fatalf("second op started: %q", op2)
+	}
+	if op3 := a.StartPush(info.ID, false); op3 != "" {
+		t.Fatalf("third op started: %q", op3)
+	}
+	close(release)
+	if e := rec.next(t); e.name != EventOpDone || e.data.(OpDone).OpID != op1 {
+		t.Fatalf("event = %+v", e)
+	}
+	rec.next(t) // repo:changed
+	// Once done, a new op may start.
+	if op4 := a.StartFetch(info.ID); op4 == "" || op4 == op1 {
+		t.Fatalf("op after completion = %q", op4)
+	}
+}
+
+// Known op failures are structured; raw git failures stay plain text.
+func TestOpErrorWire(t *testing.T) {
+	a, rec, _, fakes := newTestApp(t)
+	dir := makeRepoDir(t, ".git")
+	info, err := a.OpenRepo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fakes[dir].fetch = func(ctx context.Context, p func(string)) error {
+		return fmt.Errorf("push: %w", apperr.New("no_remote"))
+	}
+	a.StartFetch(info.ID)
+	if d := rec.next(t).data.(OpDone); wireCode(t, d.Error) != "no_remote" {
+		t.Fatalf("done = %+v", d)
+	}
+	rec.next(t)
+	fakes[dir].fetch = func(ctx context.Context, p func(string)) error {
+		return errors.New("fatal: could not read from remote repository")
+	}
+	a.StartFetch(info.ID)
+	if d := rec.next(t).data.(OpDone); d.Error != "fatal: could not read from remote repository" {
+		t.Fatalf("done = %+v", d)
+	}
+}
+
+func TestWatchErrorEmitted(t *testing.T) {
+	for name, fn := range map[string]func(ctx context.Context, root string, onChange func(bool)) error{
+		"error": func(ctx context.Context, root string, onChange func(bool)) error { return errors.New("boom") },
+		"panic": func(ctx context.Context, root string, onChange func(bool)) error { panic("kaput") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, rec, _, _ := newTestApp(t)
+			a.watch = fn
+			info, err := a.OpenRepo(makeRepoDir(t, ".git"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			e := rec.next(t)
+			we, ok := e.data.(WatchError)
+			if e.name != EventWatchError || !ok || we.RepoID != info.ID || wireCode(t, we.Error) != "watch_failed" {
+				t.Fatalf("event = %+v", e)
+			}
+		})
+	}
+}
+
+func TestWatchChangeForwardsRefs(t *testing.T) {
+	a, rec, _, _ := newTestApp(t)
+	a.watch = func(ctx context.Context, root string, onChange func(bool)) error {
+		onChange(false)
+		onChange(true)
+		<-ctx.Done()
+		return nil
+	}
+	info, err := a.OpenRepo(makeRepoDir(t, ".git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []bool{false, true} {
+		if e := rec.next(t); e.name != EventRepoChanged || e.data.(RepoChanged) != (RepoChanged{RepoID: info.ID, Refs: want}) {
+			t.Fatalf("event = %+v", e)
+		}
+	}
+	a.CloseRepo(info.ID)
+	select {
+	case e := <-rec.ch:
+		t.Fatalf("event after clean close: %+v", e)
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+func TestBoundErrorsAreStructured(t *testing.T) {
+	a, _, _, _ := newTestApp(t)
+	for name, err := range map[string]error{
+		"theme":    a.SetTheme("neon"),
+		"language": a.SetLanguage("fr"),
+	} {
+		if !isWireJSON(err.Error()) {
+			t.Errorf("%s: %q", name, err.Error())
+		}
+	}
+	_, err := a.OpenRepoAs(t.TempDir(), "hg")
+	if apperr.Code(err) != "invalid_repo_kind" || wireParams(t, err.Error())["kind"] != "hg" {
+		t.Fatalf("OpenRepoAs = %v", err)
 	}
 }

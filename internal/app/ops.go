@@ -6,6 +6,7 @@ import (
 	"log"
 	"runtime/debug"
 
+	"sourcehub/internal/apperr"
 	"sourcehub/internal/vcs"
 )
 
@@ -20,7 +21,9 @@ type runningOp struct {
 // panicError is returned by callSafe when fn panicked.
 type panicError struct{ v any }
 
-func (e *panicError) Error() string { return fmt.Sprintf("lỗi nội bộ: %v", e.v) }
+func (e *panicError) Error() string {
+	return apperr.New("internal").WithDetail(fmt.Sprint(e.v)).Error()
+}
 
 // callSafe runs fn and turns a panic into an error so a backend bug cannot
 // crash the app.
@@ -70,10 +73,18 @@ func (a *App) CancelOp(opID string) {
 }
 
 // startOp runs fn in the background and returns its op ID. Progress lines are
-// emitted as op:progress; completion as op:done followed by repo:changed (if
-// the repo is still open). Closing the repo or shutting down cancels the op.
+// emitted as op:progress; completion as op:done followed by
+// repo:changed{refs:true} (if the repo is still open). Closing the repo or
+// shutting down cancels the op. Only one op runs per repo: while one is
+// active, startOp returns "" and emits nothing.
 func (a *App) startOp(id, kind string, fn opFunc) string {
 	a.mu.Lock()
+	for _, op := range a.ops {
+		if op.repoID == id {
+			a.mu.Unlock()
+			return ""
+		}
+	}
 	a.opSeq++
 	opID := fmt.Sprintf("op-%d", a.opSeq)
 	or, ok := a.repos[id]
@@ -100,7 +111,7 @@ func (a *App) startOp(id, kind string, fn opFunc) string {
 			if _, panicked := err.(*panicError); ctx.Err() != nil && !panicked {
 				msg = "canceled"
 			} else {
-				msg = err.Error()
+				msg = apperr.Public(err).Error()
 			}
 		}
 		cancel()
@@ -110,7 +121,7 @@ func (a *App) startOp(id, kind string, fn opFunc) string {
 		a.mu.Unlock()
 		a.send(EventOpDone, OpDone{OpID: opID, RepoID: id, Kind: kind, Error: msg})
 		if stillOpen {
-			a.changed(id)
+			a.changed(id, true)
 		}
 	}()
 	return opID

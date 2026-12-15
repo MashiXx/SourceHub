@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"sourcehub/internal/vcs"
+
+	"sourcehub/internal/apperr"
 )
 
 const (
@@ -302,7 +304,7 @@ func TestDiscardRefusesNestedRepo(t *testing.T) {
 	r := openTest(t, dir)
 	for _, p := range []string{"vendor/lib/", "vendor/lib", "vendor"} {
 		err := r.Discard(bg, []vcs.FileChange{{Path: p, Kind: vcs.Untracked}})
-		if err == nil || !strings.Contains(err.Error(), "repo Git lồng") {
+		if err == nil || apperr.Code(err) != "discard_nested_repo" {
 			t.Errorf("Discard(%q) err = %v, want nested-repo refusal", p, err)
 		}
 	}

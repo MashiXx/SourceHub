@@ -59,7 +59,7 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-  class="titlebar relative z-40 grid h-[34px] shrink-0 grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center bg-surface-0 {focused
+  class="titlebar relative z-40 grid h-[34px] shrink-0 grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center bg-chrome {focused
     ? ''
     : 'inactive'}"
   style="--wails-draggable:drag"
@@ -142,24 +142,17 @@
     color: var(--text-muted);
   }
   .wbtn:hover {
-    background: rgb(255 255 255 / 0.08);
+    background: color-mix(in srgb, var(--text) 8%, transparent);
   }
   .wbtn:active {
-    background: rgb(255 255 255 / 0.05);
+    background: color-mix(in srgb, var(--text) 5%, transparent);
   }
-  :global([data-theme='light']) .wbtn:hover {
-    background: rgb(0 0 0 / 0.06);
-  }
-  :global([data-theme='light']) .wbtn:active {
-    background: rgb(0 0 0 / 0.04);
-  }
-  .wbtn.close:hover,
-  :global([data-theme='light']) .wbtn.close:hover {
+  /* Windows caption close colours (system convention, not theme tokens). */
+  .wbtn.close:hover {
     background: #e81123;
     color: #fff;
   }
-  .wbtn.close:active,
-  :global([data-theme='light']) .wbtn.close:active {
+  .wbtn.close:active {
     background: #f1707a;
     color: #fff;
   }

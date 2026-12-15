@@ -127,3 +127,24 @@ func TestLoadReadErrorIsReturned(t *testing.T) {
 		t.Fatal("read error must not be treated as corruption")
 	}
 }
+
+// If the corrupt file can't be moved aside, Load must fail (not return
+// defaults) so the caller never saves over the only copy.
+func TestCorruptFileBackupFailureIsError(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	if err := os.WriteFile(path, []byte("{broken"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A non-empty directory at the backup path makes both Remove and Rename fail.
+	if err := os.MkdirAll(filepath.Join(path+".bak", "x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Load(path)
+	if err == nil || s != nil {
+		t.Fatalf("Load = %+v, %v; want error", s, err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "{broken" {
+		t.Fatalf("original changed: %q", b)
+	}
+}

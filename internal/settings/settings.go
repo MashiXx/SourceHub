@@ -3,6 +3,7 @@ package settings
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -48,7 +49,8 @@ func (s *Settings) normalize() {
 }
 
 // Load reads settings from path. A missing file yields defaults. A corrupt
-// file is renamed to path+".bak" and defaults are returned with a nil error.
+// file is renamed to path+".bak" and defaults are returned with a nil error;
+// if that rename fails, an error is returned (and the file is left in place).
 // Any other read error (e.g. the file is locked by antivirus or OneDrive) is
 // returned as is: callers must not save defaults over a file they could not read.
 func Load(path string) (*Settings, error) {
@@ -61,10 +63,13 @@ func Load(path string) (*Settings, error) {
 	}
 	var s Settings
 	if err := json.Unmarshal(b, &s); err != nil {
-		// Keep the broken file for the user; a failed backup is not fatal.
+		// Keep the broken file for the user. If it can't be moved aside, fail:
+		// the caller then runs read-only instead of overwriting the only copy.
 		bak := path + ".bak"
 		_ = os.Remove(bak)
-		_ = os.Rename(path, bak)
+		if rerr := os.Rename(path, bak); rerr != nil {
+			return nil, fmt.Errorf("settings file is corrupt (%v) and could not be backed up: %w", err, rerr)
+		}
 		return defaults(), nil
 	}
 	s.normalize()

@@ -5,12 +5,11 @@
   import { t, tn } from '../i18n/index.svelte'
   import { confirm } from '../dialogs.svelte'
   import { toast } from '../toast.svelte'
+  import { pullMode as pullModeStore, setPullMode, type PullMode } from '../pull-mode.svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
 
-  type PullMode = 'merge' | 'rebase'
-  const PULL_KEY = 'sh.pullMode'
-  let pullMode = $state<PullMode>(localStorage.getItem(PULL_KEY) === 'rebase' ? 'rebase' : 'merge')
+  const pullMode = $derived(pullModeStore.value)
   let menu = $state<'pull' | 'push' | null>(null)
 
   const op = $derived(ui.ops[repo.id])
@@ -27,17 +26,21 @@
     }
   }
 
-  function setPullMode(m: PullMode) {
-    pullMode = m
-    localStorage.setItem(PULL_KEY, m)
+  /** Dropdown action: pull once with mode `m` and remember it for the main Pull button. */
+  function pullNow(m: PullMode) {
+    setPullMode(m)
     run('pull', { rebase: m === 'rebase' })
   }
 
   async function forcePush() {
     menu = null
+    const s = ui.status[repo.id]
+    const branch = s?.branch || s?.headShort || 'HEAD'
+    const upstream = s?.upstream || t('ops.noUpstream')
     const ok = await confirm({
       title: t('ops.forceTitle'),
       message: t('ops.forceMessage'),
+      detail: t('ops.forceTarget', { branch, upstream }),
       okLabel: t('ops.forceOk'),
       danger: true,
     })
@@ -69,16 +72,17 @@
 {#snippet badge(n: number, title: string)}
   {#if n > 0}
     <span
-      class="absolute -top-1.5 left-[calc(50%+4px)] grid h-4 min-w-4 place-items-center rounded-full bg-accent px-1 text-[10px] leading-none font-semibold text-white tabular-nums"
+      class="absolute -top-1.5 left-[calc(50%+4px)] grid h-4 min-w-4 place-items-center rounded-full bg-badge px-1 text-[10px] leading-none font-semibold text-on-badge tabular-nums ring-2 ring-surface-0"
       {title}>{n > 99 ? '99+' : n}</span
     >
   {/if}
 {/snippet}
 
-{#snippet item(label: string, onclick: () => void, checked = false, danger = false)}
+{#snippet item(label: string, onclick: () => void, checked = false, danger = false, title: string | undefined = undefined)}
   <button
-    class="flex h-7 w-full items-center gap-2 rounded-[4px] px-2 text-left text-[13px] hover:bg-surface-2 {danger ? 'text-deleted' : 'text-fg'}"
+    class="flex h-7 w-full items-center gap-2 rounded-[4px] px-2 text-left text-[13px] hover:bg-hover {danger ? 'text-deleted' : 'text-fg'}"
     role="menuitem"
+    {title}
     {onclick}
   >
     <span class="grid w-3.5 place-items-center">{#if checked}<Check size={14} class="text-accent" />{/if}</span>
@@ -124,8 +128,8 @@
     </button>
     {#if menu === 'pull'}
       <div class="op-menu" role="menu">
-        {@render item(t('ops.pullMerge'), () => setPullMode('merge'), pullMode === 'merge')}
-        {@render item(t('ops.pullRebase'), () => setPullMode('rebase'), pullMode === 'rebase')}
+        {@render item(t('ops.pullMergeNow'), () => pullNow('merge'), pullMode === 'merge', false, t('ops.pullModeRemembered'))}
+        {@render item(t('ops.pullRebaseNow'), () => pullNow('rebase'), pullMode === 'rebase', false, t('ops.pullModeRemembered'))}
       </div>
     {/if}
   </div>
@@ -165,14 +169,19 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 3px;
-    width: 48px;
+    gap: 4px;
+    min-width: 48px;
     height: 44px;
+    padding: 0 4px;
     border-radius: 6px;
     color: var(--text);
   }
   .op-btn:hover:not(:disabled),
   .op-chev:hover:not(:disabled) {
+    background: var(--hover);
+  }
+  .op-btn:active:not(:disabled),
+  .op-chev:active:not(:disabled) {
     background: var(--surface-3);
   }
   .op-btn:disabled,
@@ -184,8 +193,8 @@
     border-bottom-right-radius: 0;
   }
   .op-btn .cap {
-    font-size: 11px;
-    line-height: 13px;
+    font-size: var(--fs-meta);
+    line-height: 12px;
     color: var(--text-muted);
   }
   .op-btn:hover:not(:disabled) .cap {
@@ -194,13 +203,13 @@
   .op-chev {
     display: grid;
     place-items: center;
-    width: 14px;
+    width: 16px;
     height: 44px;
     border-radius: 0 6px 6px 0;
     color: var(--text-muted);
   }
   .op-chev[aria-expanded='true'] {
-    background: var(--surface-3);
+    background: var(--hover);
     color: var(--text);
   }
   .op-menu {

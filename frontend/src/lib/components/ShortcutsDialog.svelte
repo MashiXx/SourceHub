@@ -1,14 +1,12 @@
 <script lang="ts">
   // Keyboard Shortcuts: every command from the registry, grouped by menu, with a filter.
-  import { onMount } from 'svelte'
   import { Search, X } from '@lucide/svelte'
   import { commandLabel, commands, menus } from '../commands'
   import { t } from '../i18n/index.svelte'
+  import { focusTrap } from '../a11y/focus-trap'
 
   let { onclose }: { onclose: () => void } = $props()
   let q = $state('')
-  let input = $state<HTMLInputElement>()
-  onMount(() => requestAnimationFrame(() => input?.focus()))
 
   // Radio choices (theme/language/diff layout) are settings, not actions — skip them here.
   const listed = commands.filter((c) => !c.id.match(/^view\.(theme|lang|diff)\./))
@@ -45,13 +43,14 @@
     role="dialog"
     tabindex="-1"
     aria-modal="true"
-    aria-label={t('shortcuts.title')}
+    aria-labelledby="sh-shortcuts-title"
+    use:focusTrap
   >
     <div class="flex h-11 shrink-0 items-center gap-2 border-b border-line pr-2 pl-4">
-      <div class="flex-1 text-[14px] font-semibold">{t('shortcuts.title')}</div>
+      <h2 id="sh-shortcuts-title" class="flex-1 text-[14px] font-semibold">{t('shortcuts.title')}</h2>
       <button
         type="button"
-        class="grid size-7 place-items-center rounded-md text-muted hover:bg-surface-2 hover:text-fg"
+        class="grid size-7 place-items-center rounded-md text-muted hover:bg-hover hover:text-fg"
         title={t('shortcuts.close')}
         aria-label={t('shortcuts.close')}
         onclick={onclose}><X size={16} /></button
@@ -61,7 +60,8 @@
       <label class="flex h-8 items-center gap-2 rounded-md border border-line bg-surface-2 px-2.5 focus-within:border-accent">
         <Search size={14} class="shrink-0 text-muted" />
         <input
-          bind:this={input}
+          data-autofocus
+          aria-label={t('shortcuts.filter')}
           class="h-full min-w-0 flex-1 bg-transparent text-[13px] text-fg outline-none placeholder:text-muted"
           placeholder={t('shortcuts.filter')}
           spellcheck="false"
@@ -73,7 +73,7 @@
       {#each groups as g (g.title)}
         <div class="section-header px-1 pt-3 pb-1">{g.title}</div>
         {#each g.rows as r (r.id)}
-          <div class="flex h-7 items-center gap-3 rounded-md px-1 hover:bg-surface-2">
+          <div class="flex h-7 items-center gap-3 rounded-md px-1 hover:bg-hover">
             <span class="min-w-0 flex-1 truncate">{r.label}</span>
             <span class="flex shrink-0 items-center gap-1">
               {#each r.keys as k, i (i)}

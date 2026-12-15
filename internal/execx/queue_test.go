@@ -3,8 +3,13 @@ package execx
 import (
 	"context"
 	"errors"
+	"runtime"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"sourcehub/internal/apperr"
 )
 
 func TestQueueCtxCancelledWhileWaiting(t *testing.T) {
@@ -67,8 +72,8 @@ func TestQueueDoAfterClose(t *testing.T) {
 	if !errors.Is(err, ErrQueueClosed) {
 		t.Fatalf("got %v", err)
 	}
-	if ErrQueueClosed.Error() != "repo đã đóng" {
-		t.Fatalf("text %q", ErrQueueClosed.Error())
+	if apperr.Code(err) != "repo_closed" {
+		t.Fatalf("code %q", err.Error())
 	}
 }
 
@@ -96,5 +101,58 @@ func TestQueueCloseRunsQueuedJobs(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("queued Do hung after Close")
+	}
+}
+
+// TestQueueCloseIsDeterministic hammers Do concurrently with Close: every Do
+// either ran its job (accepted before Close) or returned ErrQueueClosed without
+// running it, and no Do started after Close returned is accepted.
+func TestQueueCloseIsDeterministic(t *testing.T) {
+	for round := 0; round < 50; round++ {
+		q := NewQueue()
+		var closedDone atomic.Bool
+		var wg sync.WaitGroup
+		const n = 64
+		errs := make([]error, n)
+		ran := make([]atomic.Bool, n)
+		late := make([]bool, n)
+		start := make(chan struct{})
+		for i := 0; i < n; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				if i%3 == 0 {
+					runtime.Gosched()
+				}
+				late[i] = closedDone.Load()
+				errs[i] = q.Do(func() error { ran[i].Store(true); return nil })
+			}()
+		}
+		close(start)
+		runtime.Gosched()
+		q.Close()
+		closedDone.Store(true)
+		wg.Wait()
+		for i := 0; i < n; i++ {
+			switch {
+			case errs[i] == nil:
+				if !ran[i].Load() {
+					t.Fatalf("round %d job %d: accepted but not run", round, i)
+				}
+				if late[i] {
+					t.Fatalf("round %d job %d: accepted after Close returned", round, i)
+				}
+			case errors.Is(errs[i], ErrQueueClosed):
+				if ran[i].Load() {
+					t.Fatalf("round %d job %d: rejected but ran", round, i)
+				}
+			default:
+				t.Fatalf("round %d job %d: %v", round, i, errs[i])
+			}
+		}
+		if err := q.Do(func() error { t.Error("ran after Close"); return nil }); !errors.Is(err, ErrQueueClosed) {
+			t.Fatalf("Do after Close = %v", err)
+		}
 	}
 }

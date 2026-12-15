@@ -3,7 +3,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"sourcehub/internal/apperr"
 	"sourcehub/internal/detect"
 	"sourcehub/internal/settings"
 	"sourcehub/internal/vcs"
@@ -22,11 +22,14 @@ import (
 
 // Signatures of exported methods are the frontend contract: do not change them.
 
+// Errors returned by bound methods are JSON (see internal/apperr): known app
+// errors carry a code the frontend translates; raw git output stays plain text.
 var (
-	errRepoNotOpen  = errors.New("repo chưa mở")
-	errSVNLater     = errors.New("SVN sẽ được hỗ trợ ở phiên bản sau")
-	errNoWailsCtx   = errors.New("ứng dụng chưa sẵn sàng")
-	errInvalidTheme = errors.New("giao diện không hợp lệ (system | dark | light)")
+	errRepoNotOpen     = apperr.New("repo_not_open")
+	errSVNLater        = apperr.New("svn_unsupported")
+	errNoWailsCtx      = apperr.New("app_not_ready")
+	errInvalidTheme    = apperr.New("invalid_theme")
+	errInvalidLanguage = apperr.New("invalid_language")
 )
 
 const (
@@ -54,6 +57,7 @@ const (
 	EventOpProgress  = "op:progress"  // OpProgress
 	EventOpDone      = "op:done"      // OpDone
 	EventRepoChanged = "repo:changed" // RepoChanged
+	EventWatchError  = "watch:error"  // WatchError
 )
 
 type OpProgress struct {
@@ -66,11 +70,20 @@ type OpDone struct {
 	OpID   string `json:"opId"`
 	RepoID string `json:"repoId"`
 	Kind   string `json:"kind"`  // "fetch" | "pull" | "push"
-	Error  string `json:"error"` // "" on success, "canceled" on cancel
+	Error  string `json:"error"` // "" on success, "canceled" on cancel, else structured JSON or raw git text
 }
 
+// RepoChanged: Refs is true when HEAD/refs (history, branches) may have
+// changed, false for working-tree/index-only changes.
 type RepoChanged struct {
 	RepoID string `json:"repoId"`
+	Refs   bool   `json:"refs"`
+}
+
+// WatchError: auto-refresh for the repo stopped (or never started).
+type WatchError struct {
+	RepoID string `json:"repoId"`
+	Error  string `json:"error"` // structured JSON, code "watch_failed"
 }
 
 // openedRepo is one open tab.
@@ -95,6 +108,7 @@ type App struct {
 	gitOnce sync.Once
 	gitPath string
 	git     GitInfo
+	gitErr  error
 
 	mu    sync.Mutex
 	ctx   context.Context // Wails runtime context (nil until startup); guarded by mu
@@ -106,7 +120,8 @@ type App struct {
 	// Injectable for tests.
 	findGit  func() (path, version string, err error)
 	openRepo func(root string, kind vcs.Kind) (vcs.Repository, error)
-	watch    func(ctx context.Context, root string, onChange func()) // nil disables watching
+	// watch blocks until ctx is done (nil) or watching fails (error); nil disables watching.
+	watch func(ctx context.Context, root string, onChange func(refs bool)) error
 }
 
 // NewApp creates the service. emit may be nil (events are then dropped).
@@ -121,8 +136,8 @@ func NewApp(settingsPath string, emit func(name string, data any)) *App {
 	a.root, a.rootCancel = context.WithCancel(context.Background())
 	a.set, a.settingsReadOnly = loadSettings(settingsPath)
 	a.openRepo = a.openGitRepo
-	a.watch = func(ctx context.Context, root string, onChange func()) {
-		_ = watch.Watch(ctx, root, nil, watchDebounce, onChange)
+	a.watch = func(ctx context.Context, root string, onChange func(refs bool)) error {
+		return watch.Watch(ctx, root, nil, watchDebounce, onChange)
 	}
 	return a
 }
@@ -180,7 +195,8 @@ func (a *App) ensureGit() GitInfo {
 		a.gitPath = path
 		a.git = GitInfo{OK: err == nil, Version: version}
 		if err != nil {
-			a.git.Error = err.Error()
+			a.gitErr = apperr.Public(err)
+			a.git.Error = a.gitErr.Error()
 		}
 	})
 	return a.git
@@ -191,7 +207,7 @@ func (a *App) openGitRepo(root string, kind vcs.Kind) (vcs.Repository, error) {
 		return nil, errSVNLater
 	}
 	if gi := a.ensureGit(); !gi.OK {
-		return nil, errors.New(gi.Error)
+		return nil, a.gitErr
 	}
 	return git.Open(git.NewRunner(a.gitPath), root), nil
 }
@@ -202,14 +218,19 @@ func (a *App) send(name string, data any) {
 	}
 }
 
-func (a *App) changed(id string) { a.send(EventRepoChanged, RepoChanged{RepoID: id}) }
+func (a *App) changed(id string, refs bool) {
+	a.send(EventRepoChanged, RepoChanged{RepoID: id, Refs: refs})
+}
 
 // saveLocked persists settings; a.mu must be held. Failures are non-fatal.
 func (a *App) saveLocked() error {
 	if a.settingsPath == "" || a.settingsReadOnly {
 		return nil
 	}
-	return a.set.Save(a.settingsPath)
+	if err := a.set.Save(a.settingsPath); err != nil {
+		return apperr.Wrap("settings_save_failed", err)
+	}
+	return nil
 }
 
 func repoID(root string) string { return strings.ToLower(filepath.Clean(root)) }
@@ -227,16 +248,24 @@ func (a *App) PickFolder() (string, error) {
 	if ctx == nil {
 		return "", errNoWailsCtx
 	}
-	return runtime.OpenDirectoryDialog(ctx, runtime.OpenDialogOptions{Title: title})
+	dir, err := runtime.OpenDirectoryDialog(ctx, runtime.OpenDialogOptions{Title: title})
+	if err != nil {
+		return "", apperr.Wrap("pick_folder_failed", err)
+	}
+	return dir, nil
 }
 
-func (a *App) OpenRepo(path string) (RepoInfo, error) { return a.open(path, "") }
+func (a *App) OpenRepo(path string) (RepoInfo, error) {
+	info, err := a.open(path, "")
+	return info, apperr.Public(err)
+}
 
 func (a *App) OpenRepoAs(path string, kind vcs.Kind) (RepoInfo, error) {
 	if kind != vcs.KindGit && kind != vcs.KindSVN {
-		return RepoInfo{}, fmt.Errorf("loại repo không hợp lệ: %q", kind)
+		return RepoInfo{}, apperr.New("invalid_repo_kind", "kind", string(kind))
 	}
-	return a.open(path, kind)
+	info, err := a.open(path, kind)
+	return info, apperr.Public(err)
 }
 
 // kindChoiceLocked looks up a stored kind choice case-insensitively.
@@ -255,6 +284,9 @@ func (a *App) kindChoiceLocked(root string) (vcs.Kind, bool) {
 func (a *App) open(path string, forced vcs.Kind) (RepoInfo, error) {
 	res, err := detect.Detect(path)
 	if err != nil {
+		if apperr.Code(err) == "" {
+			err = apperr.Wrap("open_failed", err, "path", path)
+		}
 		return RepoInfo{}, err
 	}
 	root := res.Root
@@ -275,7 +307,7 @@ func (a *App) open(path string, forced vcs.Kind) (RepoInfo, error) {
 		k, ok := a.kindChoiceLocked(root)
 		if !ok {
 			a.mu.Unlock()
-			return RepoInfo{}, errors.New("ambiguous:" + root)
+			return RepoInfo{}, apperr.New("ambiguous_repo", "root", root)
 		}
 		kind = k
 	}
@@ -310,13 +342,31 @@ func (a *App) open(path string, forced vcs.Kind) (RepoInfo, error) {
 	if a.watch != nil {
 		ctx, cancel := context.WithCancel(a.root)
 		or.cancelWatch = cancel
-		watchFn := a.watch
-		go func() {
-			defer recoverLog("watch " + root)
-			watchFn(ctx, root, func() { a.changed(id) })
-		}()
+		go a.runWatch(ctx, id, root, a.watch)
 	}
 	return info, nil
+}
+
+// runWatch runs the repo's watcher and emits watch:error if it fails to start
+// or stops (error or panic) while the repo is still open.
+func (a *App) runWatch(ctx context.Context, id, root string, watchFn func(context.Context, string, func(bool)) error) {
+	defer recoverLog("watch " + root) // emit callbacks must not crash the app
+	err := callSafe(func() error {
+		return watchFn(ctx, root, func(refs bool) {
+			if ctx.Err() == nil {
+				a.changed(id, refs)
+			}
+		})
+	})
+	if err == nil || ctx.Err() != nil {
+		return
+	}
+	log.Printf("watch %s: %v", root, err)
+	detail := err.Error()
+	if pe, ok := err.(*panicError); ok {
+		detail = fmt.Sprint(pe.v)
+	}
+	a.send(EventWatchError, WatchError{RepoID: id, Error: apperr.New("watch_failed").WithDetail(detail).Error()})
 }
 
 func containsFold(list []string, s string) bool {
@@ -426,8 +476,6 @@ func (a *App) SetTheme(theme string) error {
 	return a.saveLocked()
 }
 
-var errInvalidLanguage = errors.New("ngôn ngữ không hợp lệ")
-
 // SetLanguage stores the UI language: "vi" or "en".
 func (a *App) SetLanguage(lang string) error {
 	if lang != "vi" && lang != "en" {
@@ -445,7 +493,10 @@ func (a *App) OpenInExplorer(id string) error {
 	if err != nil {
 		return err
 	}
-	return launchExplorer(root)
+	if err := launchExplorer(root); err != nil {
+		return apperr.Wrap("open_explorer_failed", err)
+	}
+	return nil
 }
 
 // OpenInTerminal opens a terminal in the repo folder (Windows Terminal if installed, else cmd).
@@ -454,7 +505,10 @@ func (a *App) OpenInTerminal(id string) error {
 	if err != nil {
 		return err
 	}
-	return launchTerminal(root)
+	if err := launchTerminal(root); err != nil {
+		return apperr.Wrap("open_terminal_failed", err)
+	}
+	return nil
 }
 
 func (a *App) rootOf(id string) (string, error) {
@@ -476,29 +530,39 @@ func (a *App) repo(id string) (vcs.Repository, error) {
 	return r.repo, nil
 }
 
-// withRepo runs fn with a timeout context; on success of a mutation it emits repo:changed.
-func (a *App) withRepo(id string, mutate bool, fn func(ctx context.Context, r vcs.Repository) error) error {
+// access says what a bound call does and which repo:changed it emits.
+type access int
+
+const (
+	readOnly      access = iota // no event
+	writeWorktree               // repo:changed{refs:false}: index/working tree only
+	writeRefs                   // repo:changed{refs:true}: HEAD/refs may have moved
+)
+
+// withRepo runs fn with a timeout context; on success of a mutation it emits
+// repo:changed. Errors are returned in their frontend form (apperr.Public).
+func (a *App) withRepo(id string, acc access, fn func(ctx context.Context, r vcs.Repository) error) error {
 	r, err := a.repo(id)
 	if err != nil {
 		return err
 	}
 	timeout := readTimeout
-	if mutate {
+	if acc != readOnly {
 		timeout = writeTimeout
 	}
 	ctx, cancel := context.WithTimeout(a.root, timeout)
 	defer cancel()
 	if err := callSafe(func() error { return fn(ctx, r) }); err != nil {
-		return err
+		return apperr.Public(err)
 	}
-	if mutate {
-		a.changed(id)
+	if acc != readOnly {
+		a.changed(id, acc == writeRefs)
 	}
 	return nil
 }
 
 func (a *App) Status(id string) (st vcs.Status, err error) {
-	err = a.withRepo(id, false, func(ctx context.Context, r vcs.Repository) (e error) {
+	err = a.withRepo(id, readOnly, func(ctx context.Context, r vcs.Repository) (e error) {
 		st, e = r.Status(ctx)
 		return
 	})
@@ -506,23 +570,23 @@ func (a *App) Status(id string) (st vcs.Status, err error) {
 }
 
 func (a *App) Stage(id string, paths []string) error {
-	return a.withRepo(id, true, func(ctx context.Context, r vcs.Repository) error { return r.Stage(ctx, paths) })
+	return a.withRepo(id, writeWorktree, func(ctx context.Context, r vcs.Repository) error { return r.Stage(ctx, paths) })
 }
 
 func (a *App) Unstage(id string, paths []string) error {
-	return a.withRepo(id, true, func(ctx context.Context, r vcs.Repository) error { return r.Unstage(ctx, paths) })
+	return a.withRepo(id, writeWorktree, func(ctx context.Context, r vcs.Repository) error { return r.Unstage(ctx, paths) })
 }
 
 func (a *App) Discard(id string, changes []vcs.FileChange) error {
-	return a.withRepo(id, true, func(ctx context.Context, r vcs.Repository) error { return r.Discard(ctx, changes) })
+	return a.withRepo(id, writeWorktree, func(ctx context.Context, r vcs.Repository) error { return r.Discard(ctx, changes) })
 }
 
 func (a *App) Commit(id, message string, amend bool) error {
-	return a.withRepo(id, true, func(ctx context.Context, r vcs.Repository) error { return r.Commit(ctx, message, amend) })
+	return a.withRepo(id, writeRefs, func(ctx context.Context, r vcs.Repository) error { return r.Commit(ctx, message, amend) })
 }
 
 func (a *App) HeadMessage(id string) (msg string, err error) {
-	err = a.withRepo(id, false, func(ctx context.Context, r vcs.Repository) (e error) {
+	err = a.withRepo(id, readOnly, func(ctx context.Context, r vcs.Repository) (e error) {
 		msg, e = r.HeadMessage(ctx)
 		return
 	})
@@ -530,7 +594,7 @@ func (a *App) HeadMessage(id string) (msg string, err error) {
 }
 
 func (a *App) Log(id string, q vcs.LogQuery) (cs []vcs.Commit, err error) {
-	err = a.withRepo(id, false, func(ctx context.Context, r vcs.Repository) (e error) {
+	err = a.withRepo(id, readOnly, func(ctx context.Context, r vcs.Repository) (e error) {
 		cs, e = r.Log(ctx, q)
 		return
 	})
@@ -538,7 +602,7 @@ func (a *App) Log(id string, q vcs.LogQuery) (cs []vcs.Commit, err error) {
 }
 
 func (a *App) CommitFiles(id, hash string) (fs []vcs.FileChange, err error) {
-	err = a.withRepo(id, false, func(ctx context.Context, r vcs.Repository) (e error) {
+	err = a.withRepo(id, readOnly, func(ctx context.Context, r vcs.Repository) (e error) {
 		fs, e = r.CommitFiles(ctx, hash)
 		return
 	})
@@ -546,7 +610,7 @@ func (a *App) CommitFiles(id, hash string) (fs []vcs.FileChange, err error) {
 }
 
 func (a *App) FileDiff(id string, req vcs.DiffRequest) (d vcs.FileDiff, err error) {
-	err = a.withRepo(id, false, func(ctx context.Context, r vcs.Repository) (e error) {
+	err = a.withRepo(id, readOnly, func(ctx context.Context, r vcs.Repository) (e error) {
 		d, e = r.FileDiff(ctx, req)
 		return
 	})
@@ -554,7 +618,7 @@ func (a *App) FileDiff(id string, req vcs.DiffRequest) (d vcs.FileDiff, err erro
 }
 
 func (a *App) Branches(id string) (bs []vcs.Branch, err error) {
-	err = a.withRepo(id, false, func(ctx context.Context, r vcs.Repository) (e error) {
+	err = a.withRepo(id, readOnly, func(ctx context.Context, r vcs.Repository) (e error) {
 		bs, e = r.Branches(ctx)
 		return
 	})

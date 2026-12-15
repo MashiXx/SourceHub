@@ -8,7 +8,7 @@
   import { t as tr } from '../i18n/index.svelte'
   export type { DiffMode } from '../diff-mode.svelte'
 
-  // Colors come from CSS variables defined in this component (light/dark switch via data-theme).
+  // Colors come from the global --syn-* tokens in app.css (light/dark switch via data-theme).
   const highlight = HighlightStyle.define([
     { tag: [t.keyword, t.controlKeyword, t.moduleKeyword, t.operatorKeyword, t.definitionKeyword], color: 'var(--syn-keyword)' },
     { tag: [t.string, t.special(t.string), t.regexp, t.character], color: 'var(--syn-string)' },
@@ -39,15 +39,16 @@
       fontSize: '12px',
     },
     '&.cm-focused': { outline: 'none' },
+    '&.cm-focused:has(:focus-visible)': { outline: '2px solid var(--focus-ring)', outlineOffset: '-2px' },
     '.cm-scroller': { fontFamily: '"JetBrains Mono", ui-monospace, monospace', lineHeight: '18px' },
     '.cm-content': { padding: '4px 0', caretColor: 'transparent' },
     '.cm-line': { padding: '0 12px 0 8px' },
     '.cm-gutters': {
-      backgroundColor: 'var(--surface-0)',
+      backgroundColor: 'var(--diff-gutter)',
       color: 'var(--text-muted)',
       borderRight: '1px solid var(--border)',
     },
-    '.cm-lineNumbers .cm-gutterElement': { padding: '0 8px 0 12px', minWidth: '36px', opacity: '0.8' },
+    '.cm-lineNumbers .cm-gutterElement': { padding: '0 8px 0 12px', minWidth: '36px' },
     '.cm-selectionBackground, &.cm-focused .cm-selectionBackground, ::selection': {
       backgroundColor: `${mix('--accent', 28)} !important`,
     },
@@ -69,7 +70,7 @@
     // Collapsed unchanged regions.
     '.cm-collapsedLines': {
       color: 'var(--text-muted) !important',
-      background: 'var(--surface-0) !important',
+      background: 'var(--diff-gutter) !important',
       borderTop: '1px solid var(--border)',
       borderBottom: '1px solid var(--border)',
       fontFamily: 'var(--font-sans, system-ui)',
@@ -111,7 +112,8 @@
   import { MergeView, unifiedMergeView } from '@codemirror/merge'
   import { Columns2, Rows2, FileX2, FileWarning, FileCheck2, MousePointerClick, LoaderCircle } from '@lucide/svelte'
   import type { FileDiff } from '../api'
-  import { fastDiff } from './line-diff'
+  import type { Change } from '@codemirror/merge'
+  import { cachedOverride, diffAsync, normalizeEol } from './line-diff-async'
   import { diffMode, setDiffMode } from '../diff-mode.svelte'
   import { i18n } from '../i18n/index.svelte'
 
@@ -119,6 +121,8 @@
 
   const mode = $derived(diffMode.value)
   let host: HTMLDivElement | undefined = $state()
+  /** True while the line diff is being computed (before the editor is built). */
+  let computing = $state(false)
 
   // The View menu switches the layout via a window event.
   function onModeEvent(e: Event) {
@@ -148,54 +152,76 @@
     let destroyed = false
     let view: { destroy(): void } | null = null
     const collapse = { margin: 3, minSize: 8 }
+    // CodeMirror normalizes line breaks to "\n"; diff exactly the strings the editor will see.
+    const oldDoc = normalizeEol(d.old ?? '')
+    const newDoc = normalizeEol(d.new ?? '')
+    // The line diff runs in a worker (time-budgeted, coarse fallback); the editor is built
+    // once it is done, with an override that returns the precomputed changes.
+    let override: ((a: string, b: string) => readonly Change[]) | null = null
     const build = (lang: LanguageSupport | null) => {
-      if (destroyed) return
+      if (destroyed || !override) return
+      computing = false
       el.replaceChildren()
       const ext = baseExtensions(lang)
       if (m === 'split') {
         view = new MergeView({
-          a: { doc: d.old ?? '', extensions: ext },
-          b: { doc: d.new ?? '', extensions: ext },
+          a: { doc: oldDoc, extensions: ext },
+          b: { doc: newDoc, extensions: ext },
           parent: el,
           collapseUnchanged: collapse,
           highlightChanges: true,
           gutter: true,
-          diffConfig: { override: fastDiff },
+          diffConfig: { override },
         })
       } else {
         view = new EditorView({
           parent: el,
           state: EditorState.create({
-            doc: d.new ?? '',
+            doc: newDoc,
             extensions: [
               ext,
               unifiedMergeView({
-                original: d.old ?? '',
+                original: oldDoc,
                 mergeControls: false,
                 collapseUnchanged: collapse,
                 highlightChanges: true,
                 gutter: true,
-                diffConfig: { override: fastDiff },
+                diffConfig: { override },
               }),
             ],
           }),
         })
       }
     }
-    // Render at once without syntax if the language is not loaded yet; upgrade when it arrives.
-    let settled = false
-    loadLanguage(d.path).then((lang) => {
-      settled = true
+    // Render without syntax if the language is not loaded 30 ms after the diff is ready;
+    // upgrade when it arrives.
+    let langSettled = false
+    let lang: LanguageSupport | null = null
+    let langTimedOut = false
+    const job = diffAsync(oldDoc, newDoc)
+    computing = true
+    job.promise.then((r) => {
       if (destroyed) return
-      if (view && !lang) return
+      override = cachedOverride(oldDoc, newDoc, r)
+      if (langSettled) build(lang)
+      else if (langTimedOut) build(null)
+    })
+    loadLanguage(d.path).then((l) => {
+      langSettled = true
+      lang = l
+      if (destroyed || !override) return
+      if (view && !l) return
       view?.destroy()
-      build(lang)
+      build(l)
     })
     setTimeout(() => {
-      if (!settled && !view) build(null)
+      langTimedOut = true
+      if (!langSettled && !view) build(null)
     }, 30)
     return () => {
       destroyed = true
+      job.cancel()
+      computing = false
       view?.destroy()
       view = null
     }
@@ -206,8 +232,8 @@
   {#if diff}
     <div class="flex h-7 shrink-0 items-center gap-2 border-b border-line bg-surface-0 pl-3 pr-1.5">
       <span class="min-w-0 flex-1 truncate font-mono text-[12px] text-fg" title={diff.path}>{diff.path}</span>
-      {#if loading}<LoaderCircle size={14} class="animate-spin text-muted" />{/if}
-      <div class="flex h-[22px] items-center rounded-[6px] bg-surface-2 p-0.5" role="group" aria-label={tr('diff.mode')}>
+      {#if loading || computing}<LoaderCircle size={14} class="animate-spin text-muted" />{/if}
+      <div class="flex h-6 items-center rounded-[6px] border border-line bg-surface-2 p-px" role="group" aria-label={tr('diff.mode')}>
         <button
           type="button"
           class="seg {mode === 'split' ? 'on' : ''}"
@@ -240,46 +266,14 @@
 </div>
 
 <style>
-  .diff-view {
-    --syn-keyword: #c792ea;
-    --syn-string: #a5d6a7;
-    --syn-number: #f78c6c;
-    --syn-comment: #7f848e;
-    --syn-function: #82aaff;
-    --syn-type: #ffcb6b;
-    --syn-tag: #f07178;
-    --syn-property: #89ddff;
-    --syn-variable: #e6e7ea;
-    --syn-punct: #a6acb8;
-    --diff-add-line: color-mix(in srgb, var(--added) 12%, transparent);
-    --diff-del-line: color-mix(in srgb, var(--deleted) 12%, transparent);
-    --diff-add-text: color-mix(in srgb, var(--added) 30%, transparent);
-    --diff-del-text: color-mix(in srgb, var(--deleted) 30%, transparent);
-  }
-  :global([data-theme='light']) .diff-view {
-    --syn-keyword: #8250df;
-    --syn-string: #0a7d32;
-    --syn-number: #b35900;
-    --syn-comment: #6e7781;
-    --syn-function: #0550ae;
-    --syn-type: #953800;
-    --syn-tag: #cf222e;
-    --syn-property: #0a6b8a;
-    --syn-variable: #1f2328;
-    --syn-punct: #57606a;
-    --diff-add-line: #e6ffec;
-    --diff-del-line: #ffebe9;
-    --diff-add-text: #abf2bc;
-    --diff-del-text: #ffc1bc;
-  }
   .seg {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    height: 18px;
+    height: 20px;
     padding: 0 8px;
-    border-radius: 4px;
-    font-size: 11px;
+    border-radius: 5px;
+    font-size: var(--fs-meta);
     color: var(--text-muted);
   }
   .seg:hover {
@@ -288,7 +282,7 @@
   .seg.on {
     background: var(--surface-1);
     color: var(--text);
-    box-shadow: 0 0 0 1px var(--border);
+    box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgb(0 0 0 / 0.06);
   }
   .diff-host :global(.cm-mergeView),
   .diff-host :global(> .cm-editor) {

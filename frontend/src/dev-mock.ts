@@ -1,6 +1,8 @@
 // Dev-only fake Wails backend so the UI can run in a plain browser (`npx vite`).
 // Loaded from main.ts only when import.meta.env.DEV && !window.go.
-// Query params: ?welcome (no restored tabs), ?nogit (git missing), ?theme=light|dark|system, ?lang=vi|en
+// Query params: ?welcome (no restored tabs), ?nogit (git missing), ?theme=light|dark|system, ?lang=vi|en,
+// ?watcherror (watch:error for the first tab), ?opfail (fetch/pull/push end with a structured error).
+// Errors follow the backend contract: known errors are JSON {"code","params","detail"} (internal/apperr).
 const q = new URLSearchParams(location.search)
 const now = Math.floor(Date.now() / 1000)
 const caps = { staging: true, stash: true, rebase: true }
@@ -51,6 +53,41 @@ const branches: Record<string, any[]> = {
 let theme = q.get('theme') || 'system'
 let language = q.get('lang') === 'en' ? 'en' : 'vi'
 const delay = <T>(v: T, ms = 30) => new Promise<T>((r) => setTimeout(() => r(v), ms))
+const appErr = (code: string, params: Record<string, unknown> = {}, detail = '') => JSON.stringify({ code, params, detail })
+const reject = (code: string, params: Record<string, unknown> = {}, detail = '') => Promise.reject(appErr(code, params, detail))
+
+// Minimal Wails event bus so op:* / repo:changed / watch:error reach the UI.
+const listeners = new Map<string, Set<(data: unknown) => void>>()
+const emit = (name: string, data: unknown) => listeners.get(name)?.forEach((cb) => cb(data))
+const changed = (repoId: string, refs: boolean) => setTimeout(() => emit('repo:changed', { repoId, refs }), 10)
+
+// One remote op per repo, like the backend: a second Start* returns "".
+let opSeq = 0
+const running = new Map<string, { opId: string; kind: string }>() // repoId → active op
+const opTimers = new Map<string, ReturnType<typeof setTimeout>[]>()
+function startOp(repoId: string, kind: 'fetch' | 'pull' | 'push'): Promise<string> {
+  if (!repos[repoId]) {
+    const opId = `op-${++opSeq}`
+    setTimeout(() => emit('op:done', { opId, repoId, kind, error: appErr('repo_not_open') }), 0)
+    return delay(opId)
+  }
+  if (running.has(repoId)) return delay('')
+  const opId = `op-${++opSeq}`
+  running.set(repoId, { opId, kind })
+  const lines = ['Enumerating objects: 12, done.', 'Counting objects: 100% (12/12), done.', 'Receiving objects: 100% (8/8), done.']
+  const timers = lines.map((line, i) => setTimeout(() => emit('op:progress', { opId, repoId, line }), 300 * (i + 1)))
+  timers.push(setTimeout(() => finishOp(repoId, kind, opId, q.has('opfail') ? appErr(kind === 'pull' ? 'no_upstream' : 'no_remote') : ''), 1200))
+  opTimers.set(opId, timers)
+  return delay(opId)
+}
+function finishOp(repoId: string, kind: string, opId: string, error: string) {
+  opTimers.get(opId)?.forEach(clearTimeout)
+  opTimers.delete(opId)
+  if (running.get(repoId)?.opId !== opId) return
+  running.delete(repoId)
+  emit('op:done', { opId, repoId, kind, error })
+  changed(repoId, true)
+}
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 
 const log = [
@@ -62,12 +99,16 @@ const log = [
 
 const App = {
   GitInfo: () => delay(q.has('nogit')
-    ? { ok: false, version: '', error: 'không tìm thấy git. Hãy cài Git ≥ 2.30 từ https://git-scm.com/download/win' }
+    ? { ok: false, version: '', error: appErr('git_not_found', {}, 'exec: "git": executable file not found in %PATH%') }
     : { ok: true, version: '2.47.1', error: '' }),
   PickFolder: () => delay('D:\\work\\web-portal'),
   OpenRepo: (p: string) => {
     const key = Object.keys(repos).find((k) => repos[k].root.toLowerCase() === p.toLowerCase())
-    return key ? delay(clone(repos[key])) : Promise.reject('Thư mục này không phải repo Git')
+    if (!key) return reject('not_repo', { path: p })
+    if (q.has('watcherror') && key === 'd:/mashicode/sourcehub') {
+      setTimeout(() => emit('watch:error', { repoId: key, error: appErr('watch_failed', {}, 'watch D:\\mashicode\\SourceHub: Access is denied.') }), 500)
+    }
+    return delay(clone(repos[key]))
   },
   OpenRepoAs: (p: string) => App.OpenRepo(p),
   CloseRepo: () => delay(undefined),
@@ -83,12 +124,16 @@ const App = {
   SetLanguage: (l: string) => { language = l; return delay(undefined) },
   OpenInExplorer: (id: string) => { console.info('[mock] explorer', id); return delay(undefined) },
   OpenInTerminal: (id: string) => { console.info('[mock] terminal', id); return delay(undefined) },
-  Status: (id: string) => (statuses[id] ? delay(clone(statuses[id])) : Promise.reject('unknown repo')),
+  Status: (id: string) => (statuses[id] ? delay(clone(statuses[id])) : reject('repo_not_open')),
   Branches: (id: string) => delay(clone(branches[id] ?? [])),
-  Stage: () => delay(undefined),
-  Unstage: () => delay(undefined),
-  Discard: () => delay(undefined),
-  Commit: () => delay(undefined),
+  Stage: (id: string) => { changed(id, false); return delay(undefined) },
+  Unstage: (id: string) => { changed(id, false); return delay(undefined) },
+  Discard: (id: string) => { changed(id, false); return delay(undefined) },
+  Commit: (id: string, message: string) => {
+    if (!message.trim()) return reject('empty_commit_message')
+    changed(id, true)
+    return delay(undefined)
+  },
   HeadMessage: () => delay(''),
   Log: (id: string, lq: { skip: number; limit: number }) => delay(id === 'd:/mashicode/sourcehub' && lq.skip === 0 ? clone(log) : []),
   CommitFiles: () => delay([fc('frontend/src/lib/i18n/messages.ts', 'modified', false), fc('internal/app/app.go', 'modified', false)]),
@@ -100,16 +145,29 @@ const App = {
       binary: false,
       tooLarge: false,
     }),
-  StartFetch: () => delay('op1'),
-  StartPull: () => delay('op2'),
-  StartPush: () => delay('op3'),
-  CancelOp: () => delay(undefined),
+  StartFetch: (id: string) => startOp(id, 'fetch'),
+  StartPull: (id: string) => startOp(id, 'pull'),
+  StartPush: (id: string) => startOp(id, 'push'),
+  CancelOp: (opId: string) => {
+    for (const [repoId, op] of running) if (op.opId === opId) finishOp(repoId, op.kind, opId, 'canceled')
+    return delay(undefined)
+  },
 }
 
 const w = window as any
 w.go = { app: { App } }
 w.runtime = {
-  EventsOnMultiple: () => () => {},
+  EventsOnMultiple: (name: string, cb: (data: unknown) => void, max: number) => {
+    let left = max
+    const set = listeners.get(name) ?? new Set()
+    listeners.set(name, set)
+    const wrapped = (data: unknown) => {
+      cb(data)
+      if (left > 0 && --left === 0) set.delete(wrapped)
+    }
+    set.add(wrapped)
+    return () => set.delete(wrapped)
+  },
   WindowMinimise: () => {},
   WindowToggleMaximise: () => {},
   WindowIsMaximised: () => Promise.resolve(false),
@@ -118,8 +176,8 @@ w.runtime = {
   WindowUnfullscreen: () => {},
   WindowIsFullscreen: () => Promise.resolve(false),
   Quit: () => console.info('[mock] quit'),
-  EventsOn: () => () => {},
-  EventsOff: () => {},
+  EventsOn: (name: string, cb: (data: unknown) => void) => w.runtime.EventsOnMultiple(name, cb, -1),
+  EventsOff: (...names: string[]) => names.forEach((n) => listeners.delete(n)),
   EventsEmit: () => {},
   BrowserOpenURL: (u: string) => console.info('[mock] open', u),
 }

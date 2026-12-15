@@ -46,6 +46,30 @@ type Capabilities struct {
 	Staging bool `json:"staging"`
 	Stash   bool `json:"stash"`
 	Rebase  bool `json:"rebase"`
+	// VirtualStaging: Stage/Unstage only mark paths for the next commit (SVN);
+	// there is no index, so "staged" diffs equal working diffs.
+	VirtualStaging bool `json:"virtualStaging"`
+	Amend          bool `json:"amend"`
+	Push           bool `json:"push"`
+	Fetch          bool `json:"fetch"` // SVN: "check for updates" (no download)
+	Branches       bool `json:"branches"`
+	Cleanup        bool `json:"cleanup"` // implements Cleaner
+	Resolve        bool `json:"resolve"` // implements Resolver
+}
+
+// Resolver marks conflicted paths as resolved (SVN: keep the working file).
+type Resolver interface {
+	Resolve(ctx context.Context, paths []string) error
+}
+
+// Cleaner repairs an interrupted working copy (svn cleanup).
+type Cleaner interface {
+	Cleanup(ctx context.Context) error
+}
+
+// CredentialSetter takes credentials (kept in memory only) for network commands.
+type CredentialSetter interface {
+	SetCredentials(user, pass string)
 }
 
 type Commit struct {

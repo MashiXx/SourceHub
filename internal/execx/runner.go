@@ -5,11 +5,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"strings"
 	"time"
+
+	"sourcehub/internal/apperr"
 )
 
 // waitDelay bounds how long Wait keeps waiting for pipe I/O (held open by
@@ -49,28 +50,22 @@ func (e *CmdError) Error() string {
 	if len(parts) > 0 {
 		return strings.Join(parts, "\n")
 	}
-	return fmt.Sprintf("lệnh thất bại (mã %d): %s", e.ExitCode, strings.Join(e.Args, " "))
+	return apperr.New("command_failed", "exitCode", e.ExitCode, "command", strings.Join(e.Args, " ")).Error()
 }
 
-// CanceledError wraps context.Canceled / context.DeadlineExceeded with a
-// Vietnamese message; errors.Is(err, context.Canceled) etc. still hold.
-type CanceledError struct{ Err error }
-
-func (e *CanceledError) Error() string {
-	if errors.Is(e.Err, context.DeadlineExceeded) {
-		return "quá thời gian chờ"
-	}
-	return "đã hủy"
-}
-
-func (e *CanceledError) Unwrap() error { return e.Err }
-
+// ctxError turns context.Canceled / context.DeadlineExceeded into a coded
+// error ("canceled" / "timeout"); errors.Is(err, context.Canceled) etc. still hold.
 func ctxError(err error) error {
-	var ce *CanceledError
-	if errors.As(err, &ce) {
+	if c := apperr.Code(err); c == "canceled" || c == "timeout" {
 		return err
 	}
-	return &CanceledError{Err: err}
+	code := "canceled"
+	if errors.Is(err, context.DeadlineExceeded) {
+		code = "timeout"
+	}
+	e := apperr.New(code)
+	e.Err = err
+	return e
 }
 
 func (r Runner) command(ctx context.Context, dir string, args []string) (*exec.Cmd, *procTree) {

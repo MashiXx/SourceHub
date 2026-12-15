@@ -76,8 +76,9 @@
 <div class="flex h-full flex-col gap-2 bg-surface-0 p-2">
   <div class="relative min-h-0 flex-1">
     <textarea
-      class="h-full w-full resize-none rounded-[6px] border border-line bg-surface-1 px-2.5 pb-5 pt-2 text-[13px] leading-[18px] text-fg outline-none placeholder:text-muted focus:border-accent"
+      class="h-full w-full resize-none rounded-[6px] border border-line bg-surface-1 px-2.5 pb-5 pt-2 text-[13px] leading-[18px] text-fg shadow-[inset_0_-1px_0_var(--border-strong)] placeholder:text-muted focus:shadow-none"
       placeholder={t('commit.placeholder')}
+      aria-label={t('commit.placeholder')}
       data-commit-message
       spellcheck="false"
       bind:value={message}
@@ -98,12 +99,12 @@
       class="flex min-w-0 flex-1 items-center gap-1.5 text-[12px] {noCommits ? 'text-muted opacity-60' : 'text-fg'}"
       title={noCommits ? t('commit.noCommitsYet') : ''}
     >
-      <input type="checkbox" class="accent-[var(--accent)]" checked={amend} disabled={noCommits || busy} onchange={toggleAmend} />
+      <input type="checkbox" class="accent-[var(--button-primary)]" checked={amend} disabled={noCommits || busy} onchange={toggleAmend} />
       <span class="truncate">{t('commit.amend')}</span>
     </label>
     <button
       type="button"
-      class="h-7 shrink-0 rounded-[6px] bg-accent px-4 text-[13px] font-medium text-white hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:brightness-100"
+      class="h-7 shrink-0 rounded-[6px] bg-primary px-4 text-[13px] font-medium text-on-primary hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-muted"
       disabled={!canCommit}
       onclick={commit}
       title="Ctrl+Enter">{busy ? t('commit.committing') : t('commit.commit')}</button

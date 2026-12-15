@@ -1,17 +1,15 @@
 <script lang="ts">
   // About SourceHub: logo, version, Git version, short description.
-  import { onMount } from 'svelte'
   import { api } from '../api'
   import { t } from '../i18n/index.svelte'
   import { ui } from '../state.svelte'
   import { toast } from '../toast.svelte'
   import AppLogo from './AppLogo.svelte'
+  import { focusTrap } from '../a11y/focus-trap'
 
   const APP_VERSION = '0.1.0'
 
   let { onclose }: { onclose: () => void } = $props()
-  let closeBtn = $state<HTMLButtonElement>()
-  onMount(() => requestAnimationFrame(() => closeBtn?.focus()))
 
   let git = $state(ui.git)
   $effect(() => {
@@ -52,19 +50,21 @@
     role="dialog"
     tabindex="-1"
     aria-modal="true"
-    aria-label={t('cmd.help.about')}
+    aria-labelledby="sh-about-title"
+    aria-describedby="sh-about-desc"
+    use:focusTrap
   >
     <div class="mx-auto w-fit drop-shadow-[0_4px_12px_rgb(0_0_0/0.25)]">
       <AppLogo size={56} />
     </div>
-    <div class="mt-4 text-[18px] font-semibold tracking-tight">SourceHub</div>
+    <h2 id="sh-about-title" class="mt-4 text-[18px] font-semibold tracking-tight">SourceHub</h2>
     <div class="mt-1 text-[12px] text-muted">{t('about.version', { v: APP_VERSION })} · {gitLine}</div>
-    <p class="mx-auto mt-4 max-w-[300px] text-[13px] leading-relaxed text-muted">{t('about.desc')}</p>
+    <p id="sh-about-desc" class="mx-auto mt-4 max-w-[300px] text-[13px] leading-relaxed text-muted">{t('about.desc')}</p>
     <div class="mt-6 flex justify-center gap-2">
       <button type="button" class="h-8 rounded-md bg-surface-2 px-3 font-medium hover:bg-surface-3" onclick={copyInfo}>
         {t('about.copy')}
       </button>
-      <button type="button" bind:this={closeBtn} class="h-8 rounded-md bg-accent px-4 font-medium text-white outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-1 focus-visible:ring-offset-surface-1" onclick={onclose}>
+      <button type="button" data-autofocus class="h-8 rounded-md bg-primary px-4 font-medium text-on-primary hover:bg-primary-hover" onclick={onclose}>
         {t('about.close')}
       </button>
     </div>

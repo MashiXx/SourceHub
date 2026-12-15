@@ -1,0 +1,237 @@
+package svn
+
+import (
+	"encoding/xml"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+
+	"sourcehub/internal/apperr"
+)
+
+func xmlErr(what string, err error) error {
+	return apperr.Wrap(ErrBadXML.Code, err, "what", what)
+}
+
+// ---- svn info --xml ----
+
+type xInfo struct {
+	Entries []xInfoEntry `xml:"entry"`
+}
+
+type xInfoEntry struct {
+	Path        string `xml:"path,attr"`
+	Revision    int64  `xml:"revision,attr"`
+	Kind        string `xml:"kind,attr"`
+	URL         string `xml:"url"`
+	RelativeURL string `xml:"relative-url"`
+	RepoRoot    string `xml:"repository>root"`
+	WCRoot      string `xml:"wc-info>wcroot-abspath"`
+	Checksum    string `xml:"wc-info>checksum"`
+	Schedule    string `xml:"wc-info>schedule"`
+}
+
+// wcInfo is what the Repo needs to know about its working copy root.
+type wcInfo struct {
+	Revision    int64
+	URL         string
+	RelativeURL string // e.g. "^/trunk"
+	RepoRoot    string
+}
+
+func parseInfo(out []byte) ([]xInfoEntry, error) {
+	var x xInfo
+	if err := xml.Unmarshal(out, &x); err != nil {
+		return nil, xmlErr("info", err)
+	}
+	return x.Entries, nil
+}
+
+// ---- svn status --xml ----
+
+type xStatus struct {
+	Targets []xTarget `xml:"target"`
+}
+
+type xTarget struct {
+	Path    string       `xml:"path,attr"`
+	Entries []xEntry     `xml:"entry"`
+	Against *xRevisionAt `xml:"against"`
+}
+
+type xRevisionAt struct {
+	Revision int64 `xml:"revision,attr"`
+}
+
+type xEntry struct {
+	Path  string     `xml:"path,attr"`
+	WC    xWCStatus  `xml:"wc-status"`
+	Repos *xWCStatus `xml:"repos-status"`
+}
+
+type xWCStatus struct {
+	Item           string `xml:"item,attr"`
+	Props          string `xml:"props,attr"`
+	Revision       int64  `xml:"revision,attr"`
+	TreeConflicted string `xml:"tree-conflicted,attr"`
+	Copied         string `xml:"copied,attr"`
+	MovedFrom      string `xml:"moved-from,attr"`
+	MovedTo        string `xml:"moved-to,attr"`
+}
+
+// statusEntry is one changed path of `svn status`.
+type statusEntry struct {
+	Path      string // slash-separated, relative to the WC root
+	Item      string // svn's item state, e.g. "modified", "missing"
+	Props     string
+	Conflict  bool   // text, property or tree conflict
+	MovedFrom string // slash-separated, relative to the WC root
+	MovedTo   string
+	// ReposChanged: with -u, the item is out of date (repos-status not "none").
+	ReposChanged bool
+}
+
+func parseStatus(out []byte) ([]statusEntry, error) {
+	var x xStatus
+	if err := xml.Unmarshal(out, &x); err != nil {
+		return nil, xmlErr("status", err)
+	}
+	var res []statusEntry
+	for _, t := range x.Targets {
+		for _, e := range t.Entries {
+			p := cleanRel(e.Path)
+			se := statusEntry{
+				Path:      p,
+				Item:      e.WC.Item,
+				Props:     e.WC.Props,
+				Conflict:  e.WC.Item == "conflicted" || e.WC.Props == "conflicted" || e.WC.TreeConflicted == "true",
+				MovedFrom: cleanRel(e.WC.MovedFrom),
+				MovedTo:   cleanRel(e.WC.MovedTo),
+			}
+			if e.Repos != nil {
+				se.ReposChanged = (e.Repos.Item != "" && e.Repos.Item != "none") ||
+					(e.Repos.Props != "" && e.Repos.Props != "none")
+			}
+			res = append(res, se)
+		}
+	}
+	return res, nil
+}
+
+// cleanRel turns an svn path (may use backslashes, "." for the root) into the
+// slash-separated form used everywhere ("" for the root).
+func cleanRel(p string) string {
+	if p == "" {
+		return ""
+	}
+	p = strings.ReplaceAll(p, "\\", "/")
+	p = path.Clean(p)
+	if p == "." {
+		return ""
+	}
+	return strings.TrimPrefix(p, "./")
+}
+
+// ---- svn log --xml ----
+
+type xLog struct {
+	Entries []xLogEntry `xml:"logentry"`
+}
+
+type xLogEntry struct {
+	Revision int64      `xml:"revision,attr"`
+	Author   string     `xml:"author"`
+	Date     string     `xml:"date"`
+	Msg      string     `xml:"msg"`
+	Paths    []xLogPath `xml:"paths>path"`
+}
+
+type xLogPath struct {
+	Action       string `xml:"action,attr"`
+	Kind         string `xml:"kind,attr"`
+	CopyFromPath string `xml:"copyfrom-path,attr"`
+	CopyFromRev  int64  `xml:"copyfrom-rev,attr"`
+	Path         string `xml:",chardata"`
+}
+
+func parseLog(out []byte) ([]xLogEntry, error) {
+	var x xLog
+	if err := xml.Unmarshal(out, &x); err != nil {
+		return nil, xmlErr("log", err)
+	}
+	return x.Entries, nil
+}
+
+func parseSVNTime(s string) int64 {
+	if s == "" {
+		return 0
+	}
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return 0
+	}
+	return t.Unix()
+}
+
+// splitMessage returns the first line and the rest (trimmed).
+func splitMessage(msg string) (subject, body string) {
+	msg = strings.ReplaceAll(msg, "\r\n", "\n")
+	subject, body, _ = strings.Cut(msg, "\n")
+	return strings.TrimSpace(subject), strings.Trim(body, "\n \t")
+}
+
+// ---- svn list --xml ----
+
+type xLists struct {
+	Lists []xList `xml:"list"`
+}
+
+type xList struct {
+	Path    string       `xml:"path,attr"`
+	Entries []xListEntry `xml:"entry"`
+}
+
+type xListEntry struct {
+	Kind   string `xml:"kind,attr"`
+	Name   string `xml:"name"`
+	Size   string `xml:"size"`
+	Commit struct {
+		Revision int64 `xml:"revision,attr"`
+	} `xml:"commit"`
+}
+
+func parseList(out []byte) ([]xListEntry, error) {
+	var x xLists
+	if err := xml.Unmarshal(out, &x); err != nil {
+		return nil, xmlErr("list", err)
+	}
+	var res []xListEntry
+	for _, l := range x.Lists {
+		res = append(res, l.Entries...)
+	}
+	return res, nil
+}
+
+func (e xListEntry) size() int64 {
+	n, _ := strconv.ParseInt(strings.TrimSpace(e.Size), 10, 64)
+	return n
+}
+
+// ---- version ----
+
+// parseVersion reads "1.14.2" (from `svn --version --quiet`).
+func parseVersion(s string) (major, minor int, ok bool) {
+	s = strings.TrimSpace(s)
+	f := strings.SplitN(s, ".", 3)
+	if len(f) < 2 {
+		return 0, 0, false
+	}
+	var err1, err2 error
+	major, err1 = strconv.Atoi(f[0])
+	minor, err2 = strconv.Atoi(strings.TrimRightFunc(f[1], func(r rune) bool { return r < '0' || r > '9' }))
+	if err1 != nil || err2 != nil {
+		return 0, 0, false
+	}
+	return major, minor, true
+}

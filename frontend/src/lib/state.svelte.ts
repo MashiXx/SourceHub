@@ -1,51 +1,102 @@
 // Global UI state shared by all views.
-import { api, errText, onEvent, type GitInfo, type OpDone, type OpProgress, type RepoChanged, type RepoInfo, type Status } from './api'
+import { api, errText, onEvent, type GitInfo, type RepoInfo, type Status } from './api'
 import { choose } from './dialogs.svelte'
 import { toast } from './toast.svelte'
-import { applyLanguage, t, type Lang } from './i18n/index.svelte'
+import { applyLanguage, errorCode, t, type Lang } from './i18n/index.svelte'
+import { OpsTracker, type DoneEvent, type OpKind, type TrackedOp } from './ops-tracker'
+import { Refresher } from './refresher'
 
 export type View = 'changes' | 'history'
 
-export interface OpState { opId: string; kind: 'fetch' | 'pull' | 'push'; line: string }
+export type OpState = TrackedOp
 
 export const ui = $state<{
   tabs: RepoInfo[]
   activeId: string | null
   view: Record<string, View>
   status: Record<string, Status | undefined>
-  /** Running remote operation per repo id. */
+  /** Last status load error per repo ('' / undefined = none). Persistent until a load succeeds. */
+  statusError: Record<string, string | undefined>
+  /** True while the shown status may be outdated (reload pending/in flight, or it failed). */
+  statusStale: Record<string, boolean | undefined>
+  /** Watcher failure per repo (auto-refresh unavailable). */
+  watchError: Record<string, string | undefined>
+  /** Remote operation per repo id (opId "" while Start* is still pending). */
   ops: Record<string, OpState | undefined>
-  /** Bumped on every repo:changed so views can reload (history, branches). */
+  /** Bumped on every repo:changed / manual refresh. */
   version: Record<string, number>
+  /** Bumped only when refs/history may have changed (history and branch lists reload on this). */
+  refsVersion: Record<string, number>
   git: GitInfo | null
   theme: 'system' | 'dark' | 'light'
-}>({ tabs: [], activeId: null, view: {}, status: {}, ops: {}, version: {}, git: null, theme: 'system' })
+}>({
+  tabs: [],
+  activeId: null,
+  view: {},
+  status: {},
+  statusError: {},
+  statusStale: {},
+  watchError: {},
+  ops: {},
+  version: {},
+  refsVersion: {},
+  git: null,
+  theme: 'system',
+})
 
 export function activeRepo(): RepoInfo | undefined {
   return ui.tabs.find((t) => t.id === ui.activeId)
 }
 
-const inflight = new Map<string, Promise<void>>()
+const isOpen = (id: string) => ui.tabs.some((t) => t.id === id)
 
-/** Reload status for a repo (coalesces concurrent calls). */
+const statusLoader = new Refresher<Status>((id) => api.status(id), {
+  start: (id) => {
+    ui.statusStale[id] = true
+  },
+  ok: (id, s, final) => {
+    if (!isOpen(id)) return
+    ui.status[id] = s
+    ui.statusError[id] = undefined
+    if (final) ui.statusStale[id] = false
+  },
+  error: (id, e, final) => {
+    if (!isOpen(id)) return
+    ui.statusError[id] = errText(e)
+    ui.statusStale[id] = true
+    void final
+  },
+})
+
+/**
+ * Reload status for a repo. At most one request is in flight; a call made meanwhile
+ * schedules exactly one more load after it. Errors land in ui.statusError[id].
+ */
 export function refresh(id: string): Promise<void> {
-  const cur = inflight.get(id)
-  if (cur) return cur
-  const p = api
-    .status(id)
-    .then((s) => {
-      ui.status[id] = s
-    })
-    .catch((e) => console.warn('status failed', id, errText(e)))
-    .finally(() => inflight.delete(id))
-  inflight.set(id, p)
-  return p
+  return statusLoader.request(id)
+}
+
+/** True when destructive actions must wait: status is outdated, failing or missing. */
+export function statusUnsure(id: string): boolean {
+  return !ui.status[id] || !!ui.statusStale[id] || !!ui.statusError[id]
+}
+
+/** Manual refresh (F5 / toolbar): reloads status, history and branches. */
+export function refreshAll(id: string): Promise<void> {
+  bump(id, true)
+  return refresh(id)
+}
+
+function bump(id: string, refs: boolean) {
+  ui.version[id] = (ui.version[id] ?? 0) + 1
+  if (refs) ui.refsVersion[id] = (ui.refsVersion[id] ?? 0) + 1
 }
 
 function addTab(info: RepoInfo) {
   if (!ui.tabs.some((t) => t.id === info.id)) ui.tabs.push(info)
   ui.view[info.id] ??= 'changes'
   ui.version[info.id] ??= 0
+  ui.refsVersion[info.id] ??= 0
   ui.activeId = info.id
   refresh(info.id)
 }
@@ -57,7 +108,7 @@ export async function openPath(path: string): Promise<void> {
     addTab(await api.openRepo(path))
   } catch (e) {
     const msg = errText(e)
-    if (msg.startsWith('ambiguous:')) {
+    if (errorCode(msg) === 'ambiguous_repo') {
       const v = await choose(t('dialog.repoKind.title'), t('dialog.repoKind.message'), [
         { label: t('common.cancel'), value: '' },
         { label: 'SVN', value: 'svn' },
@@ -89,6 +140,13 @@ export function closeTab(id: string) {
   if (i < 0) return
   ui.tabs.splice(i, 1)
   delete ui.status[id]
+  delete ui.statusError[id]
+  delete ui.statusStale[id]
+  delete ui.watchError[id]
+  statusLoader.forget(id)
+  // Drop the op state now; late op events / Start* results of this instance are ignored.
+  // The backend cancels the repo's running op itself in CloseRepo (its op:done is ignored).
+  ops.close(id)
   if (ui.activeId === id) ui.activeId = ui.tabs[Math.min(i, ui.tabs.length - 1)]?.id ?? null
   api.closeRepo(id)
 }
@@ -114,22 +172,17 @@ let started = false
 export async function startApp() {
   if (started) return
   started = true
-  onEvent<RepoChanged>('repo:changed', (p) => {
-    ui.version[p.repoId] = (ui.version[p.repoId] ?? 0) + 1
+  onEvent('repo:changed', (p) => {
+    if (!isOpen(p.repoId)) return
+    // Older backends sent no `refs`: treat a missing flag as "may have changed".
+    bump(p.repoId, p.refs !== false)
     refresh(p.repoId)
   })
-  onEvent<OpProgress>('op:progress', (p) => {
-    const op = ui.ops[p.repoId]
-    if (op && op.opId === p.opId) op.line = p.line
+  onEvent('watch:error', (p) => {
+    if (isOpen(p.repoId)) ui.watchError[p.repoId] = p.error || 'watch failed'
   })
-  onEvent<OpDone>('op:done', (p) => {
-    const op = ui.ops[p.repoId]
-    if (op && op.opId === p.opId) ui.ops[p.repoId] = undefined
-    const name = opName(p.kind)
-    if (p.error === 'canceled') toast('info', t('ops.canceled', { name }))
-    else if (p.error) toast('error', t('ops.failed', { name }), p.error)
-    else toast('success', t('ops.done', { name }))
-  })
+  onEvent('op:progress', (p) => ops.progress(p))
+  onEvent('op:done', (p) => ops.done(p))
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
     if (ui.theme === 'system') applyTheme('system')
   })
@@ -152,11 +205,55 @@ export function opName(kind: string): string {
   return kind === 'fetch' || kind === 'pull' || kind === 'push' ? t(`ops.${kind}`) : kind
 }
 
-/** Start a remote op for a repo and track it in ui.ops. */
-export async function startOp(id: string, kind: 'fetch' | 'pull' | 'push', opts: { rebase?: boolean; force?: boolean } = {}) {
-  if (ui.ops[id]) return
-  const opId =
-    kind === 'fetch' ? await api.startFetch(id) : kind === 'pull' ? await api.startPull(id, !!opts.rebase) : await api.startPush(id, !!opts.force)
-  // op:done may already have arrived for very fast failures; only track if not.
-  ui.ops[id] = { opId, kind, line: '' }
+function opFinished(p: DoneEvent) {
+  const name = opName(p.kind)
+  if (p.error === 'canceled') toast('info', t('ops.canceled', { name }))
+  else if (p.error) toast('error', t('ops.failed', { name }), p.error)
+  else toast('success', t('ops.done', { name }))
+}
+
+/** Remote-op bookkeeping (see ops-tracker.ts); mirrors its state into ui.ops. */
+const ops = new OpsTracker({
+  set: (id, op) => {
+    ui.ops[id] = op
+  },
+  done: opFinished,
+})
+
+function alreadyRunning(kind: string) {
+  toast('info', t('ops.alreadyRunning', { name: opName(kind) }))
+}
+
+/**
+ * Start a remote op for a repo and track it in ui.ops. The repo is reserved synchronously,
+ * so repeated calls before Start* returns are refused. Returns false when nothing started.
+ * Throws when Start* itself fails.
+ */
+export async function startOp(id: string, kind: OpKind, opts: { rebase?: boolean; force?: boolean } = {}): Promise<boolean> {
+  const r = ops.reserve(id, kind)
+  if (!r) {
+    alreadyRunning(ops.get(id)?.kind ?? kind)
+    return false
+  }
+  let opId: string
+  try {
+    opId =
+      kind === 'fetch' ? await api.startFetch(id) : kind === 'pull' ? await api.startPull(id, !!opts.rebase) : await api.startPush(id, !!opts.force)
+  } catch (e) {
+    ops.fail(r)
+    throw e
+  }
+  const res = ops.resolve(r, opId)
+  if (res.status === 'busy') {
+    alreadyRunning(kind)
+    return false
+  }
+  if (res.status === 'tracked' && res.cancel) api.cancelOp(opId).catch(() => {})
+  return res.status === 'tracked' || res.status === 'done'
+}
+
+/** Cancel the repo's remote op (deferred until Start* returns when still pending). */
+export async function cancelOp(id: string): Promise<void> {
+  const opId = ops.requestCancel(id)
+  if (opId) await api.cancelOp(opId)
 }

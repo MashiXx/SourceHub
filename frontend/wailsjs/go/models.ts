@@ -146,6 +146,13 @@ export namespace vcs {
 	    staging: boolean;
 	    stash: boolean;
 	    rebase: boolean;
+	    virtualStaging: boolean;
+	    amend: boolean;
+	    push: boolean;
+	    fetch: boolean;
+	    branches: boolean;
+	    cleanup: boolean;
+	    resolve: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Capabilities(source);
@@ -156,6 +163,13 @@ export namespace vcs {
 	        this.staging = source["staging"];
 	        this.stash = source["stash"];
 	        this.rebase = source["rebase"];
+	        this.virtualStaging = source["virtualStaging"];
+	        this.amend = source["amend"];
+	        this.push = source["push"];
+	        this.fetch = source["fetch"];
+	        this.branches = source["branches"];
+	        this.cleanup = source["cleanup"];
+	        this.resolve = source["resolve"];
 	    }
 	}
 	export class Commit {

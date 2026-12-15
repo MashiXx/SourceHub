@@ -4,7 +4,7 @@
 </script>
 
 <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true" class="shrink-0">
-  <rect width="16" height="16" rx="4" fill="var(--accent)" />
+  <rect width="16" height="16" rx="4" fill="var(--button-primary)" />
   <g fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round">
     <path d="M5.25 4.6v6.8" />
     <path d="M10.75 6.1v.4c0 1.9-1.3 2.6-3 2.9-1.4.25-2.5.9-2.5 2" />

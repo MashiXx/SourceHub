@@ -40,10 +40,11 @@
   })
 </script>
 
-<div bind:this={el} class="h-full overflow-y-auto relative" onscroll={() => (scrollTop = el.scrollTop)}>
-  <div style="height: {count * rowHeight}px; position: relative">
+<!-- Wrappers are presentational so rows (role=option/row) stay owned by the parent listbox/grid. -->
+<div bind:this={el} class="h-full overflow-y-auto relative" role="none" onscroll={() => (scrollTop = el.scrollTop)}>
+  <div role="none" style="height: {count * rowHeight}px; position: relative">
     {#each { length: range.end - range.start } as _, i (range.start + i)}
-      <div style="position:absolute; top:{(range.start + i) * rowHeight}px; left:0; right:0; height:{rowHeight}px">
+      <div role="none" style="position:absolute; top:{(range.start + i) * rowHeight}px; left:0; right:0; height:{rowHeight}px">
         {@render row(range.start + i)}
       </div>
     {/each}

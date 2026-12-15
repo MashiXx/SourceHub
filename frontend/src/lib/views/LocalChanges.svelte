@@ -5,11 +5,12 @@
   import DiffView from '../components/DiffView.svelte'
   import CommitBox from './CommitBox.svelte'
   import { api, errText, type FileChange, type FileDiff, type RepoInfo } from '../api'
-  import { refresh, ui } from '../state.svelte'
+  import { refresh, statusUnsure, ui } from '../state.svelte'
   import { confirm } from '../dialogs.svelte'
   import { toast } from '../toast.svelte'
   import { nextSelection } from './changes-logic'
-  import { t, tn } from '../i18n/index.svelte'
+  import { t, tn, translateError } from '../i18n/index.svelte'
+  import { EyeOff, TriangleAlert } from '@lucide/svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -18,6 +19,20 @@
   const status = $derived(ui.status[repo.id])
   const unstaged = $derived(status?.unstaged ?? [])
   const staged = $derived(status?.staged ?? [])
+  const statusError = $derived(ui.statusError[repo.id] ?? '')
+  const watchError = $derived(ui.watchError[repo.id] ?? '')
+  /** Freshness unknown (reload pending, failed or not loaded): destructive actions are off. */
+  const unsure = $derived(statusUnsure(repo.id))
+  let retrying = $state(false)
+
+  async function retry() {
+    retrying = true
+    try {
+      await refresh(repo.id)
+    } finally {
+      retrying = false
+    }
+  }
 
   let sel = $state<Sel | null>(null)
   let diff = $state<FileDiff | null>(null)
@@ -46,18 +61,23 @@
   })
 
   // Load the diff for the selection; also reload whenever status refreshes (the file may have changed).
+  // `seq` is bumped on EVERY run (incl. clearing the selection), so any in-flight response
+  // for an older selection is dropped.
   let seq = 0
   $effect(() => {
     const s = sel
     void status
+    const my = ++seq
     if (!s) {
       diff = null
       diffLoading = false
       return
     }
     const f = (s.staged ? staged : unstaged).find((x) => x.path === s.path)
-    if (!f) return
-    const my = ++seq
+    if (!f) {
+      diffLoading = false
+      return
+    }
     diffLoading = true
     api
       .fileDiff(repo.id, { path: f.path, oldPath: f.oldPath || undefined, staged: s.staged })
@@ -96,26 +116,40 @@
   const unstage = (fs: FileChange[]) => run(t('changes.unstageFailed'), () => api.unstage(repo.id, paths(fs)))
 
   async function discard(fs: FileChange[]) {
+    if (unsure) return
     const n = fs.length
+    const untracked = fs.filter((f) => f.kind === 'untracked').length
     const ok = await confirm({
       title: t('changes.discardTitle'),
       message: tn('changes.discardMessage', n),
       okLabel: t('changes.discardOk'),
       danger: true,
+      items: fs.map((f) => (f.oldPath ? `${f.oldPath} → ${f.path}` : f.path)),
+      warning: untracked ? tn('changes.discardUntracked', untracked) : undefined,
     })
     if (ok) await run(t('changes.discardFailed'), () => api.discard(repo.id, fs))
   }
 
+  // Discard is offered only while the shown status is known to be fresh.
   const unstagedMenu = (fs: FileChange[]) => [
     { label: t('changes.stage'), run: () => stage(fs) },
-    { label: t('changes.discardMenu'), danger: true, run: () => discard(fs) },
+    ...(unsure ? [] : [{ label: t('changes.discardMenu'), danger: true, run: () => discard(fs) }]),
   ]
   const stagedMenu = (fs: FileChange[]) => [{ label: t('changes.unstage'), run: () => unstage(fs) }]
 </script>
 
-{#snippet header(title: string, n: number, action: string, onclick: () => void)}
+{#snippet header(title: string, n: number, action: string, onclick: () => void, showWatch = false)}
   <div class="flex h-7 shrink-0 items-center gap-2 border-b border-line bg-surface-0 pl-3 pr-1.5">
     <span class="section-header min-w-0 flex-1 truncate">{title} <span class="tabular-nums">({n})</span></span>
+    {#if showWatch && watchError}
+      <span
+        class="flex shrink-0 items-center gap-1 text-[11px] text-modified"
+        role="status"
+        title={t('watch.offHint', { error: translateError(watchError) })}
+      >
+        <EyeOff size={12} aria-hidden="true" />{t('watch.off')}
+      </span>
+    {/if}
     <button
       type="button"
       class="h-[22px] shrink-0 rounded-[6px] px-2 text-[12px] text-muted hover:bg-surface-3 hover:text-fg disabled:pointer-events-none disabled:opacity-40"
@@ -133,19 +167,36 @@
   <SplitPane name="changes" direction="h" initial={360} min={240}>
     {#snippet a()}
       <div class="flex h-full min-h-0 flex-col bg-surface-1">
+        {#if statusError}
+          <div class="flex shrink-0 items-start gap-2 border-b border-line bg-surface-2 px-3 py-2 text-[12px]" role="alert">
+            <TriangleAlert size={14} class="mt-px shrink-0 text-deleted" aria-hidden="true" />
+            <div class="min-w-0 flex-1">
+              <div class="font-medium text-fg">{t('changes.statusFailed')}</div>
+              <div class="mt-0.5 line-clamp-3 break-words text-muted select-text" title={translateError(statusError)}>{translateError(statusError)}</div>
+              {#if status}<div class="mt-0.5 text-muted">{t('changes.statusStale')}</div>{/if}
+            </div>
+            <button
+              type="button"
+              class="h-[22px] shrink-0 rounded-[6px] border border-line px-2 text-[12px] text-fg hover:bg-surface-3 disabled:opacity-40"
+              disabled={retrying}
+              onclick={retry}>{t('changes.retry')}</button
+            >
+          </div>
+        {/if}
         <div class="min-h-0 flex-1">
           <SplitPane name="changes-left" direction="v" initial={260} min={84}>
             {#snippet a()}
               <div class="flex h-full min-h-0 flex-col">
-                {@render header(t('changes.unstaged'), unstaged.length, t('changes.stageAll'), () => stage(unstaged))}
+                {@render header(t('changes.unstaged'), unstaged.length, t('changes.stageAll'), () => stage(unstaged), true)}
                 <div class="min-h-0 flex-1">
                   {#if !status}
-                    {@render emptyNote(t('common.loading'))}
+                    {@render emptyNote(statusError ? t('changes.statusFailed') : t('common.loading'))}
                   {:else if unstaged.length === 0}
                     {@render emptyNote(t('changes.noUnstaged'))}
                   {:else}
                     <FileList
                       files={unstaged}
+                      label={t('fileList.unstaged')}
                       selected={sel && !sel.staged ? sel.path : null}
                       onSelect={(f) => (sel = { path: f.path, staged: false })}
                       onPrimary={stage}
@@ -165,6 +216,7 @@
                   {:else}
                     <FileList
                       files={staged}
+                      label={t('fileList.staged')}
                       selected={sel && sel.staged ? sel.path : null}
                       onSelect={(f) => (sel = { path: f.path, staged: true })}
                       onPrimary={unstage}

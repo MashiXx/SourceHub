@@ -2,7 +2,7 @@
 // t() reads i18n.lang ($state), so text re-renders when the language changes.
 import { messages } from './messages'
 import { menuMessages } from './menu-messages'
-import { backendMessages } from './backend-messages'
+import { errorMessages } from './error-messages'
 
 export type Lang = 'vi' | 'en'
 export const LANGS: { id: Lang; label: string }[] = [
@@ -14,8 +14,8 @@ export const i18n = $state<{ lang: Lang }>({ lang: 'vi' })
 
 type Dict = Record<string, string>
 const dicts: Record<Lang, Dict> = {
-  vi: { ...messages.vi, ...menuMessages.vi },
-  en: { ...messages.en, ...menuMessages.en },
+  vi: { ...messages.vi, ...menuMessages.vi, ...errorMessages.vi },
+  en: { ...messages.en, ...menuMessages.en, ...errorMessages.en },
 }
 
 /** Translate key; {name} placeholders are replaced from params. Falls back to Vietnamese, then the key. */
@@ -45,40 +45,57 @@ export function applyLanguage(lang: Lang) {
   document.documentElement.lang = i18n.lang
 }
 
-// Backend keys with {0}, {1}… placeholders: compiled once into anchored regexes.
-const escapeRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-const patterns = Object.entries(backendMessages)
-  .filter(([vi]) => /\{\d\}/.test(vi))
-  .map(([vi, en]) => {
-    const names: string[] = []
-    const src = vi
-      .split(/(\{\d\})/)
-      .map((part) => {
-        const m = /^\{(\d)\}$/.exec(part)
-        if (!m) return escapeRe(part)
-        names.push(m[1])
-        return '([\\s\\S]*?)'
-      })
-      .join('')
-    return { re: new RegExp(`^${src}$`), names, en }
-  })
+interface WireError {
+  code: string
+  params: Record<string, unknown>
+  detail: string
+}
+
+/** Parses a structured backend error {"code","params","detail"}; undefined for plain text. */
+function parseError(msg: string): WireError | undefined {
+  if (!msg || msg[0] !== '{') return undefined
+  try {
+    const v = JSON.parse(msg)
+    if (!v || typeof v !== 'object' || typeof v.code !== 'string' || !v.code) return undefined
+    return {
+      code: v.code,
+      params: v.params && typeof v.params === 'object' ? v.params : {},
+      detail: typeof v.detail === 'string' ? v.detail : '',
+    }
+  } catch {
+    return undefined
+  }
+}
 
 /**
- * Backend errors arrive as Vietnamese text. In English mode, translate known
- * messages from backend-messages.ts: exact match, then {0}-placeholder patterns,
- * then "…" prefix match. Unknown text (e.g. raw git output, already English)
- * passes through unchanged.
+ * Text for a backend error. Known errors arrive as JSON {"code","params","detail"}
+ * (Go internal/apperr) and are translated via "err.<code>" (error-messages.ts)
+ * with params filled in. Anything else (raw git output, "canceled") passes
+ * through unchanged. An unknown code falls back to its detail, then the code.
  */
 export function translateError(msg: string): string {
-  if (i18n.lang === 'vi' || !msg) return msg
-  const exact = backendMessages[msg]
-  if (exact) return exact
-  for (const p of patterns) {
-    const m = p.re.exec(msg)
-    if (m) return p.en.replace(/\{(\d)\}/g, (all, k) => (p.names.includes(k) ? m[p.names.indexOf(k) + 1] : all))
+  const e = parseError(msg)
+  if (!e) return msg
+  const key = `err.${e.code}`
+  if (!(key in dicts[i18n.lang]) && !(key in dicts.vi)) return e.detail || e.code
+  const params: Record<string, string | number> = {}
+  for (const [k, v] of Object.entries(e.params)) {
+    params[k] = typeof v === 'number' || typeof v === 'string' ? v : JSON.stringify(v)
   }
-  for (const [vi, en] of Object.entries(backendMessages)) {
-    if (vi.endsWith('…') && msg.startsWith(vi.slice(0, -1))) return en.replace('…', '') + msg.slice(vi.length - 1)
-  }
-  return msg
+  return t(key, params)
+}
+
+/** Raw detail of a structured backend error (e.g. git stderr); undefined if none or plain text. */
+export function errorDetail(msg: string): string | undefined {
+  return parseError(msg)?.detail || undefined
+}
+
+/** Code of a structured backend error (e.g. "ambiguous_repo"); undefined for plain text. */
+export function errorCode(msg: string): string | undefined {
+  return parseError(msg)?.code
+}
+
+/** Params of a structured backend error (e.g. {root} for "ambiguous_repo"); {} for plain text. */
+export function errorParams(msg: string): Record<string, unknown> {
+  return parseError(msg)?.params ?? {}
 }

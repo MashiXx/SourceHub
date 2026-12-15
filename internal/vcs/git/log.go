@@ -3,11 +3,12 @@ package git
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"strconv"
 	"strings"
 
 	"sourcehub/internal/vcs"
+
+	"sourcehub/internal/apperr"
 )
 
 const defaultLogLimit = 500
@@ -49,11 +50,11 @@ func parseLog(out []byte) ([]vcs.Commit, error) {
 		}
 		f := strings.SplitN(s, "\x1f", 9)
 		if len(f) != 9 {
-			return nil, fmt.Errorf("không đọc được lịch sử commit (%d trường)", len(f))
+			return nil, apperr.New("log_parse", "fields", len(f))
 		}
 		t, err := strconv.ParseInt(f[5], 10, 64)
 		if err != nil {
-			return nil, fmt.Errorf("thời gian commit không hợp lệ: %q", f[5])
+			return nil, apperr.New("log_bad_time", "value", f[5])
 		}
 		c := vcs.Commit{
 			Hash:      f[0],
@@ -92,7 +93,7 @@ func (r *Repo) CommitFiles(ctx context.Context, hash string) ([]vcs.FileChange, 
 	}
 	fields := strings.Fields(string(out))
 	if len(fields) == 0 {
-		return nil, fmt.Errorf("không tìm thấy commit %s", hash)
+		return nil, apperr.New("commit_not_found", "hash", hash)
 	}
 	var args []string
 	if len(fields) > 1 {

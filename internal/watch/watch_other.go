@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/fsnotify/fsnotify"
 )
@@ -15,8 +16,17 @@ import (
 // returns true (and new ones as they appear). The returned channel is closed
 // once the watcher is closed after ctx is done.
 func startDir(ctx context.Context, dir string, want func(string) bool, out chan<- event) (<-chan struct{}, error) {
+	if fi, err := os.Stat(dir); err != nil {
+		return nil, err
+	} else if !fi.IsDir() {
+		return nil, &os.PathError{Op: "watch", Path: dir, Err: syscall.ENOTDIR}
+	}
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
+		return nil, err
+	}
+	if err := w.Add(dir); err != nil {
+		w.Close()
 		return nil, err
 	}
 	addTree(w, dir, want)
@@ -39,6 +49,11 @@ func startDir(ctx context.Context, dir string, want func(string) bool, out chan<
 				return
 			case ev, ok := <-w.Events:
 				if !ok {
+					send(event{err: &os.PathError{Op: "watch", Path: dir, Err: os.ErrClosed}})
+					return
+				}
+				if (ev.Has(fsnotify.Remove) || ev.Has(fsnotify.Rename)) && filepath.Clean(ev.Name) == filepath.Clean(dir) {
+					send(event{err: &os.PathError{Op: "watch", Path: dir, Err: os.ErrNotExist}})
 					return
 				}
 				if ev.Op == fsnotify.Chmod {
@@ -54,6 +69,7 @@ func startDir(ctx context.Context, dir string, want func(string) bool, out chan<
 				}
 			case _, ok := <-w.Errors:
 				if !ok {
+					send(event{err: &os.PathError{Op: "watch", Path: dir, Err: os.ErrClosed}})
 					return
 				}
 				// Overflow or transient errors: treat as a change so the UI refreshes.

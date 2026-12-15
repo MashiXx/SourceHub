@@ -2,26 +2,26 @@ package execx
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"sync/atomic"
+
+	"sourcehub/internal/apperr"
 )
 
 // ErrQueueClosed is returned by Do/DoCtx after Close.
-var ErrQueueClosed = errors.New("repo đã đóng")
+var ErrQueueClosed = apperr.New("repo_closed")
 
 // Queue runs functions one at a time in FIFO order. One per repository,
 // so mutating VCS commands never overlap (no index.lock races).
 //
-// The jobs channel is never closed, so a send can never panic; Close only
-// closes quit. Jobs already queued when Close is called still run.
+// Acceptance is decided under one mutex: a job is accepted iff it was
+// appended before Close set closed. Accepted jobs always run (unless their
+// caller gives up first); once Close has returned no job is accepted.
 type Queue struct {
-	jobs    chan *job
-	quit    chan struct{} // closed by Close
-	stopped chan struct{} // closed when the worker exits
-
-	mu     sync.Mutex
-	closed bool
+	mu      sync.Mutex
+	pending []*job
+	closed  bool
+	wake    chan struct{} // buffered 1: "pending or closed changed"
 }
 
 const (
@@ -37,31 +37,35 @@ type job struct {
 }
 
 func NewQueue() *Queue {
-	q := &Queue{
-		jobs:    make(chan *job, 64),
-		quit:    make(chan struct{}),
-		stopped: make(chan struct{}),
-	}
+	q := &Queue{wake: make(chan struct{}, 1)}
 	go q.worker()
 	return q
 }
 
+func (q *Queue) signal() {
+	select {
+	case q.wake <- struct{}{}:
+	default:
+	}
+}
+
 func (q *Queue) worker() {
-	defer close(q.stopped)
 	for {
-		select {
-		case j := <-q.jobs:
+		q.mu.Lock()
+		if len(q.pending) > 0 {
+			j := q.pending[0]
+			q.pending[0] = nil
+			q.pending = q.pending[1:]
+			q.mu.Unlock()
 			q.run(j)
-		case <-q.quit:
-			for {
-				select {
-				case j := <-q.jobs:
-					q.run(j)
-				default:
-					return
-				}
-			}
+			continue
 		}
+		closed := q.closed
+		q.mu.Unlock()
+		if closed {
+			return
+		}
+		<-q.wake
 	}
 }
 
@@ -76,28 +80,22 @@ func (q *Queue) run(j *job) {
 func (q *Queue) Do(fn func() error) error { return q.DoCtx(context.Background(), fn) }
 
 // DoCtx enqueues fn and blocks until it has run, returning its error.
-// If ctx is done before fn starts (while enqueueing or waiting its turn),
-// fn never runs and the ctx error is returned. Once fn has started, DoCtx
-// waits for it. After Close it returns ErrQueueClosed.
+// If ctx is done before fn starts, fn never runs and the ctx error is
+// returned. Once fn has started, DoCtx waits for it. After Close it returns
+// ErrQueueClosed without running fn.
 func (q *Queue) DoCtx(ctx context.Context, fn func() error) error {
 	if err := ctx.Err(); err != nil {
 		return ctxError(err)
 	}
-	q.mu.Lock()
-	closed := q.closed
-	q.mu.Unlock()
-	if closed {
-		return ErrQueueClosed
-	}
-
 	j := &job{fn: fn, done: make(chan error, 1)}
-	select {
-	case q.jobs <- j:
-	case <-ctx.Done():
-		return ctxError(ctx.Err())
-	case <-q.quit:
+	q.mu.Lock()
+	if q.closed {
+		q.mu.Unlock()
 		return ErrQueueClosed
 	}
+	q.pending = append(q.pending, j)
+	q.mu.Unlock()
+	q.signal()
 
 	select {
 	case err := <-j.done:
@@ -106,20 +104,14 @@ func (q *Queue) DoCtx(ctx context.Context, fn func() error) error {
 		if j.state.CompareAndSwap(jobPending, jobAbandoned) {
 			return ctxError(ctx.Err())
 		}
-	case <-q.stopped:
-		if j.state.CompareAndSwap(jobPending, jobAbandoned) {
-			return ErrQueueClosed
-		}
 	}
 	return <-j.done // already started: wait for it
 }
 
-// Close stops accepting work; jobs already queued still run. Idempotent.
+// Close stops accepting work; jobs already accepted still run. Idempotent.
 func (q *Queue) Close() {
 	q.mu.Lock()
-	defer q.mu.Unlock()
-	if !q.closed {
-		q.closed = true
-		close(q.quit)
-	}
+	q.closed = true
+	q.mu.Unlock()
+	q.signal()
 }

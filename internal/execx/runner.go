@@ -138,6 +138,30 @@ func (r Runner) Stream(ctx context.Context, dir string, onLine func(string), arg
 	return nil
 }
 
+// StreamStdout is Stream for tools that print progress on stdout (svn):
+// onLine gets each stdout line; stderr is kept for the error.
+func (r Runner) StreamStdout(ctx context.Context, dir string, onLine func(string), args ...string) error {
+	cmd, tree := r.command(ctx, dir, args)
+	errTail := &tail{n: tailLines}
+	outTail := &tail{n: tailLines}
+	outW := &lineWriter{onLine: func(line string) {
+		outTail.add(line)
+		if onLine != nil {
+			onLine(line)
+		}
+	}}
+	errW := &lineWriter{onLine: errTail.add}
+	cmd.Stdout = outW
+	cmd.Stderr = errW
+	err := runCmd(cmd, tree)
+	outW.flush()
+	errW.flush()
+	if err != nil {
+		return r.wrap(ctx, args, err, errTail.String(), outTail.String())
+	}
+	return nil
+}
+
 func (r Runner) wrap(ctx context.Context, args []string, err error, stderr, stdout string) error {
 	if ctx.Err() != nil {
 		return ctxError(ctx.Err())

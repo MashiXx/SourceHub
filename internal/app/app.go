@@ -17,6 +17,7 @@ import (
 	"sourcehub/internal/settings"
 	"sourcehub/internal/vcs"
 	"sourcehub/internal/vcs/git"
+	"sourcehub/internal/vcs/svn"
 	"sourcehub/internal/watch"
 )
 
@@ -26,7 +27,7 @@ import (
 // errors carry a code the frontend translates; raw git output stays plain text.
 var (
 	errRepoNotOpen     = apperr.New("repo_not_open")
-	errSVNLater        = apperr.New("svn_unsupported")
+	errUnsupported     = apperr.New("unsupported")
 	errNoWailsCtx      = apperr.New("app_not_ready")
 	errInvalidTheme    = apperr.New("invalid_theme")
 	errInvalidLanguage = apperr.New("invalid_language")
@@ -110,6 +111,14 @@ type App struct {
 	git     GitInfo
 	gitErr  error
 
+	svnOnce sync.Once
+	svnPath string
+	svn     GitInfo
+	svnErr  error
+
+	checkoutMu     sync.Mutex
+	checkoutCancel context.CancelFunc // non-nil while a checkout runs
+
 	mu    sync.Mutex
 	ctx   context.Context // Wails runtime context (nil until startup); guarded by mu
 	set   *settings.Settings
@@ -119,6 +128,7 @@ type App struct {
 
 	// Injectable for tests.
 	findGit  func() (path, version string, err error)
+	findSVN  func() (path, version string, err error)
 	openRepo func(root string, kind vcs.Kind) (vcs.Repository, error)
 	// watch blocks until ctx is done (nil) or watching fails (error); nil disables watching.
 	watch func(ctx context.Context, root string, onChange func(refs bool)) error
@@ -132,10 +142,11 @@ func NewApp(settingsPath string, emit func(name string, data any)) *App {
 		repos:        map[string]*openedRepo{},
 		ops:          map[string]*runningOp{},
 		findGit:      git.FindGit,
+		findSVN:      svn.FindSVN,
 	}
 	a.root, a.rootCancel = context.WithCancel(context.Background())
 	a.set, a.settingsReadOnly = loadSettings(settingsPath)
-	a.openRepo = a.openGitRepo
+	a.openRepo = a.openVCSRepo
 	a.watch = func(ctx context.Context, root string, onChange func(refs bool)) error {
 		return watch.Watch(ctx, root, nil, watchDebounce, onChange)
 	}
@@ -202,9 +213,25 @@ func (a *App) ensureGit() GitInfo {
 	return a.git
 }
 
-func (a *App) openGitRepo(root string, kind vcs.Kind) (vcs.Repository, error) {
-	if kind != vcs.KindGit {
-		return nil, errSVNLater
+func (a *App) ensureSVN() GitInfo {
+	a.svnOnce.Do(func() {
+		path, version, err := a.findSVN()
+		a.svnPath = path
+		a.svn = GitInfo{OK: err == nil, Version: version}
+		if err != nil {
+			a.svnErr = apperr.Public(err)
+			a.svn.Error = a.svnErr.Error()
+		}
+	})
+	return a.svn
+}
+
+func (a *App) openVCSRepo(root string, kind vcs.Kind) (vcs.Repository, error) {
+	if kind == vcs.KindSVN {
+		if si := a.ensureSVN(); !si.OK {
+			return nil, a.svnErr
+		}
+		return svn.Open(svn.NewRunner(a.svnPath), root), nil
 	}
 	if gi := a.ensureGit(); !gi.OK {
 		return nil, a.gitErr
@@ -236,6 +263,9 @@ func (a *App) saveLocked() error {
 func repoID(root string) string { return strings.ToLower(filepath.Clean(root)) }
 
 func (a *App) GitInfo() GitInfo { return a.ensureGit() }
+
+// SVNInfo reports whether a usable svn command-line client (>= 1.8) was found.
+func (a *App) SVNInfo() GitInfo { return a.ensureSVN() }
 
 func (a *App) PickFolder() (string, error) {
 	a.mu.Lock()
@@ -317,9 +347,6 @@ func (a *App) open(path string, forced vcs.Kind) (RepoInfo, error) {
 	}
 	a.mu.Unlock()
 
-	if kind == vcs.KindSVN {
-		return RepoInfo{}, errSVNLater
-	}
 	repo, err := a.openRepo(root, kind)
 	if err != nil {
 		return RepoInfo{}, err
@@ -623,4 +650,87 @@ func (a *App) Branches(id string) (bs []vcs.Branch, err error) {
 		return
 	})
 	return
+}
+
+// Resolve marks conflicted paths as resolved (SVN).
+func (a *App) Resolve(id string, paths []string) error {
+	return a.withRepo(id, writeWorktree, func(ctx context.Context, r vcs.Repository) error {
+		rs, ok := r.(vcs.Resolver)
+		if !ok {
+			return errUnsupported
+		}
+		return rs.Resolve(ctx, paths)
+	})
+}
+
+// Cleanup releases stale working-copy locks (svn cleanup).
+func (a *App) Cleanup(id string) error {
+	return a.withRepo(id, writeRefs, func(ctx context.Context, r vcs.Repository) error {
+		c, ok := r.(vcs.Cleaner)
+		if !ok {
+			return errUnsupported
+		}
+		return c.Cleanup(ctx)
+	})
+}
+
+// SetCredentials stores a username/password in memory for the repo's network
+// commands (SVN). They are never logged or saved by SourceHub.
+func (a *App) SetCredentials(id, user, pass string) error {
+	r, err := a.repo(id)
+	if err != nil {
+		return err
+	}
+	cs, ok := r.(vcs.CredentialSetter)
+	if !ok {
+		return errUnsupported
+	}
+	cs.SetCredentials(user, pass)
+	return nil
+}
+
+// Checkout checks out an SVN URL into dir (which must be empty or missing),
+// then opens it. user/pass may be empty. CancelCheckout stops it.
+func (a *App) Checkout(url, dir, user, pass string) (RepoInfo, error) {
+	if si := a.ensureSVN(); !si.OK {
+		return RepoInfo{}, a.svnErr
+	}
+	a.checkoutMu.Lock()
+	if a.checkoutCancel != nil {
+		a.checkoutMu.Unlock()
+		return RepoInfo{}, apperr.New("busy")
+	}
+	ctx, cancel := context.WithCancel(a.root)
+	a.checkoutCancel = cancel
+	a.checkoutMu.Unlock()
+	defer func() {
+		cancel()
+		a.checkoutMu.Lock()
+		a.checkoutCancel = nil
+		a.checkoutMu.Unlock()
+	}()
+	dir = filepath.Clean(dir)
+	err := callSafe(func() error {
+		return svn.Checkout(ctx, svn.NewRunner(a.svnPath), url, dir, user, pass, nil)
+	})
+	if err != nil {
+		if ctx.Err() != nil {
+			return RepoInfo{}, apperr.New("canceled")
+		}
+		return RepoInfo{}, apperr.Public(err)
+	}
+	info, err := a.OpenRepoAs(dir, vcs.KindSVN)
+	if err == nil && user != "" {
+		_ = a.SetCredentials(info.ID, user, pass)
+	}
+	return info, err
+}
+
+// CancelCheckout stops a running Checkout; it is a no-op otherwise.
+func (a *App) CancelCheckout() {
+	a.checkoutMu.Lock()
+	defer a.checkoutMu.Unlock()
+	if a.checkoutCancel != nil {
+		a.checkoutCancel()
+	}
 }

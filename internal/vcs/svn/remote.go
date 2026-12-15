@@ -62,7 +62,7 @@ func (r *Repo) Push(context.Context, vcs.PushOptions, func(string)) error {
 // runProgress runs a network command in the WC root, reporting output lines.
 func (r *Repo) runProgress(ctx context.Context, progress func(string), args ...string) error {
 	user, pass := r.creds()
-	_, err := runProgress(ctx, r.exec, r.root, progress, cmdArgs(true, user, pass, args))
+	err := runProgress(ctx, r.exec, r.root, progress, cmdArgs(true, user, pass, args))
 	if err != nil {
 		err = classify(ctx, scrubber{pass}.err(err), r.urlForErrors())
 	}
@@ -118,7 +118,7 @@ func checkout(ctx context.Context, ex cmdRunner, url, dir, user, pass string, pr
 		return err
 	}
 	args := cmdArgs(true, user, pass, []string{"checkout", url, abs})
-	_, err = runProgress(ctx, ex, "", progress, args)
+	err = runProgress(ctx, ex, "", progress, args)
 	if err != nil {
 		err = classify(ctx, scrubber{pass}.err(err), url)
 	}

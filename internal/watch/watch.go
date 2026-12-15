@@ -205,6 +205,9 @@ func (s *source) wantDir(dir string) bool {
 	if rel, in := s.gitRel(dir); in {
 		return rel == "." || isRefs(rel)
 	}
+	if rel, in := s.svnRel(dir); in {
+		return rel == "."
+	}
 	return dir == s.dir || !s.ignored(dir)
 }
 
@@ -248,5 +251,19 @@ func (s *source) classify(p string, write bool) (relevant, refs bool) {
 		}
 		return true, refFiles[rel]
 	}
+	if rel, in := s.svnRel(name); in {
+		// Subversion working-copy metadata: only wc.db matters (update, commit,
+		// switch by any svn client); pristine/, tmp/ and journals are noise.
+		return rel == "wc.db", rel == "wc.db"
+	}
 	return !s.ignored(name), false
+}
+
+// svnRel returns p relative to the root's .svn directory and whether p is in it.
+func (s *source) svnRel(p string) (string, bool) {
+	rel, err := filepath.Rel(filepath.Join(s.dir, ".svn"), p)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return rel, true
 }

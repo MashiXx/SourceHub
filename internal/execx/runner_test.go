@@ -21,6 +21,10 @@ func TestHelperProcess(t *testing.T) {
 	case "crlf":
 		fmt.Fprint(os.Stderr, "a\rb\nc\n")
 		os.Exit(0)
+	case "stdout":
+		fmt.Fprint(os.Stdout, "U  x.txt\nA  y.txt\n")
+		fmt.Fprint(os.Stderr, "warn\n")
+		os.Exit(0)
 	case "sleep":
 		time.Sleep(10 * time.Second)
 		os.Exit(0)
@@ -61,6 +65,17 @@ func TestStreamSplitsCarriageReturn(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(lines, []string{"a", "b", "c"}) {
+		t.Fatalf("got %q", lines)
+	}
+}
+
+func TestStreamStdout(t *testing.T) {
+	var lines []string
+	err := helper("stdout").StreamStdout(context.Background(), "", func(l string) { lines = append(lines, l) }, "-test.run=TestHelperProcess")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(lines, []string{"U  x.txt", "A  y.txt"}) {
 		t.Fatalf("got %q", lines)
 	}
 }

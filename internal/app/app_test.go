@@ -193,12 +193,32 @@ func TestOpenAmbiguousThenChoose(t *testing.T) {
 	}
 }
 
-func TestOpenSVNNotSupported(t *testing.T) {
-	a, _, _, _ := newTestApp(t)
-	dir := makeRepoDir(t, ".svn")
-	_, err := a.OpenRepo(dir)
-	if apperr.Code(err) != "svn_unsupported" {
+func TestOpenSVNMissing(t *testing.T) {
+	a := NewApp(filepath.Join(t.TempDir(), "settings.json"), nil)
+	a.watch = nil
+	a.findSVN = func() (string, string, error) {
+		return "", "", apperr.Wrap("svn_not_found", errors.New("exec: not found"))
+	}
+	_, err := a.OpenRepo(makeRepoDir(t, ".svn"))
+	if apperr.Code(err) != "svn_not_found" {
 		t.Fatalf("err = %v", err)
+	}
+	if a.SVNInfo().OK {
+		t.Fatal("SVNInfo().OK = true")
+	}
+}
+
+func TestResolveUnsupportedOnGit(t *testing.T) {
+	a, _, _, _ := newTestApp(t)
+	info, err := a.OpenRepo(makeRepoDir(t, ".git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Resolve(info.ID, []string{"a"}); apperr.Code(err) != "unsupported" {
+		t.Fatalf("Resolve err = %v", err)
+	}
+	if err := a.SetCredentials(info.ID, "u", "p"); apperr.Code(err) != "unsupported" {
+		t.Fatalf("SetCredentials err = %v", err)
 	}
 }
 

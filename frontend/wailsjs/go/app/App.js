@@ -6,8 +6,20 @@ export function Branches(arg1) {
   return window['go']['app']['App']['Branches'](arg1);
 }
 
+export function CancelCheckout() {
+  return window['go']['app']['App']['CancelCheckout']();
+}
+
 export function CancelOp(arg1) {
   return window['go']['app']['App']['CancelOp'](arg1);
+}
+
+export function Checkout(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['Checkout'](arg1, arg2, arg3, arg4);
+}
+
+export function Cleanup(arg1) {
+  return window['go']['app']['App']['Cleanup'](arg1);
 }
 
 export function CloseRepo(arg1) {
@@ -70,8 +82,20 @@ export function RecentRepos() {
   return window['go']['app']['App']['RecentRepos']();
 }
 
+export function Resolve(arg1, arg2) {
+  return window['go']['app']['App']['Resolve'](arg1, arg2);
+}
+
 export function RestoreTabs() {
   return window['go']['app']['App']['RestoreTabs']();
+}
+
+export function SVNInfo() {
+  return window['go']['app']['App']['SVNInfo']();
+}
+
+export function SetCredentials(arg1, arg2, arg3) {
+  return window['go']['app']['App']['SetCredentials'](arg1, arg2, arg3);
 }
 
 export function SetLanguage(arg1) {

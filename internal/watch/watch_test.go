@@ -360,3 +360,28 @@ func TestWatchStartFailure(t *testing.T) {
 		t.Fatal("Watch on a missing dir returned nil")
 	}
 }
+
+func TestClassifySVNMetadata(t *testing.T) {
+	root := t.TempDir()
+	s := &source{dir: root, gitDir: filepath.Join(root, ".git")}
+	svn := filepath.Join(root, ".svn")
+	cases := []struct {
+		p              string
+		relevant, refs bool
+	}{
+		{filepath.Join(svn, "wc.db"), true, true},
+		{filepath.Join(svn, "wc.db-journal"), false, false},
+		{filepath.Join(svn, "pristine", "ab", "abcd.svn-base"), false, false},
+		{filepath.Join(svn, "tmp", "x"), false, false},
+		{filepath.Join(root, "src", "a.txt"), true, false},
+	}
+	for _, c := range cases {
+		rel, refs := s.classify(c.p, false)
+		if rel != c.relevant || refs != c.refs {
+			t.Errorf("classify(%s) = %v,%v want %v,%v", c.p, rel, refs, c.relevant, c.refs)
+		}
+	}
+	if s.wantDir(filepath.Join(svn, "pristine")) {
+		t.Error("wantDir(.svn/pristine) = true")
+	}
+}

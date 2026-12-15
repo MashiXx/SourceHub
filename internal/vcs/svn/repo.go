@@ -110,11 +110,22 @@ func (r *Repo) write(ctx context.Context, fn func() error) error {
 	return r.queue.DoCtx(ctx, fn)
 }
 
-// runProgress runs a long command and reports its output lines to progress.
-// execx.Runner.Stream only streams stderr while svn prints progress on
-// stdout, so lines are replayed when the command ends.
-// TODO: stream live once execx can stream stdout.
-func runProgress(ctx context.Context, ex cmdRunner, dir string, progress func(string), args []string) ([]byte, error) {
+// stdoutStreamer is implemented by execx.Runner: live stdout lines.
+type stdoutStreamer interface {
+	StreamStdout(ctx context.Context, dir string, onLine func(string), args ...string) error
+}
+
+// runProgress runs a long command and reports its stdout lines (svn prints
+// progress there) to progress: live when the runner can stream, otherwise
+// replayed when the command ends.
+func runProgress(ctx context.Context, ex cmdRunner, dir string, progress func(string), args []string) error {
+	if s, ok := ex.(stdoutStreamer); ok && progress != nil {
+		return s.StreamStdout(ctx, dir, func(l string) {
+			if l = strings.TrimSpace(l); l != "" {
+				progress(l)
+			}
+		}, args...)
+	}
 	out, err := ex.Run(ctx, dir, args...)
 	if progress != nil {
 		for _, l := range strings.Split(strings.ReplaceAll(string(out), "\r", "\n"), "\n") {
@@ -123,7 +134,7 @@ func runProgress(ctx context.Context, ex cmdRunner, dir string, progress func(st
 			}
 		}
 	}
-	return out, err
+	return err
 }
 
 func (r *Repo) urlForErrors() string {

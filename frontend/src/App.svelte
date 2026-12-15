@@ -10,13 +10,17 @@
   import Toasts from './lib/components/Toasts.svelte'
   import ShortcutsDialog from './lib/components/ShortcutsDialog.svelte'
   import AboutDialog from './lib/components/AboutDialog.svelte'
+  import CheckoutDialog from './lib/components/CheckoutDialog.svelte'
+  import SignInDialog from './lib/components/SignInDialog.svelte'
+  import { signIn } from './lib/auth.svelte'
 
   let ready = $state(false)
-  let modal = $state<'shortcuts' | 'about' | null>(null)
+  let modal = $state<'shortcuts' | 'about' | 'checkout' | null>(null)
 
   host.showShortcuts = () => (modal = 'shortcuts')
   host.showAbout = () => (modal = 'about')
-  host.modalOpen = () => modal !== null
+  host.showCheckout = () => (modal = 'checkout')
+  host.modalOpen = () => modal !== null || signIn.current !== null
 
   applyStoredZoom()
 
@@ -50,5 +54,9 @@
 
 {#if modal === 'shortcuts'}<ShortcutsDialog onclose={() => (modal = null)} />{/if}
 {#if modal === 'about'}<AboutDialog onclose={() => (modal = null)} />{/if}
+{#if modal === 'checkout'}<CheckoutDialog onclose={() => (modal = null)} />{/if}
+{#if signIn.current}
+  {#key signIn.current}<SignInDialog request={signIn.current} />{/key}
+{/if}
 <Dialogs />
 <Toasts />

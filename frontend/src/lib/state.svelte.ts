@@ -5,6 +5,10 @@ import { toast } from './toast.svelte'
 import { applyLanguage, errorCode, t, type Lang } from './i18n/index.svelte'
 import { OpsTracker, type DoneEvent, type OpKind, type TrackedOp } from './ops-tracker'
 import { Refresher } from './refresher'
+import { repoCaps, vcsLabels } from './vcs-ui'
+import { authRequiredUrl } from './auth-retry'
+import { forgetSignIn, requestSignIn } from './auth.svelte'
+import { pullMode } from './pull-mode.svelte'
 
 export type View = 'changes' | 'history'
 
@@ -50,6 +54,11 @@ export function activeRepo(): RepoInfo | undefined {
 
 const isOpen = (id: string) => ui.tabs.some((t) => t.id === id)
 
+/** Open repo by id. */
+export function repoById(id: string): RepoInfo | undefined {
+  return ui.tabs.find((t) => t.id === id)
+}
+
 const statusLoader = new Refresher<Status>((id) => api.status(id), {
   start: (id) => {
     ui.statusStale[id] = true
@@ -92,7 +101,8 @@ function bump(id: string, refs: boolean) {
   if (refs) ui.refsVersion[id] = (ui.refsVersion[id] ?? 0) + 1
 }
 
-function addTab(info: RepoInfo) {
+/** Register an opened repo (OpenRepo / Checkout result) as a tab and activate it. */
+export function addTab(info: RepoInfo) {
   if (!ui.tabs.some((t) => t.id === info.id)) ui.tabs.push(info)
   ui.view[info.id] ??= 'changes'
   ui.version[info.id] ??= 0
@@ -144,6 +154,8 @@ export function closeTab(id: string) {
   delete ui.statusStale[id]
   delete ui.watchError[id]
   statusLoader.forget(id)
+  forgetSignIn(id)
+  authRetried.delete(id)
   // Drop the op state now; late op events / Start* results of this instance are ignored.
   // The backend cancels the repo's running op itself in CloseRepo (its op:done is ignored).
   ops.close(id)
@@ -200,16 +212,44 @@ export async function startApp() {
   if (tabs?.length) ui.activeId = tabs[0].id
 }
 
-/** Display name of a remote operation ("Fetch", "Pull", "Push"). */
-export function opName(kind: string): string {
-  return kind === 'fetch' || kind === 'pull' || kind === 'push' ? t(`ops.${kind}`) : kind
+/** Display name of a remote operation ("Fetch", "Pull", "Push"; SVN: "Check for updates", "Update"). */
+export function opName(kind: string, repoId?: string): string {
+  if (kind !== 'fetch' && kind !== 'pull' && kind !== 'push') return kind
+  return t(vcsLabels(repoId ? repoById(repoId) : activeRepo())[kind])
 }
 
+/** Repos whose current op is the one retry after an SVN sign-in (a second auth failure is just shown). */
+const authRetried = new Set<string>()
+
 function opFinished(p: DoneEvent) {
-  const name = opName(p.kind)
+  const name = opName(p.kind, p.repoId)
+  const retried = authRetried.delete(p.repoId)
+  const url = p.error ? authRequiredUrl(p.error) : null
+  if (url !== null && !retried && isOpen(p.repoId) && (p.kind === 'fetch' || p.kind === 'pull')) {
+    void retryAfterSignIn(p, url, name)
+    return
+  }
   if (p.error === 'canceled') toast('info', t('ops.canceled', { name }))
   else if (p.error) toast('error', t('ops.failed', { name }), p.error)
   else toast('success', t('ops.done', { name }))
+}
+
+/** An SVN op failed with svn_auth_required: ask for credentials, then start the same op once more. */
+async function retryAfterSignIn(p: DoneEvent, url: string, name: string) {
+  const ok = await requestSignIn(p.repoId, url, { background: false })
+  if (!ok || !isOpen(p.repoId)) {
+    toast('error', t('ops.failed', { name }), p.error)
+    return
+  }
+  const kind = p.kind as OpKind
+  authRetried.add(p.repoId)
+  try {
+    const started = await startOp(p.repoId, kind, kind === 'pull' ? { rebase: pullMode.value === 'rebase' && repoCaps(repoById(p.repoId)).rebase } : {})
+    if (!started) authRetried.delete(p.repoId)
+  } catch (e) {
+    authRetried.delete(p.repoId)
+    toast('error', t('ops.failed', { name }), errText(e))
+  }
 }
 
 /** Remote-op bookkeeping (see ops-tracker.ts); mirrors its state into ui.ops. */
@@ -220,8 +260,8 @@ const ops = new OpsTracker({
   done: opFinished,
 })
 
-function alreadyRunning(kind: string) {
-  toast('info', t('ops.alreadyRunning', { name: opName(kind) }))
+function alreadyRunning(kind: string, repoId: string) {
+  toast('info', t('ops.alreadyRunning', { name: opName(kind, repoId) }))
 }
 
 /**
@@ -232,7 +272,7 @@ function alreadyRunning(kind: string) {
 export async function startOp(id: string, kind: OpKind, opts: { rebase?: boolean; force?: boolean } = {}): Promise<boolean> {
   const r = ops.reserve(id, kind)
   if (!r) {
-    alreadyRunning(ops.get(id)?.kind ?? kind)
+    alreadyRunning(ops.get(id)?.kind ?? kind, id)
     return false
   }
   let opId: string
@@ -245,7 +285,7 @@ export async function startOp(id: string, kind: OpKind, opts: { rebase?: boolean
   }
   const res = ops.resolve(r, opId)
   if (res.status === 'busy') {
-    alreadyRunning(kind)
+    alreadyRunning(kind, id)
     return false
   }
   if (res.status === 'tracked' && res.cancel) api.cancelOp(opId).catch(() => {})

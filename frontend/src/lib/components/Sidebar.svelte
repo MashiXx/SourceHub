@@ -4,6 +4,8 @@
   import { api, errText, type Branch, type RepoInfo } from '../api'
   import { ui, type View } from '../state.svelte'
   import { t, translateError } from '../i18n/index.svelte'
+  import { withAuthRetry } from '../auth.svelte'
+  import { repoCaps, repoKind } from '../vcs-ui'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -28,8 +30,12 @@
     void ui.refsVersion[repo.id] // branches change only with refs
     const id = repo.id
     const my = ++seq
-    api
-      .branches(id)
+    if (!repoCaps(repo).branches) {
+      branches = []
+      loaded = true
+      return
+    }
+    withAuthRetry(id, () => api.branches(id), { background: true })
       .then((list) => {
         if (my !== seq) return
         branches = list ?? []
@@ -74,7 +80,10 @@
   const local = $derived(branches.filter((b) => !b.remote && !b.tag))
   const remote = $derived(branches.filter((b) => b.remote))
   const tags = $derived(branches.filter((b) => b.tag))
-  const sections = $derived([
+  const caps = $derived(repoCaps(repo))
+  /** SVN has no remotes; repos without branch support show no ref sections at all. */
+  const showRemotes = $derived(repoKind(repo) !== 'svn' || remote.length > 0)
+  const allSections = $derived([
     { key: 'branches', title: t('sidebar.branches'), count: local.length, nodes: buildTree(local, 'l'), empty: t('sidebar.noBranches') },
     { key: 'remotes', title: t('sidebar.remotes'), count: remote.length, nodes: buildTree(remote, 'r'), empty: t('sidebar.noRemotes') },
     {
@@ -85,6 +94,7 @@
       empty: t('sidebar.noTags'),
     },
   ])
+  const sections = $derived(caps.branches ? allSections.filter((s) => s.key !== 'remotes' || showRemotes) : [])
 
   function toggle(key: string) {
     if (collapsed.has(key)) collapsed.delete(key)

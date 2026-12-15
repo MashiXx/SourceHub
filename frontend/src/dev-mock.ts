@@ -1,16 +1,20 @@
 // Dev-only fake Wails backend so the UI can run in a plain browser (`npx vite`).
 // Loaded from main.ts only when import.meta.env.DEV && !window.go.
 // Query params: ?welcome (no restored tabs), ?nogit (git missing), ?theme=light|dark|system, ?lang=vi|en,
-// ?watcherror (watch:error for the first tab), ?opfail (fetch/pull/push end with a structured error).
+// ?watcherror (watch:error for the first tab), ?opfail (fetch/pull/push end with a structured error),
+// ?nosvn (svn missing: Checkout shows the error), ?nosvnauth (the SVN repo's first Update no longer fails with svn_auth_required).
 // Errors follow the backend contract: known errors are JSON {"code","params","detail"} (internal/apperr).
 const q = new URLSearchParams(location.search)
 const now = Math.floor(Date.now() / 1000)
-const caps = { staging: true, stash: true, rebase: true }
+const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, cleanup: false, resolve: false }
+const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, cleanup: true, resolve: true }
+const SVN_ID = 'd:/work/legacy-svn'
 
 const repos: Record<string, any> = {
   'd:/mashicode/sourcehub': { id: 'd:/mashicode/sourcehub', name: 'SourceHub', root: 'D:\\mashicode\\SourceHub', kind: 'git', capabilities: caps },
   'd:/work/web-portal': { id: 'd:/work/web-portal', name: 'web-portal', root: 'D:\\work\\web-portal', kind: 'git', capabilities: caps },
   'd:/work/new-thing': { id: 'd:/work/new-thing', name: 'new-thing', root: 'D:\\work\\new-thing', kind: 'git', capabilities: caps },
+  [SVN_ID]: { id: SVN_ID, name: 'legacy-svn', root: 'D:\\work\\legacy-svn', kind: 'svn', capabilities: svnCaps },
 }
 
 const fc = (path: string, kind: string, staged: boolean) => ({ path, oldPath: '', kind, staged })
@@ -25,6 +29,11 @@ const statuses: Record<string, any> = {
   },
   'd:/work/new-thing': {
     branch: 'main', upstream: '', headShort: '', detached: false, noCommits: true, ahead: 0, behind: 0, staged: [], unstaged: [fc('README.md', 'untracked', false)],
+  },
+  [SVN_ID]: {
+    branch: 'trunk', upstream: '', headShort: 'r1287', detached: false, noCommits: false, ahead: 0, behind: 2,
+    staged: [fc('src/main.c', 'modified', true)],
+    unstaged: [fc('src/config.h', 'conflicted', false), fc('docs/README.txt', 'modified', false), fc('notes.txt', 'untracked', false)],
   },
 }
 
@@ -48,6 +57,7 @@ const branches: Record<string, any[]> = {
   ],
   'd:/work/web-portal': [br('main', { upstream: 'origin/main' }), br('origin/main', { remote: true })],
   'd:/work/new-thing': [],
+  [SVN_ID]: [br('trunk', { current: true }), br('branches/release-2.x'), br('branches/feature/new-ui'), br('tags/2.0.0', { tag: true })],
 }
 
 let theme = q.get('theme') || 'system'
@@ -74,6 +84,11 @@ function startOp(repoId: string, kind: 'fetch' | 'pull' | 'push'): Promise<strin
   if (running.has(repoId)) return delay('')
   const opId = `op-${++opSeq}`
   running.set(repoId, { opId, kind })
+  if (repoId === SVN_ID && kind === 'pull' && !q.has('nosvnauth') && !svnAuthed) {
+    const url = 'https://svn.example.com/legacy/trunk'
+    setTimeout(() => finishOp(repoId, kind, opId, appErr('svn_auth_required', { url }, `svn: E170013: Unable to connect to a repository at URL '${url}'`)), 400)
+    return delay(opId)
+  }
   const lines = ['Enumerating objects: 12, done.', 'Counting objects: 100% (12/12), done.', 'Receiving objects: 100% (8/8), done.']
   const timers = lines.map((line, i) => setTimeout(() => emit('op:progress', { opId, repoId, line }), 300 * (i + 1)))
   timers.push(setTimeout(() => finishOp(repoId, kind, opId, q.has('opfail') ? appErr(kind === 'pull' ? 'no_upstream' : 'no_remote') : ''), 1200))
@@ -85,10 +100,13 @@ function finishOp(repoId: string, kind: string, opId: string, error: string) {
   opTimers.delete(opId)
   if (running.get(repoId)?.opId !== opId) return
   running.delete(repoId)
+  if (!error && kind === 'pull' && statuses[repoId] && repos[repoId]?.kind === 'svn') statuses[repoId].behind = 0
   emit('op:done', { opId, repoId, kind, error })
   changed(repoId, true)
 }
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
+let svnAuthed = false
+let checkoutTimer: { timer: ReturnType<typeof setTimeout>; reject: (e: string) => void } | null = null
 
 const log = [
   { hash: 'ed11d0c5a1f0000000000000000000000000000', shortHash: 'ed11d0c', parents: ['5a1670c'], author: 'Dev', email: 'dev@example.com', time: now - 90, subject: 'feat: frameless window, language setting, open in explorer/terminal; i18n core', body: '', refs: ['HEAD -> main', 'origin/main'] },
@@ -112,11 +130,12 @@ const App = {
   },
   OpenRepoAs: (p: string) => App.OpenRepo(p),
   CloseRepo: () => delay(undefined),
-  RestoreTabs: () => delay(q.has('welcome') ? [] : [clone(repos['d:/mashicode/sourcehub']), clone(repos['d:/work/web-portal']), clone(repos['d:/work/new-thing'])]),
+  RestoreTabs: () => delay(q.has('welcome') ? [] : [clone(repos['d:/mashicode/sourcehub']), clone(repos['d:/work/web-portal']), clone(repos['d:/work/new-thing']), clone(repos[SVN_ID])]),
   RecentRepos: () => delay([
     { path: 'D:\\mashicode\\SourceHub', name: 'SourceHub', kind: 'git', openedAt: now - 120 },
     { path: 'D:\\work\\web-portal', name: 'web-portal', kind: 'git', openedAt: now - 3 * 3600 },
     { path: 'D:\\work\\new-thing', name: 'new-thing', kind: 'git', openedAt: now - 86400 - 3600 },
+    { path: 'D:\\work\\legacy-svn', name: 'legacy-svn', kind: 'svn', openedAt: now - 2 * 86400 },
     { path: 'C:\\Users\\dev\\Projects\\thư viện tiện ích', name: 'thư viện tiện ích', kind: 'git', openedAt: now - 12 * 86400 },
   ]),
   GetSettings: () => delay({ recent: [], openTabs: [], kindChoice: {}, theme, language }),
@@ -148,6 +167,46 @@ const App = {
   StartFetch: (id: string) => startOp(id, 'fetch'),
   StartPull: (id: string) => startOp(id, 'pull'),
   StartPush: (id: string) => startOp(id, 'push'),
+  // SVN
+  SVNInfo: () => delay(q.has('nosvn')
+    ? { ok: false, version: '', error: appErr('svn_not_found', {}, 'exec: "svn": executable file not found in %PATH%') }
+    : { ok: true, version: '1.14.3', error: '' }),
+  SetCredentials: (_id: string, user: string) => {
+    console.info('[mock] credentials set for', user) // never log the password
+    svnAuthed = true
+    return delay(undefined, 200)
+  },
+  Resolve: (id: string, paths: string[]) => {
+    const s = statuses[id]
+    if (s) for (const f of s.unstaged) if (paths.includes(f.path) && f.kind === 'conflicted') f.kind = 'modified'
+    changed(id, false)
+    return delay(undefined)
+  },
+  Cleanup: (id: string) => { changed(id, false); return delay(undefined, 400) },
+  Checkout: (url: string, dir: string) => {
+    if (!/^(https?|svn(\+ssh)?|file):\/\//i.test(url)) return reject('svn_invalid_url', { url })
+    if (Object.values(repos).some((r) => r.root.toLowerCase() === dir.toLowerCase())) return reject('checkout_dir_not_empty', { dir })
+    return new Promise((resolve, rejectP) => {
+      const timer = setTimeout(() => {
+        checkoutTimer = null
+        const name = dir.split(/[\\/]/).filter(Boolean).pop() || 'checkout'
+        const id = dir.toLowerCase().replace(/\\/g, '/')
+        repos[id] = { id, name, root: dir, kind: 'svn', capabilities: svnCaps }
+        statuses[id] = { branch: 'trunk', upstream: '', headShort: 'r42', detached: false, noCommits: false, ahead: 0, behind: 0, staged: [], unstaged: [] }
+        branches[id] = [br('trunk', { current: true })]
+        resolve(clone(repos[id]))
+      }, 1500)
+      checkoutTimer = { timer, reject: rejectP }
+    })
+  },
+  CancelCheckout: () => {
+    if (checkoutTimer) {
+      clearTimeout(checkoutTimer.timer)
+      checkoutTimer.reject('canceled')
+      checkoutTimer = null
+    }
+    return delay(undefined)
+  },
   CancelOp: (opId: string) => {
     for (const [repoId, op] of running) if (op.opId === opId) finishOp(repoId, op.kind, opId, 'canceled')
     return delay(undefined)

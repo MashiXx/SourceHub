@@ -5,6 +5,7 @@
   import { lastProgress } from '../ops'
   import { toast } from '../toast.svelte'
   import { t } from '../i18n/index.svelte'
+  import { vcsLabels } from '../vcs-ui'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -32,7 +33,7 @@
 {#if op && progress}
   <div class="flex h-7 shrink-0 items-center gap-2 border-b border-line bg-surface-0 px-3 text-[12px]" role="status">
     <LoaderCircle size={14} class="shrink-0 animate-spin text-accent" />
-    <span class="shrink-0 font-medium text-fg">{t(`ops.running.${op.kind}`)}</span>
+    <span class="shrink-0 font-medium text-fg">{t(vcsLabels(repo).running[op.kind])}</span>
     <span class="min-w-0 flex-1 truncate text-muted" title={progress.phase}>{progress.phase}</span>
     <div class="track h-1 w-40 shrink-0 overflow-hidden rounded-full bg-surface-3">
       {#if progress.percent === null}

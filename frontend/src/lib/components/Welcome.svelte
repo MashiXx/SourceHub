@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { Download, FolderGit2, FolderOpen, TriangleAlert } from '@lucide/svelte'
+  import { CloudDownload, Download, FolderGit2, FolderOpen, TriangleAlert } from '@lucide/svelte'
+  import { host } from '../commands'
   import AppLogo from './AppLogo.svelte'
   import { api, type RecentRepo } from '../api'
   import { openFolderDialog, openPath, ui } from '../state.svelte'
@@ -46,7 +47,7 @@
         </div>
       </div>
 
-      <div class="px-6 pb-5">
+      <div class="flex flex-wrap items-center gap-2 px-6 pb-5">
         <button
           class="flex h-8 items-center gap-2 rounded-md bg-primary px-3 font-medium text-on-primary hover:bg-primary-hover"
           onclick={openFolderDialog}
@@ -54,6 +55,13 @@
           <FolderOpen size={16} />
           {t('welcome.openFolder')}
           <kbd class="ml-1 rounded bg-white/20 px-1 font-sans text-[11px] text-on-primary">Ctrl+O</kbd>
+        </button>
+        <button
+          class="flex h-8 items-center gap-2 rounded-md border border-line bg-surface-2 px-3 font-medium hover:bg-hover"
+          onclick={() => host.showCheckout()}
+        >
+          <CloudDownload size={16} class="text-muted" />
+          {t('welcome.checkoutSvn')}
         </button>
       </div>
 

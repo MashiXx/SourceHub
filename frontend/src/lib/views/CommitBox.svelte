@@ -5,6 +5,8 @@
   import { toast } from '../toast.svelte'
   import { firstLineLength } from './changes-logic'
   import { t } from '../i18n/index.svelte'
+  import { repoCaps } from '../vcs-ui'
+  import { withAuthRetry } from '../auth.svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -28,13 +30,15 @@
   })
 
   const status = $derived(ui.status[repo.id])
+  /** Amend is offered only where the VCS supports it (not SVN). */
+  const canAmend = $derived(repoCaps(repo).amend)
   const stagedCount = $derived(status?.staged?.length ?? 0)
   const noCommits = $derived(!!status?.noCommits)
   const subjectLen = $derived(firstLineLength(message))
   const canCommit = $derived(message.trim() !== '' && (stagedCount > 0 || amend) && !busy)
 
   $effect(() => {
-    if (noCommits && amend) amend = false
+    if ((noCommits || !canAmend) && amend) amend = false
   })
 
   async function toggleAmend(e: Event) {
@@ -53,7 +57,10 @@
     if (!canCommit) return
     busy = true
     try {
-      await api.commit(repo.id, message, amend)
+      const msg = message
+      const am = amend && canAmend
+      // SVN commits talk to the server: a sign-in prompt may appear, then the commit is retried once.
+      await withAuthRetry(repo.id, () => api.commit(repo.id, msg, am))
       message = ''
       amend = false
       toast('success', t('commit.done'))
@@ -95,13 +102,17 @@
     {/if}
   </div>
   <div class="flex h-7 shrink-0 items-center gap-2">
-    <label
-      class="flex min-w-0 flex-1 items-center gap-1.5 text-[12px] {noCommits ? 'text-muted opacity-60' : 'text-fg'}"
-      title={noCommits ? t('commit.noCommitsYet') : ''}
-    >
-      <input type="checkbox" class="accent-[var(--button-primary)]" checked={amend} disabled={noCommits || busy} onchange={toggleAmend} />
-      <span class="truncate">{t('commit.amend')}</span>
-    </label>
+    {#if canAmend}
+      <label
+        class="flex min-w-0 flex-1 items-center gap-1.5 text-[12px] {noCommits ? 'text-muted opacity-60' : 'text-fg'}"
+        title={noCommits ? t('commit.noCommitsYet') : ''}
+      >
+        <input type="checkbox" class="accent-[var(--button-primary)]" checked={amend} disabled={noCommits || busy} onchange={toggleAmend} />
+        <span class="truncate">{t('commit.amend')}</span>
+      </label>
+    {:else}
+      <div class="flex-1"></div>
+    {/if}
     <button
       type="button"
       class="h-7 shrink-0 rounded-[6px] bg-primary px-4 text-[13px] font-medium text-on-primary hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-muted"

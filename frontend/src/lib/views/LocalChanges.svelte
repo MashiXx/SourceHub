@@ -11,12 +11,15 @@
   import { nextSelection } from './changes-logic'
   import { t, tn, translateError } from '../i18n/index.svelte'
   import { EyeOff, TriangleAlert } from '@lucide/svelte'
+  import { resolvablePaths, vcsLabels } from '../vcs-ui'
 
   let { repo }: { repo: RepoInfo } = $props()
 
   type Sel = { path: string; staged: boolean }
 
   const status = $derived(ui.status[repo.id])
+  /** "Stage"/"Unstage" vs "Mark for commit"/"Unmark" (SVN's virtual staging). */
+  const L = $derived(vcsLabels(repo))
   const unstaged = $derived(status?.unstaged ?? [])
   const staged = $derived(status?.staged ?? [])
   const statusError = $derived(ui.statusError[repo.id] ?? '')
@@ -112,8 +115,22 @@
   }
 
   const paths = (fs: FileChange[]) => fs.map((f) => f.path)
-  const stage = (fs: FileChange[]) => run(t('changes.stageFailed'), () => api.stage(repo.id, paths(fs)))
-  const unstage = (fs: FileChange[]) => run(t('changes.unstageFailed'), () => api.unstage(repo.id, paths(fs)))
+  const stage = (fs: FileChange[]) => run(t(L.stageFailed), () => api.stage(repo.id, paths(fs)))
+  const unstage = (fs: FileChange[]) => run(t(L.unstageFailed), () => api.unstage(repo.id, paths(fs)))
+
+  /** SVN: mark conflicted files as resolved (after the user fixed them). */
+  async function resolve(ps: string[]) {
+    let ok = false
+    await run(t('changes.resolveFailed'), async () => {
+      await api.resolve(repo.id, ps)
+      ok = true
+    })
+    if (ok) toast('success', tn('changes.resolved', ps.length))
+  }
+  const resolveItems = (fs: FileChange[]) => {
+    const ps = resolvablePaths(repo, fs)
+    return ps.length ? [{ label: t('changes.resolve'), run: () => resolve(ps) }] : []
+  }
 
   async function discard(fs: FileChange[]) {
     if (unsure) return
@@ -132,10 +149,11 @@
 
   // Discard is offered only while the shown status is known to be fresh.
   const unstagedMenu = (fs: FileChange[]) => [
-    { label: t('changes.stage'), run: () => stage(fs) },
+    { label: t(L.stage), run: () => stage(fs) },
+    ...resolveItems(fs),
     ...(unsure ? [] : [{ label: t('changes.discardMenu'), danger: true, run: () => discard(fs) }]),
   ]
-  const stagedMenu = (fs: FileChange[]) => [{ label: t('changes.unstage'), run: () => unstage(fs) }]
+  const stagedMenu = (fs: FileChange[]) => [{ label: t(L.unstage), run: () => unstage(fs) }, ...resolveItems(fs)]
 </script>
 
 {#snippet header(title: string, n: number, action: string, onclick: () => void, showWatch = false)}
@@ -187,20 +205,20 @@
           <SplitPane name="changes-left" direction="v" initial={260} min={84}>
             {#snippet a()}
               <div class="flex h-full min-h-0 flex-col">
-                {@render header(t('changes.unstaged'), unstaged.length, t('changes.stageAll'), () => stage(unstaged), true)}
+                {@render header(t(L.unstagedHeader), unstaged.length, t(L.stageAll), () => stage(unstaged), true)}
                 <div class="min-h-0 flex-1">
                   {#if !status}
                     {@render emptyNote(statusError ? t('changes.statusFailed') : t('common.loading'))}
                   {:else if unstaged.length === 0}
-                    {@render emptyNote(t('changes.noUnstaged'))}
+                    {@render emptyNote(t(L.noUnstaged))}
                   {:else}
                     <FileList
                       files={unstaged}
-                      label={t('fileList.unstaged')}
+                      label={t(L.unstagedList)}
                       selected={sel && !sel.staged ? sel.path : null}
                       onSelect={(f) => (sel = { path: f.path, staged: false })}
                       onPrimary={stage}
-                      primaryLabel={t('changes.stage')}
+                      primaryLabel={t(L.stage)}
                       contextItems={unstagedMenu}
                     />
                   {/if}
@@ -209,18 +227,18 @@
             {/snippet}
             {#snippet b()}
               <div class="flex h-full min-h-0 flex-col">
-                {@render header(t('changes.staged'), staged.length, t('changes.unstageAll'), () => unstage(staged))}
+                {@render header(t(L.stagedHeader), staged.length, t(L.unstageAll), () => unstage(staged))}
                 <div class="min-h-0 flex-1">
                   {#if status && staged.length === 0}
-                    {@render emptyNote(t('changes.noStaged'))}
+                    {@render emptyNote(t(L.noStaged))}
                   {:else}
                     <FileList
                       files={staged}
-                      label={t('fileList.staged')}
+                      label={t(L.stagedList)}
                       selected={sel && sel.staged ? sel.path : null}
                       onSelect={(f) => (sel = { path: f.path, staged: true })}
                       onPrimary={unstage}
-                      primaryLabel={t('changes.unstage')}
+                      primaryLabel={t(L.unstage)}
                       contextItems={stagedMenu}
                     />
                   {/if}

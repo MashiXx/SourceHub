@@ -6,9 +6,14 @@
   import { confirm } from '../dialogs.svelte'
   import { toast } from '../toast.svelte'
   import { pullMode as pullModeStore, setPullMode, type PullMode } from '../pull-mode.svelte'
+  import { hasPullModes, repoCaps, vcsLabels } from '../vcs-ui'
 
   let { repo }: { repo: RepoInfo } = $props()
 
+  const caps = $derived(repoCaps(repo))
+  const labels = $derived(vcsLabels(repo))
+  /** Git: merge/rebase choice in a dropdown. SVN update has no modes. */
+  const modes = $derived(hasPullModes(repo))
   const pullMode = $derived(pullModeStore.value)
   let menu = $state<'pull' | 'push' | null>(null)
 
@@ -22,7 +27,7 @@
     try {
       await startOp(repo.id, kind, opts)
     } catch (e) {
-      toast('error', t('ops.failed', { name: opName(kind) }), errText(e))
+      toast('error', t('ops.failed', { name: opName(kind, repo.id) }), errText(e))
     }
   }
 
@@ -92,74 +97,81 @@
 
 <div class="flex items-center gap-1">
   <!-- Fetch -->
-  <button
-    class="op-btn"
-    disabled={busy}
-    title={t('ops.fetchTip')}
-    onclick={() => run('fetch')}
-  >
-    <span class="relative"><RefreshCw size={18} class={op?.kind === 'fetch' ? 'animate-spin' : ''} /></span>
-    <span class="cap">{t('ops.fetch')}</span>
-  </button>
+  {#if caps.fetch}
+    <button
+      class="op-btn"
+      disabled={busy}
+      title={t(labels.fetchTip)}
+      aria-label={t(labels.fetch)}
+      onclick={() => run('fetch')}
+    >
+      <span class="relative"><RefreshCw size={18} class={op?.kind === 'fetch' ? 'animate-spin' : ''} /></span>
+      <span class="cap">{t(labels.fetchCaption)}</span>
+    </button>
+  {/if}
 
   <!-- Pull -->
   <div class="relative flex" data-ops-menu>
     <button
-      class="op-btn rounded-r-none"
+      class="op-btn {modes ? 'rounded-r-none' : ''}"
       disabled={busy}
-      title={pullMode === 'rebase' ? t('ops.pullRebaseTip') : t('ops.pullMergeTip')}
-      onclick={() => run('pull', { rebase: pullMode === 'rebase' })}
+      title={modes ? (pullMode === 'rebase' ? t('ops.pullRebaseTip') : t('ops.pullMergeTip')) : t(labels.pullTip)}
+      onclick={() => run('pull', { rebase: modes && pullMode === 'rebase' })}
     >
       <span class="relative">
         <ArrowDown size={18} class={op?.kind === 'pull' ? 'animate-bounce' : ''} />
-        {@render badge(behind, tn('ops.behind', behind))}
+        {@render badge(behind, tn(labels.behindBadge, behind))}
       </span>
-      <span class="cap">{t('ops.pull')}</span>
+      <span class="cap">{t(labels.pullCaption)}</span>
     </button>
-    <button
-      class="op-chev"
-      disabled={busy}
-      title={t('ops.pullOptions')}
-      aria-haspopup="menu"
-      aria-expanded={menu === 'pull'}
-      onclick={() => toggle('pull')}
-    >
-      <ChevronDown size={12} />
-    </button>
-    {#if menu === 'pull'}
-      <div class="op-menu" role="menu">
-        {@render item(t('ops.pullMergeNow'), () => pullNow('merge'), pullMode === 'merge', false, t('ops.pullModeRemembered'))}
-        {@render item(t('ops.pullRebaseNow'), () => pullNow('rebase'), pullMode === 'rebase', false, t('ops.pullModeRemembered'))}
-      </div>
+    {#if modes}
+      <button
+        class="op-chev"
+        disabled={busy}
+        title={t('ops.pullOptions')}
+        aria-haspopup="menu"
+        aria-expanded={menu === 'pull'}
+        onclick={() => toggle('pull')}
+      >
+        <ChevronDown size={12} />
+      </button>
+      {#if menu === 'pull'}
+        <div class="op-menu" role="menu">
+          {@render item(t('ops.pullMergeNow'), () => pullNow('merge'), pullMode === 'merge', false, t('ops.pullModeRemembered'))}
+          {@render item(t('ops.pullRebaseNow'), () => pullNow('rebase'), pullMode === 'rebase', false, t('ops.pullModeRemembered'))}
+        </div>
+      {/if}
     {/if}
   </div>
 
-  <!-- Push -->
-  <div class="relative flex" data-ops-menu>
-    <button class="op-btn rounded-r-none" disabled={busy} title={t('ops.pushTip')} onclick={() => run('push')}>
-      <span class="relative">
-        <ArrowUp size={18} class={op?.kind === 'push' ? 'animate-bounce' : ''} />
-        {@render badge(ahead, tn('ops.ahead', ahead))}
-      </span>
-      <span class="cap">{t('ops.push')}</span>
-    </button>
-    <button
-      class="op-chev"
-      disabled={busy}
-      title={t('ops.pushOptions')}
-      aria-haspopup="menu"
-      aria-expanded={menu === 'push'}
-      onclick={() => toggle('push')}
-    >
-      <ChevronDown size={12} />
-    </button>
-    {#if menu === 'push'}
-      <div class="op-menu" role="menu">
-        {@render item(t('ops.push'), () => run('push'))}
-        {@render item(t('ops.pushForce'), forcePush, false, true)}
-      </div>
-    {/if}
-  </div>
+  <!-- Push (hidden when the VCS has none, e.g. SVN commits go straight to the server) -->
+  {#if caps.push}
+    <div class="relative flex" data-ops-menu>
+      <button class="op-btn rounded-r-none" disabled={busy} title={t('ops.pushTip')} onclick={() => run('push')}>
+        <span class="relative">
+          <ArrowUp size={18} class={op?.kind === 'push' ? 'animate-bounce' : ''} />
+          {@render badge(ahead, tn('ops.ahead', ahead))}
+        </span>
+        <span class="cap">{t('ops.push')}</span>
+      </button>
+      <button
+        class="op-chev"
+        disabled={busy}
+        title={t('ops.pushOptions')}
+        aria-haspopup="menu"
+        aria-expanded={menu === 'push'}
+        onclick={() => toggle('push')}
+      >
+        <ChevronDown size={12} />
+      </button>
+      {#if menu === 'push'}
+        <div class="op-menu" role="menu">
+          {@render item(t('ops.push'), () => run('push'))}
+          {@render item(t('ops.pushForce'), forcePush, false, true)}
+        </div>
+      {/if}
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -193,6 +205,7 @@
     border-bottom-right-radius: 0;
   }
   .op-btn .cap {
+    white-space: nowrap;
     font-size: var(--fs-meta);
     line-height: 12px;
     color: var(--text-muted);

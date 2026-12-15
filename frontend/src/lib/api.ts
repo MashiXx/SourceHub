@@ -60,6 +60,15 @@ export const api = {
   startPull: (id: string, rebase: boolean) => App.StartPull(id, rebase),
   startPush: (id: string, forceWithLease: boolean) => App.StartPush(id, forceWithLease),
   cancelOp: (opId: string) => App.CancelOp(opId),
+  // SVN
+  svnInfo: () => App.SVNInfo(),
+  resolve: (id: string, paths: string[]) => App.Resolve(id, paths),
+  cleanup: (id: string) => App.Cleanup(id),
+  /** Credentials are passed straight to the backend; never store or log them here. */
+  setCredentials: (id: string, user: string, pass: string) => App.SetCredentials(id, user, pass),
+  /** Synchronous checkout (may take long); the backend opens the repo when done. */
+  checkout: (url: string, dir: string, user: string, pass: string) => App.Checkout(url, dir, user, pass),
+  cancelCheckout: () => App.CancelCheckout(),
   openURL: (url: string) => BrowserOpenURL(url),
 }
 

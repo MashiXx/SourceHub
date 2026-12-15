@@ -5,10 +5,15 @@
   import OpsButtons from './OpsButtons.svelte'
   import ThemeToggle from './ThemeToggle.svelte'
   import { t, tn } from '../i18n/index.svelte'
+  import { repoCaps, repoKind, vcsLabels } from '../vcs-ui'
 
   let { repo }: { repo: RepoInfo } = $props()
 
   const status = $derived(ui.status[repo.id])
+  const caps = $derived(repoCaps(repo))
+  const labels = $derived(vcsLabels(repo))
+  /** SVN shows the working-copy revision (e.g. r1287) next to the branch. */
+  const revision = $derived(repoKind(repo) === 'svn' && status && !status.detached ? status.headShort : '')
   let spinning = $state(false)
 
   const branch = $derived.by(() => {
@@ -40,11 +45,13 @@
       <span class="truncate {branch.detached ? 'font-mono' : ''}">{branch.name}</span>
       {#if branch.detached}<span class="font-normal text-muted">{t('appbar.detached')}</span>{/if}
       {#if status?.noCommits}<span class="font-normal italic text-muted">{t('appbar.noCommits')}</span>{/if}
-      {#if status && status.ahead > 0}
+      {#if revision}<span class="font-mono font-normal text-muted" title={t('appbar.revision')}>{revision}</span>{/if}
+      <!-- "Ahead" only means something when commits can be pushed (not for SVN). -->
+      {#if caps.push && status && status.ahead > 0}
         <span class="flex items-center text-muted tabular-nums" title={tn('appbar.ahead', status.ahead)}><ArrowUp size={12} />{status.ahead}</span>
       {/if}
       {#if status && status.behind > 0}
-        <span class="flex items-center text-muted tabular-nums" title={tn('appbar.behind', status.behind)}><ArrowDown size={12} />{status.behind}</span>
+        <span class="flex items-center text-muted tabular-nums" title={tn(labels.behindChip, status.behind)}><ArrowDown size={12} />{status.behind}</span>
       {/if}
     </div>
   {/if}

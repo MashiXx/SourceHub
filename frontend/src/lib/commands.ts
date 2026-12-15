@@ -6,9 +6,10 @@ import { api, errText } from './api'
 import { dialog } from './dialogs.svelte'
 import { diffMode, setDiffMode } from './diff-mode.svelte'
 import { i18n, t, type Lang } from './i18n/index.svelte'
-import { activeRepo, applyTheme, closeTab, openFolderDialog, refresh, refreshAll, setLanguage, startOp, ui } from './state.svelte'
+import { activeRepo, applyTheme, closeTab, opName, openFolderDialog, refresh, refreshAll, setLanguage, startOp, ui } from './state.svelte'
 import { pullMode } from './pull-mode.svelte'
 import { toast } from './toast.svelte'
+import { hasPullModes, repoCaps, vcsLabels } from './vcs-ui'
 
 export type MenuId = 'file' | 'edit' | 'view' | 'repo' | 'window' | 'help'
 
@@ -35,6 +36,7 @@ export interface Command {
 export const host = {
   showShortcuts: () => {},
   showAbout: () => {},
+  showCheckout: () => {},
   /** True while one of the app's own modal dialogs (shortcuts/about) is open. */
   modalOpen: () => false,
   maximised: false,
@@ -129,6 +131,9 @@ const idle = () => {
   const id = repoId()
   return !!id && !ui.ops[id]
 }
+/** Capabilities of the active repo (git defaults when none is open). */
+const caps = () => repoCaps(activeRepo())
+const labels = () => vcsLabels(activeRepo())
 
 function cycleTab(step: number) {
   const n = ui.tabs.length
@@ -142,9 +147,9 @@ async function op(kind: 'fetch' | 'pull' | 'push') {
   if (!id) return
   try {
     // startOp reserves the repo synchronously and reports "already running" itself.
-    await startOp(id, kind, kind === 'pull' ? { rebase: pullMode.value === 'rebase' } : {})
+    await startOp(id, kind, kind === 'pull' ? { rebase: hasPullModes(activeRepo()) && pullMode.value === 'rebase' } : {})
   } catch (e) {
-    toast('error', t('menu.err.op', { name: kind[0].toUpperCase() + kind.slice(1) }), errText(e))
+    toast('error', t('menu.err.op', { name: opName(kind, id) }), errText(e))
   }
 }
 
@@ -157,7 +162,8 @@ async function stageAll(stage: boolean) {
   try {
     await (stage ? api.stage(id, paths) : api.unstage(id, paths))
   } catch (e) {
-    toast('error', t(stage ? 'menu.err.stage' : 'menu.err.unstage'), errText(e))
+    const l = labels()
+    toast('error', t(stage ? l.stageFailed : l.unstageFailed), errText(e))
   } finally {
     await refresh(id)
   }
@@ -172,6 +178,19 @@ async function focusCommit() {
     const el = [...document.querySelectorAll<HTMLElement>('[data-commit-message]')].find((e) => e.offsetParent !== null)
     el?.focus()
   })
+}
+
+async function cleanup() {
+  const id = repoId()
+  if (!id) return
+  try {
+    await api.cleanup(id)
+    toast('success', t('menu.toast.cleanedUp'))
+  } catch (e) {
+    toast('error', t('menu.err.cleanup'), errText(e))
+  } finally {
+    await refreshAll(id)
+  }
 }
 
 function isEditable(el: Element | null): el is HTMLElement {
@@ -231,6 +250,7 @@ function setThemeCmd(th: 'system' | 'dark' | 'light') {
 export const commands: Command[] = [
   // File
   { id: 'file.open', group: 'file', labelKey: 'cmd.file.open', shortcut: 'Ctrl+O', run: openFolderDialog },
+  { id: 'file.checkoutSvn', group: 'file', labelKey: 'cmd.file.checkoutSvn', run: () => host.showCheckout() },
   { id: 'file.closeTab', group: 'file', labelKey: 'cmd.file.closeTab', shortcut: 'Ctrl+W', enabled: hasRepo, run: () => { const id = repoId(); if (id) closeTab(id) } },
   { id: 'file.exit', group: 'file', labelKey: 'cmd.file.exit', shortcut: 'Alt+F4', run: windowCtl.close },
 
@@ -261,15 +281,19 @@ export const commands: Command[] = [
   { id: 'view.refresh', group: 'view', labelKey: 'cmd.view.refresh', shortcut: 'F5', enabled: hasRepo, run: () => { const id = repoId(); if (id) refreshAll(id) } },
 
   // Repository
-  { id: 'repo.fetch', group: 'repo', labelKey: 'cmd.repo.fetch', shortcut: 'Ctrl+Shift+F', enabled: idle, run: () => op('fetch') },
-  { id: 'repo.pull', group: 'repo', labelKey: 'cmd.repo.pull', label: () => `${t('cmd.repo.pull')} (${pullMode.value})`, shortcut: 'Ctrl+Shift+L', enabled: idle, run: () => op('pull') },
-  { id: 'repo.push', group: 'repo', labelKey: 'cmd.repo.push', shortcut: 'Ctrl+Shift+K', enabled: idle, run: () => op('push') },
-  { id: 'repo.stageAll', group: 'repo', labelKey: 'cmd.repo.stageAll', shortcut: 'Ctrl+Shift+S', enabled: () => idle() && !!ui.status[repoId()!]?.unstaged?.length, run: () => stageAll(true) },
-  { id: 'repo.unstageAll', group: 'repo', labelKey: 'cmd.repo.unstageAll', shortcut: 'Ctrl+Shift+U', enabled: () => idle() && !!ui.status[repoId()!]?.staged?.length, run: () => stageAll(false) },
+  { id: 'repo.fetch', group: 'repo', labelKey: 'cmd.repo.fetch', label: () => t(labels().cmdFetch), shortcut: 'Ctrl+Shift+F', enabled: () => idle() && caps().fetch, run: () => op('fetch') },
+  {
+    id: 'repo.pull', group: 'repo', labelKey: 'cmd.repo.pull', shortcut: 'Ctrl+Shift+L', enabled: idle, run: () => op('pull'),
+    label: () => (hasPullModes(activeRepo()) ? `${t(labels().cmdPull)} (${pullMode.value})` : t(labels().cmdPull)),
+  },
+  { id: 'repo.push', group: 'repo', labelKey: 'cmd.repo.push', shortcut: 'Ctrl+Shift+K', enabled: () => idle() && caps().push, run: () => op('push') },
+  { id: 'repo.stageAll', group: 'repo', labelKey: 'cmd.repo.stageAll', label: () => t(labels().cmdStageAll), shortcut: 'Ctrl+Shift+S', enabled: () => idle() && caps().staging && !!ui.status[repoId()!]?.unstaged?.length, run: () => stageAll(true) },
+  { id: 'repo.unstageAll', group: 'repo', labelKey: 'cmd.repo.unstageAll', label: () => t(labels().cmdUnstageAll), shortcut: 'Ctrl+Shift+U', enabled: () => idle() && caps().staging && !!ui.status[repoId()!]?.staged?.length, run: () => stageAll(false) },
   { id: 'repo.commit', group: 'repo', labelKey: 'cmd.repo.commit', shortcut: 'Ctrl+Shift+C', enabled: idle, run: focusCommit },
   { id: 'repo.explorer', group: 'repo', labelKey: 'cmd.repo.explorer', shortcut: 'Ctrl+Shift+E', enabled: hasRepo, run: () => repoAction('explorer') },
   { id: 'repo.terminal', group: 'repo', labelKey: 'cmd.repo.terminal', shortcut: 'Ctrl+`', enabled: hasRepo, run: () => repoAction('terminal') },
   { id: 'repo.copyPath', group: 'repo', labelKey: 'cmd.repo.copyPath', enabled: hasRepo, run: () => repoAction('copy') },
+  { id: 'repo.cleanup', group: 'repo', labelKey: 'cmd.repo.cleanup', enabled: () => idle() && caps().cleanup, run: cleanup },
 
   // Window
   { id: 'window.nextTab', group: 'window', labelKey: 'cmd.window.nextTab', shortcut: 'Ctrl+Tab', enabled: () => ui.tabs.length > 1, run: () => cycleTab(1) },
@@ -326,7 +350,7 @@ export const menus: MenuDef[] = [
   {
     id: 'file', labelKey: 'menu.file', accessKey: 'f',
     items: () => [
-      c('file.open'),
+      c('file.open'), c('file.checkoutSvn'),
       {
         kind: 'sub', labelKey: 'menu.file.recent',
         items: (ctx) => ctx.recent.length
@@ -355,6 +379,7 @@ export const menus: MenuDef[] = [
     items: () => [
       c('repo.fetch'), c('repo.pull'), c('repo.push'), sep,
       c('repo.stageAll'), c('repo.unstageAll'), c('repo.commit'), sep,
+      c('repo.cleanup'), sep,
       c('repo.explorer'), c('repo.terminal'), c('repo.copyPath'),
     ],
   },

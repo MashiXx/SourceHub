@@ -115,6 +115,7 @@
     line-height: 14px;
     font-weight: 600;
     letter-spacing: 0.02em;
+    text-transform: uppercase;
     color: var(--text-muted);
     background: var(--chip-bg);
     border: 1px solid var(--chip-border);

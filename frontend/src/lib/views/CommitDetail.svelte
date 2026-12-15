@@ -8,6 +8,7 @@
   import SplitPane from '../components/SplitPane.svelte'
   import FileList from '../components/FileList.svelte'
   import DiffView from '../components/DiffView.svelte'
+  import { withAuthRetry } from '../auth.svelte'
 
   let { repo, commit }: { repo: RepoInfo; commit: Commit | null } = $props()
 
@@ -35,7 +36,7 @@
       diff = null
       if (!h) return
       try {
-        const fs = (await api.commitFiles(id, h)) ?? []
+        const fs = (await withAuthRetry(id, () => api.commitFiles(id, h), { background: true })) ?? []
         if (g !== fileGen) return
         files = fs
         selectedPath = fs[0]?.path ?? null
@@ -59,7 +60,7 @@
       }
       diffLoading = true
       try {
-        const d = await api.fileDiff(id, { path: f.path, oldPath: f.oldPath, commit: h })
+        const d = await withAuthRetry(id, () => api.fileDiff(id, { path: f.path, oldPath: f.oldPath, commit: h }), { background: true })
         if (g === diffGen) diff = d
       } catch (e) {
         if (g === diffGen) {

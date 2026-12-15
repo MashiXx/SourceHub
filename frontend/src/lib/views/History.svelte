@@ -2,6 +2,7 @@
   import { untrack } from 'svelte'
   import { Cloud, GitBranch, Tag } from '@lucide/svelte'
   import { api, errText, type Commit, type RepoInfo } from '../api'
+  import { withAuthRetry } from '../auth.svelte'
   import { ui } from '../state.svelte'
   import { fullDateTime, relativeTime } from '../format'
   import { refChip, type RefKind } from '../ops'
@@ -41,7 +42,7 @@
     loading = true
     error = ''
     try {
-      const page = (await api.log(id, 0, PAGE)) ?? []
+      const page = (await withAuthRetry(id, () => api.log(id, 0, PAGE), { background: true })) ?? []
       if (g !== gen) return
       now = Date.now() / 1000
       const merged = mergeFirstPage(loadedFor === id ? commits : [], page, PAGE)
@@ -68,7 +69,7 @@
     const g = gen
     loading = true
     try {
-      const page = (await api.log(repo.id, commits.length, PAGE)) ?? []
+      const page = (await withAuthRetry(repo.id, () => api.log(repo.id, commits.length, PAGE), { background: true })) ?? []
       if (g !== gen) return
       commits = appendPage(commits, page)
       done = page.length < PAGE

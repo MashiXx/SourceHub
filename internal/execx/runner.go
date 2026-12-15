@@ -141,7 +141,16 @@ func (r Runner) Stream(ctx context.Context, dir string, onLine func(string), arg
 // StreamStdout is Stream for tools that print progress on stdout (svn):
 // onLine gets each stdout line; stderr is kept for the error.
 func (r Runner) StreamStdout(ctx context.Context, dir string, onLine func(string), args ...string) error {
+	return r.StreamStdoutInput(ctx, dir, nil, onLine, args...)
+}
+
+// StreamStdoutInput is StreamStdout with stdin (e.g. svn --password-from-stdin,
+// so a secret never appears on the command line). nil stdin = no input.
+func (r Runner) StreamStdoutInput(ctx context.Context, dir string, stdin []byte, onLine func(string), args ...string) error {
 	cmd, tree := r.command(ctx, dir, args)
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
 	errTail := &tail{n: tailLines}
 	outTail := &tail{n: tailLines}
 	outW := &lineWriter{onLine: func(line string) {

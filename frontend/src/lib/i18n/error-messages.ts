@@ -70,6 +70,10 @@ export const errorMessages: { vi: Record<string, string>; en: Record<string, str
     'err.svn_bad_output': 'Không đọc được kết quả svn ({what})',
     'err.svn_invalid_revision': 'Revision không hợp lệ: {rev}',
     'err.svn_invalid_url': 'URL repo không hợp lệ: {url}',
+    'err.svn_commit_unsafe_dir':
+      "Không thể commit thư mục '{path}': nó chứa liên kết (symlink/junction) hoặc repo lồng bên trong (.git/.svn). Hãy bỏ chọn thư mục này",
+    'err.svn_commit_dir_too_large':
+      "Không thể commit thư mục '{path}': có hơn {limit} tệp chưa được liệt kê. Hãy thêm nó bằng svn add trên dòng lệnh",
   },
   en: {
     // app
@@ -137,5 +141,9 @@ export const errorMessages: { vi: Record<string, string>; en: Record<string, str
     'err.svn_bad_output': "Couldn't read svn output ({what})",
     'err.svn_invalid_revision': 'Invalid revision: {rev}',
     'err.svn_invalid_url': 'Invalid repository URL: {url}',
+    'err.svn_commit_unsafe_dir':
+      "Can't commit folder '{path}': it contains a link (symlink/junction) or a nested repository (.git/.svn). Unmark it",
+    'err.svn_commit_dir_too_large':
+      "Can't commit folder '{path}': it has more than {limit} files that were not listed. Add it with svn add on the command line",
   },
 }

@@ -9,9 +9,10 @@
   import { confirm } from '../dialogs.svelte'
   import { toast } from '../toast.svelte'
   import { nextSelection } from './changes-logic'
+  import { saveSelection, savedSelection } from './changes-store'
   import { t, tn, translateError } from '../i18n/index.svelte'
   import { EyeOff, TriangleAlert } from '@lucide/svelte'
-  import { resolvablePaths, vcsLabels } from '../vcs-ui'
+  import { repoCaps, resolvablePaths, vcsLabels } from '../vcs-ui'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -37,7 +38,9 @@
     }
   }
 
-  let sel = $state<Sel | null>(null)
+  // Restored from / saved to the per-repo store so a remount keeps the selected file.
+  let sel = $state<Sel | null>(savedSelection(untrack(() => repo.id)))
+  $effect(() => saveSelection(repo.id, sel))
   let diff = $state<FileDiff | null>(null)
   let diffLoading = $state(false)
   let busy = $state(false)
@@ -115,8 +118,18 @@
   }
 
   const paths = (fs: FileChange[]) => fs.map((f) => f.path)
-  const stage = (fs: FileChange[]) => run(t(L.stageFailed), () => api.stage(repo.id, paths(fs)))
-  const unstage = (fs: FileChange[]) => run(t(L.unstageFailed), () => api.unstage(repo.id, paths(fs)))
+  /** A commit is running: mark/unmark (stage/unstage) waits for it (the backend would block). */
+  const committing = $derived(!!ui.committing[repo.id])
+  /** "Will commit" row the last commit failed on (unsafe / too large folder). */
+  const problem = $derived(ui.commitProblem[repo.id] ?? null)
+  const stage = (fs: FileChange[]) => !committing && run(t(L.stageFailed), () => api.stage(repo.id, paths(fs)))
+  const unstage = (fs: FileChange[]) => !committing && run(t(L.unstageFailed), () => api.unstage(repo.id, paths(fs)))
+
+  // Point at the failing row: select it (scrolls it into view and shows its diff).
+  $effect(() => {
+    const p = problem
+    if (p) untrack(() => (sel = { path: p, staged: true }))
+  })
 
   /** SVN: mark conflicted files as resolved (after the user fixed them). */
   async function resolve(ps: string[]) {
@@ -149,16 +162,16 @@
 
   // Discard is offered only while the shown status is known to be fresh.
   const unstagedMenu = (fs: FileChange[]) => [
-    { label: t(L.stage), run: () => stage(fs) },
+    ...(committing ? [] : [{ label: t(L.stage), run: () => stage(fs) }]),
     ...resolveItems(fs),
     ...(unsure ? [] : [{ label: t('changes.discardMenu'), danger: true, run: () => discard(fs) }]),
   ]
-  const stagedMenu = (fs: FileChange[]) => [{ label: t(L.unstage), run: () => unstage(fs) }, ...resolveItems(fs)]
+  const stagedMenu = (fs: FileChange[]) => [...(committing ? [] : [{ label: t(L.unstage), run: () => unstage(fs) }]), ...resolveItems(fs)]
 </script>
 
 {#snippet header(title: string, n: number, action: string, onclick: () => void, showWatch = false)}
-  <div class="flex h-7 shrink-0 items-center gap-2 border-b border-line bg-surface-0 pl-3 pr-1.5">
-    <span class="section-header min-w-0 flex-1 truncate">{title} <span class="tabular-nums">({n})</span></span>
+  <div class="panel-head pl-3 pr-1.5">
+    <span class="section-header min-w-0 flex-1 truncate text-fg">{title} <span class="font-normal text-muted tabular-nums">{n}</span></span>
     {#if showWatch && watchError}
       <span
         class="flex shrink-0 items-center gap-1 text-[11px] text-modified"
@@ -170,8 +183,8 @@
     {/if}
     <button
       type="button"
-      class="h-[22px] shrink-0 rounded-[6px] px-2 text-[12px] text-muted hover:bg-surface-3 hover:text-fg disabled:pointer-events-none disabled:opacity-40"
-      disabled={n === 0 || busy}
+      class="h-[22px] shrink-0 rounded-[6px] px-2 text-[12px] font-medium text-accent hover:bg-hover disabled:pointer-events-none disabled:text-muted disabled:opacity-60"
+      disabled={n === 0 || busy || committing}
       {onclick}>{action}</button
     >
   </div>
@@ -219,6 +232,7 @@
                       onSelect={(f) => (sel = { path: f.path, staged: false })}
                       onPrimary={stage}
                       primaryLabel={t(L.stage)}
+                      primaryDisabled={committing}
                       contextItems={unstagedMenu}
                     />
                   {/if}
@@ -228,6 +242,12 @@
             {#snippet b()}
               <div class="flex h-full min-h-0 flex-col">
                 {@render header(t(L.stagedHeader), staged.length, t(L.unstageAll), () => unstage(staged))}
+                {#if repoCaps(repo).virtualStaging}
+                  <!-- SVN has no index: the "will commit" selection lives only in this session. -->
+                  <p class="selection-hint shrink-0 border-b border-line px-3 py-1 text-[11px] leading-snug text-muted">
+                    {t('changes.svn.selectionHint')}
+                  </p>
+                {/if}
                 <div class="min-h-0 flex-1">
                   {#if status && staged.length === 0}
                     {@render emptyNote(t(L.noStaged))}
@@ -239,6 +259,8 @@
                       onSelect={(f) => (sel = { path: f.path, staged: true })}
                       onPrimary={unstage}
                       primaryLabel={t(L.unstage)}
+                      primaryDisabled={committing}
+                      flagged={problem}
                       contextItems={stagedMenu}
                     />
                   {/if}

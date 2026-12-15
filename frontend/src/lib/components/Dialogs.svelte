@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogT, fadeT } from '../motion'
   import { dialog, closeDialog, initialFocusIndex, cappedItems } from '../dialogs.svelte'
   import { t, translateError } from '../i18n/index.svelte'
   import { focusTrap } from '../a11y/focus-trap'
@@ -22,9 +23,9 @@
   {@const focusAt = initialFocusIndex(d.options)}
   {@const list = d.items?.length ? cappedItems(d.items) : null}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="fixed inset-0 z-50 grid place-items-center bg-black/40" onclick={() => closeDialog(null)}>
-    <div
-      class="w-[460px] max-w-[90vw] rounded-lg border border-line bg-surface-1 p-5 shadow-pop"
+  <div class="fixed inset-0 z-50 grid place-items-center bg-[rgb(12_16_22/0.36)]" in:fadeT onclick={() => closeDialog(null)}>
+    <div in:dialogT
+      class="w-[460px] max-w-[90vw] rounded-xl border border-line bg-surface-1 p-5 shadow-dialog"
       onclick={(e) => e.stopPropagation()}
       role={d.options.some((o) => o.danger) ? 'alertdialog' : 'dialog'}
       tabindex="-1"

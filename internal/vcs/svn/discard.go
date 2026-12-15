@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"sourcehub/internal/fsx"
 	"sourcehub/internal/vcs"
 )
 
@@ -23,6 +24,12 @@ import (
 // must be inside the root, outside any .svn/.git, have no symlink/junction
 // ancestor, must not be or contain a nested working copy or repository, and
 // must still be unversioned in a fresh status taken inside the same queue job.
+// Links are recognised with the shared Windows reparse-tag check
+// (fsx.IsLink), deletion never descends into a link (fsx.RemoveTree), and
+// the ancestor/nested checks are repeated immediately before each deletion,
+// after the (possibly slow) revert commands. This is not atomic: another
+// process could still swap a directory for a link between that last check
+// and the delete; the window is only kept as small as path-based calls allow.
 func (r *Repo) Discard(ctx context.Context, cs []vcs.FileChange) error {
 	type target struct{ rel, key, abs string }
 	var remove []target
@@ -55,7 +62,7 @@ func (r *Repo) Discard(ctx context.Context, cs []vcs.FileChange) error {
 				item["."] = e.Item
 			}
 		}
-		var doomed []string
+		var doomed []target
 		for _, t := range remove {
 			if _, err := os.Lstat(t.abs); errors.Is(err, fs.ErrNotExist) {
 				continue // already gone
@@ -66,7 +73,7 @@ func (r *Repo) Discard(ctx context.Context, cs []vcs.FileChange) error {
 			if item[t.key] != "unversioned" {
 				return pathErr(ErrDiscardNotUnvers, t.rel)
 			}
-			doomed = append(doomed, t.abs)
+			doomed = append(doomed, t)
 		}
 		var shallow, deep []string
 		seen := map[string]bool{}
@@ -101,11 +108,15 @@ func (r *Repo) Discard(ctx context.Context, cs []vcs.FileChange) error {
 		if err := r.revert(ctx, "infinity", deep); err != nil {
 			return err
 		}
-		for _, abs := range doomed {
+		for _, t := range doomed {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if err := os.RemoveAll(abs); err != nil {
+			// Re-check right before deleting (the reverts above may have taken a while).
+			if err := r.checkDeletable(t.rel, t.abs); err != nil {
+				return err
+			}
+			if err := fsx.RemoveTree(t.abs); err != nil {
 				return err
 			}
 		}
@@ -152,23 +163,24 @@ func (r *Repo) insideRoot(rel string) (abs, key string, err error) {
 }
 
 // checkDeletable refuses symlink/junction ancestors (between the root and the
-// target) and targets that are, or contain, a nested .svn/.git.
+// target) and targets that are, or contain, a nested .svn/.git. The target
+// itself may be a link: fsx.RemoveTree deletes only the link, and the nested
+// walk does not follow links either.
 func (r *Repo) checkDeletable(rel, abs string) error {
 	root, err := filepath.Abs(r.root)
 	if err != nil {
 		return err
 	}
-	for dir := filepath.Dir(abs); len(dir) > len(root); dir = filepath.Dir(dir) {
-		fi, err := os.Lstat(dir)
-		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
-			return err
-		}
-		if fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
-			return pathErr(ErrDiscardLink, rel)
-		}
+	sub, err := filepath.Rel(root, abs)
+	if err != nil {
+		return err
+	}
+	link, err := fsx.HasLinkParent(root, sub)
+	if err != nil {
+		return err
+	}
+	if link {
+		return pathErr(ErrDiscardLink, rel)
 	}
 	fi, err := os.Lstat(abs)
 	if err != nil {

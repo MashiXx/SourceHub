@@ -230,10 +230,10 @@
 
 <div class="diff-view flex h-full min-h-0 flex-col bg-surface-1">
   {#if diff}
-    <div class="flex h-7 shrink-0 items-center gap-2 border-b border-line bg-surface-0 pl-3 pr-1.5">
+    <div class="panel-head pl-3 pr-1.5">
       <span class="min-w-0 flex-1 truncate font-mono text-[12px] text-fg" title={diff.path}>{diff.path}</span>
       {#if loading || computing}<LoaderCircle size={14} class="animate-spin text-muted" />{/if}
-      <div class="flex h-6 items-center rounded-[6px] border border-line bg-surface-2 p-px" role="group" aria-label={tr('diff.mode')}>
+      <div class="flex h-6 items-center rounded-[6px] bg-surface-3 p-0.5" role="group" aria-label={tr('diff.mode')}>
         <button
           type="button"
           class="seg {mode === 'split' ? 'on' : ''}"
@@ -271,8 +271,8 @@
     align-items: center;
     gap: 4px;
     height: 20px;
-    padding: 0 8px;
-    border-radius: 5px;
+    padding: 0 10px;
+    border-radius: 4px;
     font-size: var(--fs-meta);
     color: var(--text-muted);
   }
@@ -282,17 +282,20 @@
   .seg.on {
     background: var(--surface-1);
     color: var(--text);
-    box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgb(0 0 0 / 0.06);
+    box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgb(16 24 40 / 0.08);
   }
   .diff-host :global(.cm-mergeView),
   .diff-host :global(> .cm-editor) {
     height: 100%;
+    animation: sh-fade-in var(--dur-fast) var(--ease-out);
   }
   .diff-host :global(.cm-mergeViewEditor + .cm-mergeViewEditor) {
     border-left: 1px solid var(--border);
   }
+  .diff-host {
+    transition: opacity var(--dur-fast) var(--ease-out);
+  }
   .dim {
     opacity: 0.6;
-    transition: opacity 0.15s;
   }
 </style>

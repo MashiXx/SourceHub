@@ -1,6 +1,6 @@
 //go:build windows
 
-package git
+package fsx
 
 import (
 	"io/fs"
@@ -15,9 +15,9 @@ import (
 // behave like ordinary files/directories.
 const nameSurrogate = 0x20000000
 
-// isLink reports whether p itself (not followed) is a symlink, junction or
+// IsLink reports whether p itself (not followed) is a symlink, junction or
 // other name-surrogate reparse point.
-func isLink(p string) (bool, error) {
+func IsLink(p string) (bool, error) {
 	fi, err := os.Lstat(p)
 	if err != nil {
 		return false, err

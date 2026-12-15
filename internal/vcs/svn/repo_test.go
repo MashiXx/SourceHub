@@ -647,9 +647,14 @@ func TestCredentials(t *testing.T) {
 	if _, err := r.Log(bg, vcs.LogQuery{Limit: 1}); err != nil {
 		t.Fatal(err)
 	}
+	// svn ≥ 1.10: the password goes on stdin, never into the arguments.
 	var sawNetwork bool
-	for _, a := range rec.all() {
-		hasPass := slices.Contains(a, "p@ss w0rd")
+	stdins := rec.allStdin()
+	for i, a := range rec.all() {
+		if slices.ContainsFunc(a, func(s string) bool { return strings.Contains(s, "p@ss w0rd") }) || slices.Contains(a, "--password") {
+			t.Errorf("password on the command line: %v", a)
+		}
+		hasPass := slices.Contains(a, "--password-from-stdin") && string(stdins[i]) == "p@ss w0rd\n"
 		if !slices.Contains(a, "--non-interactive") {
 			t.Errorf("missing --non-interactive: %v", a)
 		}
@@ -658,13 +663,13 @@ func TestCredentials(t *testing.T) {
 			if slices.Contains(a, "-u") {
 				sawNetwork = true
 				if !hasPass || !slices.Contains(a, "bob") {
-					t.Errorf("credentials not passed: %v", a)
+					t.Errorf("credentials not passed: %v %q", a, stdins[i])
 				}
-			} else if hasPass {
+			} else if hasPass || len(stdins[i]) > 0 {
 				t.Errorf("credentials on local command: %v", a)
 			}
 		case "info":
-			if hasPass {
+			if hasPass || len(stdins[i]) > 0 {
 				t.Errorf("credentials on local command: %v", a)
 			}
 		case "log":
@@ -685,7 +690,7 @@ func TestCredentials(t *testing.T) {
 		return nil
 	}
 	err := r.Pull(bg, vcs.PullOptions{}, nil)
-	if err == nil || strings.Contains(err.Error(), "p@ss w0rd") || !strings.Contains(err.Error(), "***") {
+	if err == nil || strings.Contains(err.Error(), "p@ss w0rd") {
 		t.Fatalf("password leaked or unexpected: %v", err)
 	}
 	rec.fail = func(args []string) error {
@@ -703,6 +708,14 @@ func TestCredentials(t *testing.T) {
 		t.Fatalf("url param %+v", ae)
 	}
 
+	// Close forgets the credentials.
+	r.Close()
+	if u, p := r.user, r.pass; u != "" || p != "" {
+		t.Fatalf("credentials kept after Close: %q %q", u, p)
+	}
+	r.queue = execx.NewQueue() // reopen the queue for the checks below
+	r.SetCredentials("bob", "p@ss w0rd")
+
 	// Clearing credentials stops passing them.
 	r.SetCredentials("", "x")
 	rec.fail = nil
@@ -710,10 +723,36 @@ func TestCredentials(t *testing.T) {
 	if err := r.Fetch(bg, nil); err != nil {
 		t.Fatal(err)
 	}
-	for _, a := range rec.all()[n:] {
-		if slices.Contains(a, "--password") {
+	for i, a := range rec.all()[n:] {
+		if slices.Contains(a, "--password") || slices.Contains(a, "--password-from-stdin") || len(rec.allStdin()[n+i]) > 0 {
 			t.Fatalf("credentials still passed: %v", a)
 		}
+	}
+}
+
+// svn 1.8/1.9 have no --password-from-stdin: the password falls back to
+// --password (and is still scrubbed from errors).
+func TestCredentialsOldSVN(t *testing.T) {
+	f := newFixture(t)
+	r := f.repo
+	rec := &recorder{inner: r.exec}
+	r.exec = rec
+	r.pwOnce.Do(func() {}) // as if `svn --version` said 1.9
+	r.pwStdin = false
+	r.SetCredentials("bob", "s3cret")
+	rec.fail = func(args []string) error {
+		if args[0] == "update" {
+			return &execx.CmdError{Args: args, ExitCode: 1}
+		}
+		return nil
+	}
+	err := r.Pull(bg, vcs.PullOptions{}, nil)
+	if err == nil || strings.Contains(err.Error(), "s3cret") || !strings.Contains(err.Error(), "***") {
+		t.Fatalf("password leaked or unexpected: %v", err)
+	}
+	a := rec.all()[len(rec.all())-1]
+	if !slices.Contains(a, "--password") || slices.Contains(a, "--password-from-stdin") {
+		t.Fatalf("args %v", a)
 	}
 }
 

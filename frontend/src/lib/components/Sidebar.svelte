@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { ChevronDown, ChevronRight, Cloud, FileDiff, Folder, GitBranch, History, Tag } from '@lucide/svelte'
+  import { ChevronRight, Cloud, FileDiff, Folder, GitBranch, History, Tag } from '@lucide/svelte'
   import { SvelteSet } from 'svelte/reactivity'
   import { api, errText, type Branch, type RepoInfo } from '../api'
   import { ui, type View } from '../state.svelte'
   import { t, translateError } from '../i18n/index.svelte'
   import { withAuthRetry } from '../auth.svelte'
   import { repoCaps, repoKind } from '../vcs-ui'
+  import { slideT } from '../motion'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -138,7 +139,7 @@
         onclick={() => toggle(n.key)}
       >
         <span class="grid w-4 shrink-0 place-items-center text-muted">
-          {#if open}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}
+          <ChevronRight size={12} class="chev {open ? 'open' : ''}" />
         </span>
         {#if section === 'remotes' && depth === 0}
           <Cloud size={14} class="shrink-0 text-muted" />
@@ -148,7 +149,7 @@
         <span class="truncate">{n.label}</span>
       </button>
       {#if open}
-        {@render tree(n.children, depth + 1, section)}
+        <div transition:slideT>{@render tree(n.children, depth + 1, section)}</div>
       {/if}
     {/if}
   {/each}
@@ -159,7 +160,7 @@
     <button class="nav {view === 'changes' ? 'on' : ''}" onclick={() => setView('changes')} title={t('nav.changesTip')}>
       <FileDiff size={15} class="shrink-0" />
       <span class="truncate">{t('nav.changes')}</span>
-      {#if changeCount > 0}<span class="ml-auto pill">{changeCount}</span>{/if}
+      {#if changeCount > 0}{#key changeCount}<span class="count-pop ml-auto pill">{changeCount}</span>{/key}{/if}
     </button>
     <button class="nav {view === 'history' ? 'on' : ''}" onclick={() => setView('history')} title={t('nav.historyTip')}>
       <History size={15} class="shrink-0" />
@@ -176,22 +177,24 @@
     {#each sections as s (s.key)}
       {@const open = !collapsed.has(`sec:${s.key}`)}
       <button
-        class="sec section-header"
+        class="sec section-label"
         aria-expanded={open}
         onclick={() => toggle(`sec:${s.key}`)}
       >
         <span class="grid w-4 shrink-0 place-items-center">
-          {#if open}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}
+          <ChevronRight size={12} class="chev {open ? 'open' : ''}" />
         </span>
         <span>{s.title}</span>
         <span class="ml-auto font-medium tabular-nums">{loaded ? s.count : ''}</span>
       </button>
       {#if open}
-        {#if s.nodes.length}
-          {@render tree(s.nodes, 0, s.key)}
-        {:else if loaded && !loadError}
-          <div class="row text-[12px] italic text-muted" style="padding-left: {pad(0) + 16}px">{s.empty}</div>
-        {/if}
+        <div transition:slideT>
+          {#if s.nodes.length}
+            {@render tree(s.nodes, 0, s.key)}
+          {:else if loaded && !loadError}
+            <div class="row text-[12px] italic text-muted" style="padding-left: {pad(0) + 16}px">{s.empty}</div>
+          {/if}
+        </div>
       {/if}
     {/each}
   </div>
@@ -215,16 +218,21 @@
     background: var(--selection);
     color: var(--selection-text);
     font-weight: 600;
+    box-shadow: inset 2px 0 0 var(--accent);
   }
   .nav.on :global(svg) {
     color: var(--accent);
+  }
+  .count-pop {
+    animation: sh-pop var(--dur) var(--ease-out);
   }
   .pill {
     min-width: 20px;
     height: 18px;
     padding: 0 6px;
     border-radius: 9px;
-    background: var(--surface-3);
+    background: var(--surface-1);
+    box-shadow: inset 0 0 0 1px var(--border);
     color: var(--text);
     font-size: var(--fs-label);
     font-weight: 600;
@@ -234,6 +242,7 @@
   .nav.on .pill {
     background: var(--badge-bg);
     color: var(--badge-text);
+    box-shadow: none;
   }
   .sec {
     display: flex;
@@ -247,6 +256,12 @@
   }
   .sec:hover {
     color: var(--text);
+  }
+  aside :global(.chev) {
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+  aside :global(.chev.open) {
+    transform: rotate(90deg);
   }
   .row {
     display: flex;

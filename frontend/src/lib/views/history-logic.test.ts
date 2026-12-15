@@ -26,9 +26,38 @@ describe('mergeFirstPage', () => {
     expect(hashes(r.list)).toBe('a,b,c')
     expect(r.done).toBeNull()
   })
-  it('does not duplicate commits that moved into the fresh page', () => {
+  it('resets when a commit of the old tail moved into the fresh page (reordering)', () => {
     const r = mergeFirstPage(cs('a', 'b', 'c', 'd', 'e'), cs('d', 'a', 'b'), 3)
-    expect(hashes(r.list)).toBe('d,a,b,c,e')
+    expect(hashes(r.list)).toBe('d,a,b')
+    expect(r.done).toBe(false)
+  })
+  it('resets after a rewrite that keeps the boundary commit (amend of the top commit)', () => {
+    // old: a,b,c,d,e ; amend a → a' ; fresh page a',b,c — boundary c exists, but the old
+    // prefix a,b,c does not match the fresh suffix b,c (length 3 needed, offset < 0).
+    const r = mergeFirstPage(cs('a', 'b', 'c', 'd', 'e'), cs("a'", 'b', 'c'), 3)
+    expect(hashes(r.list)).toBe("a',b,c")
+    expect(r.done).toBe(false)
+  })
+  it('resets after an interactive rebase that reorders commits above the boundary', () => {
+    const r = mergeFirstPage(cs('a', 'b', 'c', 'd', 'e', 'f'), cs('n', 'b', 'a', 'c'), 4)
+    expect(hashes(r.list)).toBe('n,b,a,c')
+    expect(r.done).toBe(false)
+  })
+  it('resets after a merge that interleaves side-branch commits (date order)', () => {
+    // old main: a,b,c,d,e,f ; merge M of side branch s1,s2 → git log: M,a,s1,b,s2,c,...
+    const r = mergeFirstPage(cs('a', 'b', 'c', 'd', 'e', 'f'), cs('M', 'a', 's1', 'b'), 4)
+    expect(hashes(r.list)).toBe('M,a,s1,b')
+    expect(r.done).toBe(false)
+  })
+  it('keeps the tail for a fast-forward with several new commits on top', () => {
+    const r = mergeFirstPage(cs('a', 'b', 'c', 'd', 'e'), cs('n3', 'n2', 'n1', 'a'), 4)
+    expect(hashes(r.list)).toBe('n3,n2,n1,a,b,c,d,e')
+    expect(r.done).toBeNull()
+  })
+  it('an empty old list starts paging from the fresh page', () => {
+    const r = mergeFirstPage([], cs('a', 'b'), 2)
+    expect(hashes(r.list)).toBe('a,b')
+    expect(r.done).toBe(false)
   })
 })
 

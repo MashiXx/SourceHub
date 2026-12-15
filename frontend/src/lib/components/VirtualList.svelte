@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { visibleRange } from '../virtual'
+  import { renderedIndices, visibleRange } from '../virtual'
 
   let {
     count,
@@ -13,7 +13,10 @@
     rowHeight?: number
     row: Snippet<[number]>
     onEndReached?: () => void
-    /** When ≥ 0, keeps this row in view (keyboard navigation). */
+    /**
+     * When ≥ 0, scrolls this row into view when it changes (keyboard navigation) and keeps
+     * it mounted while scrolled away, so aria-activedescendant always resolves.
+     */
     scrollToIndex?: number
   } = $props()
 
@@ -21,6 +24,7 @@
   let scrollTop = $state(0)
   let viewport = $state(400)
   const range = $derived(visibleRange(scrollTop, viewport, rowHeight, count))
+  const indices = $derived(renderedIndices(range, scrollToIndex, count))
 
   $effect(() => {
     if (onEndReached && count > 0 && range.end >= count - 50) onEndReached()
@@ -43,9 +47,9 @@
 <!-- Wrappers are presentational so rows (role=option/row) stay owned by the parent listbox/grid. -->
 <div bind:this={el} class="h-full overflow-y-auto relative" role="none" onscroll={() => (scrollTop = el.scrollTop)}>
   <div role="none" style="height: {count * rowHeight}px; position: relative">
-    {#each { length: range.end - range.start } as _, i (range.start + i)}
-      <div role="none" style="position:absolute; top:{(range.start + i) * rowHeight}px; left:0; right:0; height:{rowHeight}px">
-        {@render row(range.start + i)}
+    {#each indices as i (i)}
+      <div role="none" style="position:absolute; top:{i * rowHeight}px; left:0; right:0; height:{rowHeight}px">
+        {@render row(i)}
       </div>
     {/each}
   </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogT, fadeT } from '../motion'
   // File › Checkout SVN… : URL + target folder (+ optional credentials). The backend checks
   // out synchronously and opens the repo; we then register it as a tab like OpenRepo results.
   import { onMount } from 'svelte'
@@ -93,9 +94,9 @@
   }
 </script>
 
-<div class="fixed inset-0 z-50 grid place-items-center bg-black/40">
-  <div
-    class="w-[520px] max-w-[92vw] rounded-lg border border-line bg-surface-1 p-5 shadow-pop"
+<div class="fixed inset-0 z-50 grid place-items-center bg-[rgb(12_16_22/0.36)]" in:fadeT|global>
+  <div in:dialogT|global
+    class="w-[520px] max-w-[92vw] rounded-xl border border-line bg-surface-1 p-5 shadow-dialog"
     role="dialog"
     tabindex="-1"
     aria-modal="true"
@@ -221,11 +222,17 @@
   .field {
     height: 30px;
     padding: 0 10px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-strong);
     border-radius: 6px;
-    background: var(--surface-0);
+    background: var(--surface-1);
     color: var(--text);
     font-size: 13px;
+  }
+  .field:hover:not(:disabled) {
+    border-color: var(--text-muted);
+  }
+  .field:focus-visible {
+    border-color: var(--focus-ring);
   }
   .field::placeholder {
     color: var(--text-muted);

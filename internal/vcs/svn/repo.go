@@ -7,10 +7,12 @@ package svn
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"sync"
 
+	"sourcehub/internal/apperr"
 	"sourcehub/internal/execx"
 	"sourcehub/internal/vcs"
 )
@@ -18,23 +20,38 @@ import (
 // cmdRunner is the subset of execx.Runner the Repo uses (replaceable in tests).
 type cmdRunner interface {
 	Run(ctx context.Context, dir string, args ...string) ([]byte, error)
+	RunInput(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error)
 }
 
 // Repo is an SVN working copy.
 type Repo struct {
 	root  string
+	bin   string // svn binary (its version decides how a password is passed)
 	exec  cmdRunner
 	queue *execx.Queue
 
+	// selLock serializes selection changes (Stage/Unstage) with a running
+	// Commit: Commit holds it for its whole queue job, so the selection it
+	// snapshots is exactly the one it clears afterwards.
+	selLock chan struct{}
+	// expandBudget caps how many files of unversioned directories Status lists
+	// one by one (maxUntrackedExpand; smaller in tests).
+	expandBudget int
+
+	pwOnce  sync.Once
+	pwStdin bool // svn ≥ 1.10: password via --password-from-stdin
+
 	mu        sync.Mutex
-	selected  map[string]bool // virtual staging: slash-separated paths relative to root
-	lastKeys  []string        // changed paths seen by the last Status (for Unstage of a covered path)
-	behind    int             // from the last Fetch (check for updates)
+	selected  map[string]uint64 // virtual staging: slash-separated path → version (selGen when marked)
+	selGen    uint64
+	lastKeys  []string // changed paths seen by the last Status (for Unstage of a covered path)
+	behind    int      // from the last Fetch (check for updates)
 	user      string
 	pass      string
 	commitRev int64 // newest revision committed through this Repo (mixed-revision WC)
 	repoURL   string
 	log       logCache
+	logGen    uint64 // bumped whenever the log cache is reset (stale Log results are not stored)
 }
 
 var (
@@ -52,7 +69,11 @@ func NewRunner(bin string) execx.Runner {
 
 // Open returns a Repo for root (the working-copy root, the folder holding .svn).
 func Open(r execx.Runner, root string) *Repo {
-	return &Repo{root: root, exec: r, queue: execx.NewQueue(), selected: map[string]bool{}}
+	return &Repo{
+		root: root, bin: r.Bin, exec: r, queue: execx.NewQueue(),
+		selLock: make(chan struct{}, 1), expandBudget: maxUntrackedExpand,
+		selected: map[string]uint64{},
+	}
 }
 
 func (r *Repo) Kind() vcs.Kind { return vcs.KindSVN }
@@ -64,12 +85,19 @@ func (r *Repo) Capabilities() vcs.Capabilities {
 	}
 }
 
-// Close releases the write queue; later writes fail with execx.ErrQueueClosed.
-func (r *Repo) Close() { r.queue.Close() }
+// Close releases the write queue (later writes fail with
+// execx.ErrQueueClosed) and forgets the session credentials.
+func (r *Repo) Close() {
+	r.queue.Close()
+	r.SetCredentials("", "")
+}
 
-// SetCredentials stores credentials in memory for network commands. They are
-// passed as --username/--password (svn may then cache them in its own,
-// DPAPI-protected auth store) and scrubbed from every error. Empty user clears.
+// SetCredentials stores credentials in memory for network commands until
+// Close (session-scoped). The user name is passed as --username; the password
+// on stdin (--password-from-stdin, svn ≥ 1.10), or — only for svn 1.8/1.9 —
+// as --password, where other local processes could read it from the command
+// line. svn may cache them in its own DPAPI-protected auth store. They are
+// scrubbed from every error. Empty user clears.
 func (r *Repo) SetCredentials(user, pass string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -79,31 +107,72 @@ func (r *Repo) SetCredentials(user, pass string) {
 	}
 }
 
-func (r *Repo) creds() (string, string) {
+// credentials for one command.
+type credentials struct {
+	user, pass string
+	stdin      bool // pass the password on stdin (svn ≥ 1.10)
+}
+
+func (r *Repo) creds() credentials {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.user, r.pass
+	c := credentials{user: r.user, pass: r.pass}
+	r.mu.Unlock()
+	if c.user != "" {
+		c.stdin = r.passwordViaStdin()
+	}
+	return c
+}
+
+// passwordViaStdin reports (once per Repo) whether this svn supports
+// --password-from-stdin.
+func (r *Repo) passwordViaStdin() bool {
+	r.pwOnce.Do(func() { r.pwStdin = stdinPasswordOK(r.bin) })
+	return r.pwStdin
 }
 
 // cmdArgs appends --non-interactive and, for network commands, credentials.
-func cmdArgs(network bool, user, pass string, args []string) []string {
+// With c.stdin the password goes to the returned stdin, never into args.
+func cmdArgs(network bool, c credentials, args []string) ([]string, []byte) {
 	out := append(append([]string{}, args...), "--non-interactive")
-	if network && user != "" {
-		out = append(out, "--username", user, "--password", pass)
+	if !network || c.user == "" {
+		return out, nil
 	}
-	return out
+	out = append(out, "--username", c.user)
+	if c.stdin {
+		return append(out, "--password-from-stdin"), []byte(c.pass + "\n")
+	}
+	return append(out, "--password", c.pass), nil
 }
 
 // run executes svn in the WC root. Errors are scrubbed of the password and
 // auth/certificate failures become coded errors.
 func (r *Repo) run(ctx context.Context, network bool, args ...string) ([]byte, error) {
-	user, pass := r.creds()
-	out, err := r.exec.Run(ctx, r.root, cmdArgs(network, user, pass, args)...)
+	c := r.creds()
+	full, stdin := cmdArgs(network, c, args)
+	out, err := r.exec.RunInput(ctx, r.root, stdin, full...)
 	if err != nil {
-		err = classify(ctx, scrubber{pass}.err(err), r.urlForErrors())
+		err = classify(ctx, scrubber{c.pass}.err(err), r.urlForErrors())
 	}
 	return out, err
 }
+
+// lockSelection takes selLock (see Repo), or fails when ctx ends first.
+func (r *Repo) lockSelection(ctx context.Context) error {
+	select {
+	case r.selLock <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		code := "canceled"
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			code = "timeout"
+		}
+		e := apperr.New(code)
+		e.Err = ctx.Err()
+		return e
+	}
+}
+
+func (r *Repo) unlockSelection() { <-r.selLock }
 
 // write runs fn as one job on the repo's queue (no overlapping WC writes).
 func (r *Repo) write(ctx context.Context, fn func() error) error {
@@ -112,21 +181,21 @@ func (r *Repo) write(ctx context.Context, fn func() error) error {
 
 // stdoutStreamer is implemented by execx.Runner: live stdout lines.
 type stdoutStreamer interface {
-	StreamStdout(ctx context.Context, dir string, onLine func(string), args ...string) error
+	StreamStdoutInput(ctx context.Context, dir string, stdin []byte, onLine func(string), args ...string) error
 }
 
 // runProgress runs a long command and reports its stdout lines (svn prints
 // progress there) to progress: live when the runner can stream, otherwise
 // replayed when the command ends.
-func runProgress(ctx context.Context, ex cmdRunner, dir string, progress func(string), args []string) error {
+func runProgress(ctx context.Context, ex cmdRunner, dir string, stdin []byte, progress func(string), args []string) error {
 	if s, ok := ex.(stdoutStreamer); ok && progress != nil {
-		return s.StreamStdout(ctx, dir, func(l string) {
+		return s.StreamStdoutInput(ctx, dir, stdin, func(l string) {
 			if l = strings.TrimSpace(l); l != "" {
 				progress(l)
 			}
 		}, args...)
 	}
-	out, err := ex.Run(ctx, dir, args...)
+	out, err := ex.RunInput(ctx, dir, stdin, args...)
 	if progress != nil {
 		for _, l := range strings.Split(strings.ReplaceAll(string(out), "\r", "\n"), "\n") {
 			if l = strings.TrimSpace(l); l != "" {

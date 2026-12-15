@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"sourcehub/internal/fsx"
 	"sourcehub/internal/vcs"
 )
 
@@ -31,7 +32,7 @@ func (r *Repo) info(ctx context.Context) (wcInfo, error) {
 		return wcInfo{}, xmlErr("info", errors.New("no entry"))
 	}
 	e := entries[0]
-	wi := wcInfo{Revision: e.Revision, URL: e.URL, RelativeURL: e.RelativeURL, RepoRoot: e.RepoRoot}
+	wi := wcInfo{Revision: int64(e.Revision), URL: e.URL, RelativeURL: e.RelativeURL, RepoRoot: e.RepoRoot}
 	r.mu.Lock()
 	r.repoURL = e.URL
 	r.mu.Unlock()
@@ -61,15 +62,26 @@ func (r *Repo) localStatus(ctx context.Context) ([]statusEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	return expandUnversioned(r.root, entries), nil
+	return expandUnversioned(r.root, entries, r.expandBudget), nil
 }
+
+// collapseReason says why an unversioned directory is one status entry.
+type collapseReason string
+
+const (
+	collapseNone   collapseReason = ""       // not a collapsed directory
+	collapseEmpty  collapseReason = "empty"  // no files: safe to add with --depth empty
+	collapseUnsafe collapseReason = "unsafe" // is/holds a link or a nested .svn/.git: never added
+	collapseLarge  collapseReason = "large"  // expansion budget spent: never added recursively
+)
 
 // expandUnversioned replaces each unversioned directory by the files inside it
 // (like git's --untracked-files=all), so single files can be selected. A
-// directory is kept as one entry when it is empty, holds a nested working
-// copy or repository (.svn / .git), or the expansion budget is spent.
-func expandUnversioned(root string, entries []statusEntry) []statusEntry {
-	budget := maxUntrackedExpand
+// directory is kept as one entry (with its Collapsed reason) when it is
+// empty, is or holds a symlink/junction or a nested working copy or
+// repository (.svn / .git), or the expansion budget is spent. Commit refuses
+// the last two kinds: their contents were never listed for the user to see.
+func expandUnversioned(root string, entries []statusEntry, budget int) []statusEntry {
 	var res []statusEntry
 	for _, e := range entries {
 		if e.Item != "unversioned" || e.Path == "" {
@@ -78,12 +90,27 @@ func expandUnversioned(root string, entries []statusEntry) []statusEntry {
 		}
 		abs := filepath.Join(root, filepath.FromSlash(e.Path))
 		fi, err := os.Lstat(abs)
-		if err != nil || !fi.IsDir() {
+		if err != nil {
 			res = append(res, e)
 			continue
 		}
-		files, ok := listFiles(abs, e.Path, budget)
-		if !ok || len(files) == 0 {
+		if link, _ := fsx.IsLink(abs); link {
+			if st, err := os.Stat(abs); err != nil || st.IsDir() {
+				e.Collapsed = collapseUnsafe // a junction / directory link (or a dangling one)
+			}
+			res = append(res, e)
+			continue
+		}
+		if !fi.IsDir() {
+			res = append(res, e)
+			continue
+		}
+		files, why := listFiles(abs, e.Path, budget)
+		if why != collapseNone || len(files) == 0 {
+			if why == collapseNone {
+				why = collapseEmpty
+			}
+			e.Collapsed = why
 			res = append(res, e)
 			continue
 		}
@@ -95,22 +122,28 @@ func expandUnversioned(root string, entries []statusEntry) []statusEntry {
 	return res
 }
 
-// listFiles returns the files under dir (as rel-prefixed slash paths), or
-// ok=false when dir holds .svn/.git anywhere, a symlink/junction, or more than max files.
-func listFiles(dir, rel string, max int) ([]string, bool) {
+// listFiles returns the files under dir (as rel-prefixed slash paths), or a
+// reason it can't be expanded: collapseUnsafe when dir holds .svn/.git or a
+// symlink/junction anywhere (or can't be read completely), collapseLarge past
+// max files.
+func listFiles(dir, rel string, max int) ([]string, collapseReason) {
 	var files []string
-	ok := true
+	why := collapseNone
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if isAdminName(d.Name()) {
-			ok = false
+			why = collapseUnsafe
 			return filepath.SkipAll
 		}
 		if d.Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
-			ok = false
-			return filepath.SkipAll
+			// Irregular also covers reparse points that are not links (cloud
+			// placeholders); only name surrogates redirect elsewhere.
+			if link, err := fsx.IsLink(p); err != nil || link {
+				why = collapseUnsafe
+				return filepath.SkipAll
+			}
 		}
 		if d.IsDir() {
 			return nil
@@ -121,15 +154,18 @@ func listFiles(dir, rel string, max int) ([]string, bool) {
 		}
 		files = append(files, rel+"/"+filepath.ToSlash(sub))
 		if len(files) > max {
-			ok = false
+			why = collapseLarge
 			return filepath.SkipAll
 		}
 		return nil
 	})
-	if err != nil {
-		return nil, false
+	if err != nil && why == collapseNone {
+		why = collapseUnsafe // couldn't inspect all of it: never add it recursively
 	}
-	return files, ok
+	if why != collapseNone {
+		return nil, why
+	}
+	return files, collapseNone
 }
 
 func isAdminName(name string) bool {
@@ -196,13 +232,14 @@ func changes(entries []statusEntry) []vcs.FileChange {
 	return res
 }
 
-// covered reports whether p equals a selected path or lies under one.
-func covered(sel map[string]bool, p string) bool {
-	if sel[p] {
+// covered reports whether p equals a selected path or lies under one. ("."
+// is the root's own row, e.g. a property change; it covers only itself.)
+func covered[V any](sel map[string]V, p string) bool {
+	if _, ok := sel[p]; ok {
 		return true
 	}
 	for i := strings.LastIndexByte(p, '/'); i > 0; i = strings.LastIndexByte(p[:i], '/') {
-		if sel[p[:i]] {
+		if _, ok := sel[p[:i]]; ok {
 			return true
 		}
 	}
@@ -211,16 +248,21 @@ func covered(sel map[string]bool, p string) bool {
 
 // splitSelection splits changes into staged (selected) and unstaged, and drops
 // selected paths that no longer cover any change. Must hold r.mu.
-func splitSelection(sel map[string]bool, all []vcs.FileChange) (staged, unstaged []vcs.FileChange) {
+func splitSelection[V any](sel map[string]V, all []vcs.FileChange) (staged, unstaged []vcs.FileChange) {
 	staged, unstaged = []vcs.FileChange{}, []vcs.FileChange{}
 	used := map[string]bool{}
 	for _, c := range all {
 		if covered(sel, c.Path) {
 			c.Staged = true
 			staged = append(staged, c)
-			for s := range sel {
-				if c.Path == s || strings.HasPrefix(c.Path, s+"/") {
-					used[s] = true
+			// Mark the covering keys by walking c.Path's ancestors: O(depth).
+			p := c.Path
+			if _, ok := sel[p]; ok {
+				used[p] = true
+			}
+			for i := strings.LastIndexByte(p, '/'); i > 0; i = strings.LastIndexByte(p[:i], '/') {
+				if _, ok := sel[p[:i]]; ok {
+					used[p[:i]] = true
 				}
 			}
 			continue
@@ -267,15 +309,26 @@ func (r *Repo) Status(ctx context.Context) (vcs.Status, error) {
 	return st, nil
 }
 
-// Stage selects paths for the next commit (no svn command runs).
-func (r *Repo) Stage(_ context.Context, paths []string) error {
+// mark selects p with a new version. Must hold r.mu.
+func (r *Repo) mark(p string) {
+	r.selGen++
+	r.selected[p] = r.selGen
+}
+
+// Stage selects paths for the next commit (no svn command runs). It waits
+// while a Commit is running (see Repo.selLock).
+func (r *Repo) Stage(ctx context.Context, paths []string) error {
+	if err := r.lockSelection(ctx); err != nil {
+		return err
+	}
+	defer r.unlockSelection()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, p := range paths {
 		if p = cleanRel(p); p != "" {
-			r.selected[p] = true
+			r.mark(p)
 		} else {
-			r.selected["."] = true
+			r.mark(".")
 		}
 	}
 	return nil
@@ -283,31 +336,41 @@ func (r *Repo) Stage(_ context.Context, paths []string) error {
 
 // Unstage deselects paths (and everything under them). A path covered by a
 // selected ancestor directory is carved out: the ancestor is replaced by its
-// other changed paths from the last Status.
-func (r *Repo) Unstage(_ context.Context, paths []string) error {
+// other changed paths from the last Status. It waits while a Commit is running.
+func (r *Repo) Unstage(ctx context.Context, paths []string) error {
+	if err := r.lockSelection(ctx); err != nil {
+		return err
+	}
+	defer r.unlockSelection()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	drop := make(map[string]bool, len(paths))
 	for _, p := range paths {
-		p = cleanRel(p)
-		if p == "" {
+		if p = cleanRel(p); p == "" {
 			p = "."
 		}
-		for s := range r.selected {
-			if s == p || strings.HasPrefix(s, p+"/") {
-				delete(r.selected, s)
-			}
-		}
+		drop[p] = true
+	}
+	// Carve unstaged paths out of selected ancestor directories: each such
+	// ancestor is replaced by its other changed paths (once per ancestor).
+	for p := range drop {
 		for i := strings.LastIndexByte(p, '/'); i > 0; i = strings.LastIndexByte(p[:i], '/') {
 			anc := p[:i]
-			if !r.selected[anc] {
+			if _, ok := r.selected[anc]; !ok {
 				continue
 			}
 			delete(r.selected, anc)
 			for _, k := range r.lastKeys {
-				if strings.HasPrefix(k, anc+"/") && k != p && !strings.HasPrefix(k, p+"/") {
-					r.selected[k] = true
+				if strings.HasPrefix(k, anc+"/") && !covered(drop, k) {
+					r.mark(k)
 				}
 			}
+		}
+	}
+	// Drop every key equal to or under an unstaged path: O(keys·depth).
+	for k := range r.selected {
+		if covered(drop, k) {
+			delete(r.selected, k)
 		}
 	}
 	return nil

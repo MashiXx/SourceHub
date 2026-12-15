@@ -3,7 +3,10 @@ package svn
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -182,9 +185,26 @@ func TestParseVersion(t *testing.T) {
 	}
 }
 
+// stubFind replaces FindSVN's environment: no fallback folders exist unless
+// listed in files; executable is C:\App\SourceHub.exe.
+func stubFind(t *testing.T, env map[string]string, files ...string) {
+	t.Helper()
+	oldLook, oldVer, oldStat, oldEnv, oldExe := lookPath, versionOf, statFile, getenv, executable
+	t.Cleanup(func() { lookPath, versionOf, statFile, getenv, executable = oldLook, oldVer, oldStat, oldEnv, oldExe })
+	getenv = func(k string) string { return env[k] }
+	executable = func() (string, error) { return filepath.Join(`C:\App`, "SourceHub.exe"), nil }
+	statFile = func(p string) (os.FileInfo, error) {
+		for _, f := range files {
+			if p == f {
+				return os.Stat(os.Args[0]) // any regular file
+			}
+		}
+		return nil, os.ErrNotExist
+	}
+}
+
 func TestFindSVNVersionCheck(t *testing.T) {
-	oldLook, oldVer := lookPath, versionOf
-	t.Cleanup(func() { lookPath, versionOf = oldLook, oldVer })
+	stubFind(t, nil)
 	lookPath = func(string) (string, error) { return `C:\svn\svn.exe`, nil }
 	versionOf = func(string) (string, error) { return "1.7.22\n", nil }
 	if _, v, err := FindSVN(); apperr.Code(err) != "svn_too_old" || v != "1.7.22" {
@@ -263,13 +283,96 @@ func TestScrubber(t *testing.T) {
 	}
 }
 
+func TestFindSVNFallbacks(t *testing.T) {
+	ext := "svn"
+	if runtime.GOOS == "windows" {
+		ext = "svn.exe"
+	}
+	pf, pf86 := `C:\PF`, `C:\PF86`
+	tortoise := filepath.Join(pf, "TortoiseSVN", "bin", ext)
+	slik86 := filepath.Join(pf86, "SlikSvn", "bin", ext)
+	bundled := filepath.Join(`C:\App`, "svn", "bin", ext)
+	env := map[string]string{"ProgramFiles": pf, "ProgramFiles(x86)": pf86}
+
+	// PATH wins when it is good.
+	stubFind(t, env, tortoise, bundled)
+	lookPath = func(string) (string, error) { return `C:\onpath\svn.exe`, nil }
+	versionOf = func(string) (string, error) { return "1.14.2", nil }
+	if p, _, err := FindSVN(); err != nil || p != `C:\onpath\svn.exe` {
+		t.Fatalf("PATH: %v %v", p, err)
+	}
+	// Not on PATH: Program Files folders, in order.
+	lookPath = func(string) (string, error) { return "", errors.New("nope") }
+	if p, _, err := FindSVN(); err != nil || p != tortoise {
+		t.Fatalf("tortoise: %v %v", p, err)
+	}
+	stubFind(t, env, slik86, bundled)
+	lookPath = func(string) (string, error) { return "", errors.New("nope") }
+	versionOf = func(string) (string, error) { return "1.14.2", nil }
+	if p, _, err := FindSVN(); err != nil || p != slik86 {
+		t.Fatalf("slik x86: %v %v", p, err)
+	}
+	// Bundled last; a too-old PATH svn falls through to a good one.
+	stubFind(t, env, bundled)
+	lookPath = func(string) (string, error) { return `C:\old\svn.exe`, nil }
+	versionOf = func(p string) (string, error) {
+		if p == `C:\old\svn.exe` {
+			return "1.7.0", nil
+		}
+		return "1.14.2", nil
+	}
+	if p, _, err := FindSVN(); err != nil || p != bundled {
+		t.Fatalf("bundled: %v %v", p, err)
+	}
+	// Only the too-old one: its error.
+	stubFind(t, env)
+	lookPath = func(string) (string, error) { return `C:\old\svn.exe`, nil }
+	versionOf = func(string) (string, error) { return "1.7.0", nil }
+	if p, _, err := FindSVN(); apperr.Code(err) != "svn_too_old" || p != `C:\old\svn.exe` {
+		t.Fatalf("too old: %v %v", p, err)
+	}
+	// Nothing anywhere.
+	stubFind(t, env)
+	lookPath = func(string) (string, error) { return "", errors.New("nope") }
+	if _, _, err := FindSVN(); !errors.Is(err, ErrSVNNotFound) {
+		t.Fatal(err)
+	}
+}
+
+func TestStdinPasswordOK(t *testing.T) {
+	old := versionOf
+	t.Cleanup(func() { versionOf = old })
+	versionOf = func(p string) (string, error) {
+		switch p {
+		case "v19":
+			return "1.9.7\n", nil
+		case "v110":
+			return "1.10.0\n", nil
+		}
+		return "", errors.New("broken")
+	}
+	if stdinPasswordOK("v19") || !stdinPasswordOK("v110") || stdinPasswordOK("broken") {
+		t.Fatal("version gate")
+	}
+}
+
 func TestCmdArgs(t *testing.T) {
-	got := cmdArgs(true, "bob", "pw", []string{"update"})
+	c := credentials{user: "bob", pass: "pw"}
+	got, in := cmdArgs(true, c, []string{"update"})
 	want := []string{"update", "--non-interactive", "--username", "bob", "--password", "pw"}
-	if !reflect.DeepEqual(got, want) {
+	if !reflect.DeepEqual(got, want) || in != nil {
+		t.Fatal(got, in)
+	}
+	c.stdin = true
+	got, in = cmdArgs(true, c, []string{"update"})
+	want = []string{"update", "--non-interactive", "--username", "bob", "--password-from-stdin"}
+	if !reflect.DeepEqual(got, want) || string(in) != "pw\n" {
+		t.Fatal(got, in)
+	}
+	if got, in := cmdArgs(false, c, []string{"status"}); !reflect.DeepEqual(got, []string{"status", "--non-interactive"}) || in != nil {
 		t.Fatal(got)
 	}
-	if got := cmdArgs(false, "bob", "pw", []string{"status"}); !reflect.DeepEqual(got, []string{"status", "--non-interactive"}) {
+	if got, in := cmdArgs(true, credentials{}, []string{"log"}); !reflect.DeepEqual(got, []string{"log", "--non-interactive"}) || in != nil {
 		t.Fatal(got)
 	}
 }

@@ -2,13 +2,16 @@
 import { api, errText, onEvent, type GitInfo, type RepoInfo, type Status } from './api'
 import { choose } from './dialogs.svelte'
 import { toast } from './toast.svelte'
-import { applyLanguage, errorCode, t, type Lang } from './i18n/index.svelte'
+import { applyLanguage, errorCode, t, tn, type Lang } from './i18n/index.svelte'
 import { OpsTracker, type DoneEvent, type OpKind, type TrackedOp } from './ops-tracker'
 import { Refresher } from './refresher'
-import { repoCaps, vcsLabels } from './vcs-ui'
+import { repoCaps, updateCheckSummary, vcsLabels } from './vcs-ui'
 import { authRequiredUrl } from './auth-retry'
 import { forgetSignIn, requestSignIn } from './auth.svelte'
 import { pullMode } from './pull-mode.svelte'
+import { PendingEvents } from './pending-events'
+import { forgetHistory } from './views/history-store.svelte'
+import { forgetSelection } from './views/changes-store'
 
 export type View = 'changes' | 'history'
 
@@ -27,6 +30,10 @@ export const ui = $state<{
   watchError: Record<string, string | undefined>
   /** Remote operation per repo id (opId "" while Start* is still pending). */
   ops: Record<string, OpState | undefined>
+  /** True while a commit runs: mark/unmark (stage/unstage) is disabled meanwhile. */
+  committing: Record<string, boolean | undefined>
+  /** Path of a "will commit" row the last commit failed on (must be unmarked); cleared on the next attempt. */
+  commitProblem: Record<string, string | undefined>
   /** Bumped on every repo:changed / manual refresh. */
   version: Record<string, number>
   /** Bumped only when refs/history may have changed (history and branch lists reload on this). */
@@ -42,6 +49,8 @@ export const ui = $state<{
   statusStale: {},
   watchError: {},
   ops: {},
+  committing: {},
+  commitProblem: {},
   version: {},
   refsVersion: {},
   git: null,
@@ -101,14 +110,38 @@ function bump(id: string, refs: boolean) {
   if (refs) ui.refsVersion[id] = (ui.refsVersion[id] ?? 0) + 1
 }
 
+/** watch:error events that arrived before their repo was registered as a tab. */
+const earlyWatchErrors = new PendingEvents<string>()
+
+function setWatchError(id: string, error: string) {
+  ui.watchError[id] = error || 'watch failed'
+}
+
 /** Register an opened repo (OpenRepo / Checkout result) as a tab and activate it. */
 export function addTab(info: RepoInfo) {
-  if (!ui.tabs.some((t) => t.id === info.id)) ui.tabs.push(info)
+  const isNew = !ui.tabs.some((t) => t.id === info.id)
+  if (isNew) ui.tabs.push(info)
   ui.view[info.id] ??= 'changes'
   ui.version[info.id] ??= 0
   ui.refsVersion[info.id] ??= 0
   ui.activeId = info.id
   refresh(info.id)
+  if (isNew) checkWatch(info.id)
+}
+
+/**
+ * A watcher can fail before OpenRepo returns (its watch:error then precedes addTab):
+ * replay a buffered event and ask the backend for the stored watcher health.
+ */
+function checkWatch(id: string) {
+  const early = earlyWatchErrors.take(id)
+  if (early !== undefined) setWatchError(id, early)
+  api
+    .watchStatus(id)
+    .then((err) => {
+      if (err && isOpen(id)) setWatchError(id, err)
+    })
+    .catch(() => {})
 }
 
 /** Open a folder as a repo tab; asks which VCS when ambiguous. */
@@ -153,6 +186,11 @@ export function closeTab(id: string) {
   delete ui.statusError[id]
   delete ui.statusStale[id]
   delete ui.watchError[id]
+  delete ui.committing[id]
+  delete ui.commitProblem[id]
+  earlyWatchErrors.drop(id)
+  forgetHistory(id)
+  forgetSelection(id)
   statusLoader.forget(id)
   forgetSignIn(id)
   authRetried.delete(id)
@@ -191,7 +229,8 @@ export async function startApp() {
     refresh(p.repoId)
   })
   onEvent('watch:error', (p) => {
-    if (isOpen(p.repoId)) ui.watchError[p.repoId] = p.error || 'watch failed'
+    if (isOpen(p.repoId)) setWatchError(p.repoId, p.error)
+    else earlyWatchErrors.put(p.repoId, p.error)
   })
   onEvent('op:progress', (p) => ops.progress(p))
   onEvent('op:done', (p) => ops.done(p))
@@ -231,7 +270,14 @@ function opFinished(p: DoneEvent) {
   }
   if (p.error === 'canceled') toast('info', t('ops.canceled', { name }))
   else if (p.error) toast('error', t('ops.failed', { name }), p.error)
-  else toast('success', t('ops.done', { name }))
+  else if (repoById(p.repoId)?.kind === 'svn' && p.kind === 'fetch') {
+    // SVN check for updates: say what was found once the status (out-of-date count) is reloaded.
+    const id = p.repoId
+    refresh(id).finally(() => {
+      const sum = isOpen(id) && !ui.statusError[id] ? updateCheckSummary(repoById(id), p.kind, ui.status[id]?.behind) : null
+      toast('success', t('ops.done', { name }), sum ? tn(sum[0], sum[1]) : undefined)
+    })
+  } else toast('success', t('ops.done', { name }))
 }
 
 /** An SVN op failed with svn_auth_required: ask for credentials, then start the same op once more. */

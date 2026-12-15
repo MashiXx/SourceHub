@@ -3,6 +3,7 @@ package svn
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/url"
 	"sort"
 	"strconv"
@@ -16,7 +17,14 @@ import (
 const defaultLogLimit = 500
 
 // logCache remembers page boundaries so Skip-based paging maps to revision
-// ranges without re-reading history. Reset by Log(Skip=0) and by Commit.
+// ranges without re-reading history. Reset by Log(Skip=0), Commit and Pull.
+//
+// Concurrency: r.log is only read or replaced under r.mu. Each Log call works
+// on a private deep copy (clone) and publishes it back with storeLog, which
+// drops the result when the cache was reset (logGen changed) meanwhile, so a
+// page computed against pre-commit history can't overwrite the reset.
+// Overlapping Log calls on the same history compute the same boundaries; the
+// last one to finish wins.
 type logCache struct {
 	url   string
 	peg   int64         // newest revision of the history being paged
@@ -48,7 +56,8 @@ func (r *Repo) Log(ctx context.Context, q vcs.LogQuery) ([]vcs.Commit, error) {
 	skip := max(q.Skip, 0)
 
 	r.mu.Lock()
-	lc := r.log
+	lc := r.log.clone()
+	gen := r.logGen
 	r.mu.Unlock()
 	if skip == 0 || lc.url != wi.URL || lc.peg == 0 {
 		lc = logCache{url: wi.URL, start: map[int]int64{}, prev: map[int]int64{}}
@@ -85,7 +94,7 @@ func (r *Repo) Log(ctx context.Context, q vcs.LogQuery) ([]vcs.Commit, error) {
 				return nil, err
 			}
 			if len(q) <= skip {
-				r.storeLog(lc)
+				r.storeLog(lc, gen)
 				return []vcs.Commit{}, nil
 			}
 			start = q[skip].Revision
@@ -116,14 +125,36 @@ func (r *Repo) Log(ctx context.Context, q vcs.LogQuery) ([]vcs.Commit, error) {
 		prev = e.Revision
 		commits = append(commits, c)
 	}
-	r.storeLog(lc)
+	r.storeLog(lc, gen)
 	return commits, nil
 }
 
-func (r *Repo) storeLog(lc logCache) {
+// clone deep-copies the cache (its maps are mutated by the Log call owning the copy).
+func (lc logCache) clone() logCache {
+	lc.start = maps.Clone(lc.start)
+	lc.prev = maps.Clone(lc.prev)
+	if lc.start == nil {
+		lc.start = map[int]int64{}
+	}
+	if lc.prev == nil {
+		lc.prev = map[int]int64{}
+	}
+	return lc
+}
+
+// storeLog publishes lc unless the cache was reset since gen was read.
+func (r *Repo) storeLog(lc logCache, gen uint64) {
 	r.mu.Lock()
-	r.log = lc
+	if r.logGen == gen {
+		r.log = lc
+	}
 	r.mu.Unlock()
+}
+
+// resetLogLocked forgets the log cache (history changed). Must hold r.mu.
+func (r *Repo) resetLogLocked() {
+	r.log = logCache{}
+	r.logGen++
 }
 
 // resolvePeg sets lc.peg to the newest revision of the URL's history.

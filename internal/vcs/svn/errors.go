@@ -30,6 +30,12 @@ var (
 	ErrBadXML            = apperr.New("svn_bad_output")
 	ErrInvalidRevision   = apperr.New("svn_invalid_revision")
 	ErrInvalidURL        = apperr.New("svn_invalid_url")
+	// A selected unversioned directory that is or holds a symlink/junction or
+	// a nested .svn/.git (params {path}).
+	ErrCommitUnsafeDir = apperr.New("svn_commit_unsafe_dir")
+	// A selected unversioned directory with more files than Status lists one
+	// by one (params {path, limit}).
+	ErrCommitDirTooLarge = apperr.New("svn_commit_dir_too_large")
 )
 
 func pathErr(base *apperr.Error, path string) *apperr.Error {

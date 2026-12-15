@@ -4,6 +4,7 @@
   import { Check, ChevronRight } from '@lucide/svelte'
   import type { ResolvedItem } from '../commands'
   import Self from './MenuDropdown.svelte'
+  import { popT } from '../motion'
 
   let {
     items,
@@ -57,6 +58,7 @@
   tabindex="-1"
   aria-labelledby={labelledby}
   style="--wails-draggable:no-drag"
+  in:popT|global={{ y: sub ? 0 : -4 }}
 >
   {#each items as it, i (i)}
     {#if it.type === 'sep'}
@@ -110,15 +112,6 @@
 </div>
 
 <style>
-  .menu {
-    animation: menu-in 90ms ease-out;
-  }
-  @keyframes menu-in {
-    from {
-      opacity: 0;
-      transform: translateY(-2px);
-    }
-  }
   .item {
     display: grid;
     grid-template-columns: 26px minmax(max-content, 1fr) auto 18px;

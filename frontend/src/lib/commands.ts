@@ -131,6 +131,8 @@ const idle = () => {
   const id = repoId()
   return !!id && !ui.ops[id]
 }
+/** Mark/unmark (stage/unstage) waits while a commit of the repo runs. */
+const notCommitting = () => !ui.committing[repoId() ?? '']
 /** Capabilities of the active repo (git defaults when none is open). */
 const caps = () => repoCaps(activeRepo())
 const labels = () => vcsLabels(activeRepo())
@@ -156,7 +158,7 @@ async function op(kind: 'fetch' | 'pull' | 'push') {
 async function stageAll(stage: boolean) {
   const id = repoId()
   const s = id ? ui.status[id] : undefined
-  if (!id || !s) return
+  if (!id || !s || ui.committing[id]) return
   const paths = (stage ? s.unstaged : s.staged)?.map((f) => f.path) ?? []
   if (!paths.length) return
   try {
@@ -287,8 +289,8 @@ export const commands: Command[] = [
     label: () => (hasPullModes(activeRepo()) ? `${t(labels().cmdPull)} (${pullMode.value})` : t(labels().cmdPull)),
   },
   { id: 'repo.push', group: 'repo', labelKey: 'cmd.repo.push', shortcut: 'Ctrl+Shift+K', enabled: () => idle() && caps().push, run: () => op('push') },
-  { id: 'repo.stageAll', group: 'repo', labelKey: 'cmd.repo.stageAll', label: () => t(labels().cmdStageAll), shortcut: 'Ctrl+Shift+S', enabled: () => idle() && caps().staging && !!ui.status[repoId()!]?.unstaged?.length, run: () => stageAll(true) },
-  { id: 'repo.unstageAll', group: 'repo', labelKey: 'cmd.repo.unstageAll', label: () => t(labels().cmdUnstageAll), shortcut: 'Ctrl+Shift+U', enabled: () => idle() && caps().staging && !!ui.status[repoId()!]?.staged?.length, run: () => stageAll(false) },
+  { id: 'repo.stageAll', group: 'repo', labelKey: 'cmd.repo.stageAll', label: () => t(labels().cmdStageAll), shortcut: 'Ctrl+Shift+S', enabled: () => idle() && notCommitting() && caps().staging && !!ui.status[repoId()!]?.unstaged?.length, run: () => stageAll(true) },
+  { id: 'repo.unstageAll', group: 'repo', labelKey: 'cmd.repo.unstageAll', label: () => t(labels().cmdUnstageAll), shortcut: 'Ctrl+Shift+U', enabled: () => idle() && notCommitting() && caps().staging && !!ui.status[repoId()!]?.staged?.length, run: () => stageAll(false) },
   { id: 'repo.commit', group: 'repo', labelKey: 'cmd.repo.commit', shortcut: 'Ctrl+Shift+C', enabled: idle, run: focusCommit },
   { id: 'repo.explorer', group: 'repo', labelKey: 'cmd.repo.explorer', shortcut: 'Ctrl+Shift+E', enabled: hasRepo, run: () => repoAction('explorer') },
   { id: 'repo.terminal', group: 'repo', labelKey: 'cmd.repo.terminal', shortcut: 'Ctrl+`', enabled: hasRepo, run: () => repoAction('terminal') },

@@ -3,6 +3,9 @@
   import { closeTab, openFolderDialog, ui } from '../state.svelte'
   import type { RepoInfo } from '../api'
   import { t as tr } from '../i18n/index.svelte'
+  import { tabDomIds, tabKeyTarget } from '../tabs'
+  import { tick } from 'svelte'
+  import { growT } from '../motion'
 
   function branchLabel(id: string): { text: string; kind: 'branch' | 'detached' | 'empty' | 'none' } {
     const s = ui.status[id]
@@ -10,6 +13,38 @@
     if (s.noCommits) return { text: s.branch ? `${s.branch} · ${tr('tabs.noCommits')}` : tr('tabs.noCommits'), kind: 'empty' }
     if (s.detached || !s.branch) return { text: s.headShort || 'HEAD', kind: 'detached' }
     return { text: s.branch, kind: 'branch' }
+  }
+
+  let list = $state<HTMLDivElement>()
+
+  /** Roving tabs: arrows/Home/End select and focus another tab; Delete closes the focused one. */
+  async function onTabKey(e: KeyboardEvent, t: RepoInfo) {
+    if (e.target !== e.currentTarget) return // keys on the close button
+    const i = ui.tabs.findIndex((x) => x.id === t.id)
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      ui.activeId = t.id
+      return
+    }
+    if (e.key === 'Delete') {
+      e.preventDefault()
+      closeTab(t.id)
+      await tick()
+      focusTab(ui.activeId)
+      return
+    }
+    const next = tabKeyTarget(e.key, ui.tabs.length, i)
+    if (next === null) return
+    e.preventDefault()
+    ui.activeId = ui.tabs[next].id
+    focusTab(ui.activeId)
+  }
+
+  function focusTab(id: string | null) {
+    if (!id) return
+    const el = list?.querySelector<HTMLElement>(`#${tabDomIds(id).tab}`)
+    el?.focus()
+    el?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
 
   function aux(e: MouseEvent, t: RepoInfo) {
@@ -22,20 +57,31 @@
 
 <div class="tabbar relative flex h-[34px] shrink-0 items-stretch bg-chrome">
   <div class="absolute inset-x-0 bottom-0 h-px bg-line"></div>
-  <div class="flex min-w-0 items-stretch overflow-x-auto overflow-y-hidden" role="tablist">
+  <div
+    class="flex min-w-0 items-stretch overflow-x-auto overflow-y-hidden"
+    role="tablist"
+    aria-label={tr('tabs.listAria')}
+    aria-orientation="horizontal"
+    bind:this={list}
+  >
     {#each ui.tabs as t (t.id)}
       {@const active = t.id === ui.activeId}
       {@const b = branchLabel(t.id)}
+      {@const ids = tabDomIds(t.id)}
       <div
+        in:growT
         class="group relative flex max-w-[260px] min-w-[120px] shrink-0 cursor-default items-center gap-1.5 pr-1 pl-3 {active
           ? 'tab-on z-10 bg-surface-0 text-fg'
           : 'tab-off text-muted hover:bg-hover hover:text-fg'}"
         role="tab"
-        tabindex="0"
+        id={ids.tab}
+        tabindex={active || (!ui.activeId && t === ui.tabs[0]) ? 0 : -1}
         aria-selected={active}
+        aria-controls={ids.panel}
+        aria-label={[t.name, (t.kind || 'git').toUpperCase(), b.text].filter(Boolean).join(', ')}
         title={t.root}
         onclick={() => (ui.activeId = t.id)}
-        onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && (ui.activeId = t.id)}
+        onkeydown={(e) => onTabKey(e, t)}
         onmousedown={(e) => e.button === 1 && e.preventDefault()}
         onauxclick={(e) => aux(e, t)}
       >
@@ -59,6 +105,7 @@
             : 'invisible group-hover:visible'}"
           title={tr('tabs.close')}
           aria-label={tr('tabs.closeNamed', { name: t.name })}
+          tabindex="-1"
           onclick={(e) => {
             e.stopPropagation()
             closeTab(t.id)

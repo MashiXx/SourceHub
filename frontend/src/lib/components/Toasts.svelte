@@ -1,5 +1,7 @@
 <script lang="ts">
   import { X, Copy, Check } from '@lucide/svelte'
+  import { flip } from 'svelte/animate'
+  import { flipOpts, toastT } from '../motion'
   import { toasts, dismiss, type Toast } from '../toast.svelte'
   import * as i18nNs from '../i18n/index.svelte'
 
@@ -106,9 +108,9 @@
 <div class="pointer-events-none fixed right-4 bottom-4 z-40 flex w-[380px] max-w-[calc(100vw-2rem)] flex-col gap-2">
   <!-- Live regions stay mounted so additions are announced: errors assertively, the rest politely. -->
   <div role="alert" aria-live="assertive" class="flex flex-col gap-2">
-    {#each errors as x (x.id)}{@render item(x)}{/each}
+    {#each errors as x (x.id)}<div animate:flip={flipOpts()} in:toastT out:toastT>{@render item(x)}</div>{/each}
   </div>
   <div role="status" aria-live="polite" class="flex flex-col gap-2">
-    {#each others as x (x.id)}{@render item(x)}{/each}
+    {#each others as x (x.id)}<div animate:flip={flipOpts()} in:toastT out:toastT>{@render item(x)}</div>{/each}
   </div>
 </div>

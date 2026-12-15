@@ -38,6 +38,8 @@ export const api = {
   openRepo: (path: string) => App.OpenRepo(path),
   openRepoAs: (path: string, kind: 'git' | 'svn') => App.OpenRepoAs(path, kind),
   closeRepo: (id: string) => App.CloseRepo(id),
+  /** Stored watcher failure of an open repo (structured JSON) or "" while auto-refresh works. */
+  watchStatus: (id: string) => App.WatchStatus(id),
   restoreTabs: () => App.RestoreTabs(),
   recentRepos: () => App.RecentRepos(),
   getSettings: () => App.GetSettings(),

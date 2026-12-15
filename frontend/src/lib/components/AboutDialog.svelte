@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogT, fadeT } from '../motion'
   // About SourceHub: logo, version, Git version, short description.
   import { api } from '../api'
   import { t } from '../i18n/index.svelte'
@@ -43,9 +44,9 @@
 <svelte:window onkeydown={key} />
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="fixed inset-0 z-50 grid place-items-center bg-black/40" onclick={onclose}>
-  <div
-    class="w-[380px] max-w-[90vw] rounded-lg border border-line bg-surface-1 px-6 pt-7 pb-5 text-center shadow-pop"
+<div class="fixed inset-0 z-50 grid place-items-center bg-[rgb(12_16_22/0.36)]" in:fadeT|global onclick={onclose}>
+  <div in:dialogT|global
+    class="w-[380px] max-w-[90vw] rounded-xl border border-line bg-surface-1 px-6 pt-7 pb-5 text-center shadow-dialog"
     onclick={(e) => e.stopPropagation()}
     role="dialog"
     tabindex="-1"

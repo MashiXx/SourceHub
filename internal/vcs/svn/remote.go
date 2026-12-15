@@ -48,7 +48,7 @@ func (r *Repo) Pull(ctx context.Context, _ vcs.PullOptions, progress func(string
 		}
 		r.mu.Lock()
 		r.behind = 0
-		r.log = logCache{}
+		r.resetLogLocked()
 		r.mu.Unlock()
 		return nil
 	})
@@ -61,10 +61,11 @@ func (r *Repo) Push(context.Context, vcs.PushOptions, func(string)) error {
 
 // runProgress runs a network command in the WC root, reporting output lines.
 func (r *Repo) runProgress(ctx context.Context, progress func(string), args ...string) error {
-	user, pass := r.creds()
-	err := runProgress(ctx, r.exec, r.root, progress, cmdArgs(true, user, pass, args))
+	c := r.creds()
+	full, stdin := cmdArgs(true, c, args)
+	err := runProgress(ctx, r.exec, r.root, stdin, progress, full)
 	if err != nil {
-		err = classify(ctx, scrubber{pass}.err(err), r.urlForErrors())
+		err = classify(ctx, scrubber{c.pass}.err(err), r.urlForErrors())
 	}
 	return err
 }
@@ -99,10 +100,14 @@ func (r *Repo) Cleanup(ctx context.Context) error {
 // Checkout checks out url into dir, which must not exist or be an empty
 // directory. user/pass may be empty (svn's own auth cache is used).
 func Checkout(ctx context.Context, ex execx.Runner, url, dir, user, pass string, progress func(string)) error {
-	return checkout(ctx, ex, url, dir, user, pass, progress)
+	c := credentials{user: user, pass: pass}
+	if user != "" {
+		c.stdin = stdinPasswordOK(ex.Bin)
+	}
+	return checkout(ctx, ex, url, dir, c, progress)
 }
 
-func checkout(ctx context.Context, ex cmdRunner, url, dir, user, pass string, progress func(string)) error {
+func checkout(ctx context.Context, ex cmdRunner, url, dir string, c credentials, progress func(string)) error {
 	if url == "" || strings.HasPrefix(url, "-") {
 		return apperr.New(ErrInvalidURL.Code, "url", url)
 	}
@@ -117,10 +122,10 @@ func checkout(ctx context.Context, ex cmdRunner, url, dir, user, pass string, pr
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	args := cmdArgs(true, user, pass, []string{"checkout", url, abs})
-	err = runProgress(ctx, ex, "", progress, args)
+	args, stdin := cmdArgs(true, c, []string{"checkout", url, abs})
+	err = runProgress(ctx, ex, "", stdin, progress, args)
 	if err != nil {
-		err = classify(ctx, scrubber{pass}.err(err), url)
+		err = classify(ctx, scrubber{c.pass}.err(err), url)
 	}
 	return err
 }

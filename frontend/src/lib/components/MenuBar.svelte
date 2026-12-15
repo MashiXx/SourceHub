@@ -1,6 +1,6 @@
 <script lang="ts">
   // VS Code–style menu bar: click opens, hover switches while open, Escape / outside click closes,
-  // arrow keys navigate, Alt alone focuses the bar, Alt+F/E/V/R/W/H open a menu.
+  // arrow keys navigate, Alt (or F10) alone focuses the bar, Alt+F/E/V/R/W/H open a menu.
   // Highlight follows real DOM focus (roving tabindex on the bar, focused items in dropdowns);
   // Escape steps back: submenu → menu → bar item → the element that had focus before.
   import { onMount, tick } from 'svelte'
@@ -215,6 +215,18 @@
     altArmed = false
     if (modal()) {
       if (openIdx !== null || barFocus !== null) close(false)
+      return
+    }
+    // F10 alone (Windows convention) toggles keyboard focus on the bar like a lone Alt.
+    // Shift+F10 stays the context-menu key.
+    if (e.key === 'F10' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+      e.preventDefault()
+      e.stopPropagation()
+      if (openIdx !== null || barFocus !== null) close()
+      else {
+        remember()
+        barFocus = 0
+      }
       return
     }
     // Alt+F/E/V/R/W/H (by physical key so it works with any layout/IME).

@@ -2,6 +2,7 @@
 // Loaded from main.ts only when import.meta.env.DEV && !window.go.
 // Query params: ?welcome (no restored tabs), ?nogit (git missing), ?theme=light|dark|system, ?lang=vi|en,
 // ?watcherror (watch:error for the first tab), ?opfail (fetch/pull/push end with a structured error),
+// ?commitunsafe (an SVN commit fails with svn_commit_unsafe_dir on the first marked row),
 // ?nosvn (svn missing: Checkout shows the error), ?nosvnauth (the SVN repo's first Update no longer fails with svn_auth_required).
 // Errors follow the backend contract: known errors are JSON {"code","params","detail"} (internal/apperr).
 const q = new URLSearchParams(location.search)
@@ -106,6 +107,11 @@ function finishOp(repoId: string, kind: string, opId: string, error: string) {
 }
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 let svnAuthed = false
+const watchErrors: Record<string, string> = {}
+if (q.has('watcherror')) watchErrors['d:/mashicode/sourcehub'] = appErr('watch_failed', {}, 'watch D:\\mashicode\\SourceHub: Access is denied.')
+function emitEarlyWatchError() {
+  for (const [repoId, error] of Object.entries(watchErrors)) emit('watch:error', { repoId, error })
+}
 let checkoutTimer: { timer: ReturnType<typeof setTimeout>; reject: (e: string) => void } | null = null
 
 const log = [
@@ -123,14 +129,14 @@ const App = {
   OpenRepo: (p: string) => {
     const key = Object.keys(repos).find((k) => repos[k].root.toLowerCase() === p.toLowerCase())
     if (!key) return reject('not_repo', { path: p })
-    if (q.has('watcherror') && key === 'd:/mashicode/sourcehub') {
-      setTimeout(() => emit('watch:error', { repoId: key, error: appErr('watch_failed', {}, 'watch D:\\mashicode\\SourceHub: Access is denied.') }), 500)
-    }
     return delay(clone(repos[key]))
   },
+  // ?watcherror: the first repo's watcher fails at once, i.e. before the UI registered the tab
+  // (the event arrives early; the stored health is also returned by WatchStatus).
+  WatchStatus: (id: string) => delay(watchErrors[id] ?? ''),
   OpenRepoAs: (p: string) => App.OpenRepo(p),
   CloseRepo: () => delay(undefined),
-  RestoreTabs: () => delay(q.has('welcome') ? [] : [clone(repos['d:/mashicode/sourcehub']), clone(repos['d:/work/web-portal']), clone(repos['d:/work/new-thing']), clone(repos[SVN_ID])]),
+  RestoreTabs: () => (emitEarlyWatchError(), delay(q.has('welcome') ? [] : [clone(repos['d:/mashicode/sourcehub']), clone(repos['d:/work/web-portal']), clone(repos['d:/work/new-thing']), clone(repos[SVN_ID])])),
   RecentRepos: () => delay([
     { path: 'D:\\mashicode\\SourceHub', name: 'SourceHub', kind: 'git', openedAt: now - 120 },
     { path: 'D:\\work\\web-portal', name: 'web-portal', kind: 'git', openedAt: now - 3 * 3600 },
@@ -150,6 +156,11 @@ const App = {
   Discard: (id: string) => { changed(id, false); return delay(undefined) },
   Commit: (id: string, message: string) => {
     if (!message.trim()) return reject('empty_commit_message')
+    // ?commitunsafe: an SVN commit runs ~1.5s, then fails on the first marked row (unsafe folder).
+    if (q.has('commitunsafe') && repos[id]?.kind === 'svn') {
+      const path = statuses[id]?.staged?.[0]?.path ?? ''
+      return new Promise((_, rej) => setTimeout(() => rej(appErr('svn_commit_unsafe_dir', { path })), 1500))
+    }
     changed(id, true)
     return delay(undefined)
   },
@@ -211,6 +222,29 @@ const App = {
     for (const [repoId, op] of running) if (op.opId === opId) finishOp(repoId, op.kind, opId, 'canceled')
     return delay(undefined)
   },
+}
+
+// ?bigrepo (frontend perf e2e, frontend/e2e/perf.spec.ts): the SourceHub tab gets 5,000 unstaged
+// files, a 10,000-commit history served in pages, and 5,000-line diffs (a change every 25 lines).
+if (q.has('bigrepo')) {
+  const id = 'd:/mashicode/sourcehub'
+  const kinds = ['modified', 'untracked', 'added', 'deleted']
+  statuses[id].unstaged = Array.from({ length: 5000 }, (_, i) => fc(`src/module${String(i % 50).padStart(2, '0')}/file${String(i).padStart(4, '0')}.ts`, kinds[i % 4], false))
+  const total = 10000
+  const hex = (n: number) => n.toString(16).padStart(8, '0')
+  const baseLog = App.Log
+  App.Log = (rid: string, lq: { skip: number; limit: number }) => {
+    if (rid !== id) return baseLog(rid, lq)
+    const n = Math.max(0, Math.min(lq.limit, total - lq.skip))
+    return delay(Array.from({ length: n }, (_, k) => {
+      const i = lq.skip + k
+      return { hash: hex(total - i).repeat(5), shortHash: hex(total - i).slice(1), parents: [hex(total - i - 1).repeat(5)], author: `Dev ${i % 7}`, email: 'dev@example.com',
+        time: now - i * 600, subject: `change ${total - i}: generated commit for scrolling`, body: '', refs: i === 0 ? ['HEAD -> main', 'origin/main'] : [] }
+    }))
+  }
+  const lines = (changed: string) => Array.from({ length: 5000 }, (_, i) =>
+    changed && i % 25 === 0 ? `  const value${i} = compute(${i}) // changed in ${changed}` : `  const value${i} = compute(${i - 1}) + ${i % 97}`).join('\n')
+  App.FileDiff = (_id: string, r: any) => delay({ path: r.path, old: lines(''), new: lines(r.path), binary: false, tooLarge: false })
 }
 
 const w = window as any

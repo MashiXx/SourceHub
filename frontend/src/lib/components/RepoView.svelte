@@ -18,7 +18,7 @@
   })
 </script>
 
-<div class="flex h-full flex-col">
+<div class="fade-in flex h-full flex-col">
   <AppBar {repo} />
   <OpProgress {repo} />
   <div class="min-h-0 flex-1">
@@ -29,10 +29,10 @@
       {#snippet b()}
         <main class="relative h-full bg-surface-1">
           {#if seen.changes || view === 'changes'}
-            <div class="absolute inset-0 {view === 'changes' ? '' : 'hidden'}"><LocalChanges {repo} /></div>
+            <div class="fade-in absolute inset-0 {view === 'changes' ? '' : 'hidden'}"><LocalChanges {repo} /></div>
           {/if}
           {#if seen.history || view === 'history'}
-            <div class="absolute inset-0 {view === 'history' ? '' : 'hidden'}"><History {repo} /></div>
+            <div class="fade-in absolute inset-0 {view === 'history' ? '' : 'hidden'}"><History {repo} /></div>
           {/if}
         </main>
       {/snippet}

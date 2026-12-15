@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
+  import { mruTouch, tabDomIds } from './lib/tabs'
   import { startApp, ui } from './lib/state.svelte'
   import { applyStoredZoom, handleShortcut, host } from './lib/commands'
   import TitleBar from './lib/components/TitleBar.svelte'
@@ -15,6 +16,16 @@
   import { signIn } from './lib/auth.svelte'
 
   let ready = $state(false)
+
+  // Only the most recently visited repo tabs keep their views mounted (diff editors, history
+  // lists); others are unmounted and rebuilt from the per-repo stores when shown again.
+  const KEEP_MOUNTED = 3
+  let recent = $state<string[]>([])
+  $effect(() => {
+    const id = ui.activeId
+    if (id) untrack(() => (recent = mruTouch(recent, id, KEEP_MOUNTED)))
+  })
+  const mounted = $derived(new Set(recent))
   let modal = $state<'shortcuts' | 'about' | 'checkout' | null>(null)
 
   host.showShortcuts = () => (modal = 'shortcuts')
@@ -44,8 +55,17 @@
       {#if ready}<Welcome />{/if}
     {:else}
       {#each ui.tabs as repo (repo.id)}
-        <div class="absolute inset-0 {repo.id === ui.activeId ? '' : 'hidden'}">
-          <RepoView {repo} />
+        {@const ids = tabDomIds(repo.id)}
+        <div
+          class="absolute inset-0 {repo.id === ui.activeId ? '' : 'hidden'}"
+          role="tabpanel"
+          id={ids.panel}
+          aria-labelledby={ids.tab}
+          hidden={repo.id !== ui.activeId}
+        >
+          {#if repo.id === ui.activeId || mounted.has(repo.id)}
+            <RepoView {repo} />
+          {/if}
         </div>
       {/each}
     {/if}

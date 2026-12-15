@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { allLabelKeys, checkoutFolderName, checkoutTarget, hasPullModes, repoCaps, repoKind, resolvablePaths, vcsLabels } from './vcs-ui'
+import { allLabelKeys, checkoutFolderName, checkoutTarget, hasPullModes, repoCaps, repoKind, resolvablePaths, updateCheckSummary, vcsLabels } from './vcs-ui'
 import { messages } from './i18n/messages'
 import { menuMessages } from './i18n/menu-messages'
 
@@ -94,5 +94,29 @@ describe('checkout target', () => {
     expect(checkoutTarget('D:\\work\\project', 'https://h/r/project/trunk')).toBe('D:\\work\\project')
     expect(checkoutTarget('D:\\work', '')).toBe('D:\\work')
     expect(checkoutTarget('/home/u', 'https://h/x')).toBe('/home/u/x')
+  })
+})
+
+describe('svn update counts are items, not revisions', () => {
+  it('labels say "items with updates" in both languages', () => {
+    for (const k of ['appbar.svn.behind', 'appbar.svn.behind.one', 'ops.svn.updatesFound', 'ops.svn.updatesFound.one']) {
+      expect(messages.en[k], k).toMatch(/items? with updates/)
+      expect(messages.vi[k], k).toContain('mục có cập nhật')
+      expect(messages.en[k], k).not.toMatch(/revision/i)
+      expect(messages.vi[k], k).not.toMatch(/revision/i)
+    }
+    expect(vcsLabels(svn).behindBadge).toBe('appbar.svn.behind')
+    expect(vcsLabels(svn).behindChip).toBe('appbar.svn.behind')
+  })
+  it('one revision changing three files reports 3 items', () => {
+    // Backend: `svn status -u` marks each out-of-date path; r1288 touched a, b and c.
+    expect(updateCheckSummary(svn, 'fetch', 3)).toEqual(['ops.svn.updatesFound', 3])
+    expect(messages.en['ops.svn.updatesFound'].replace('{n}', '3')).toMatch(/^3 items with updates/)
+  })
+  it('summary only for svn check-for-updates with a known status', () => {
+    expect(updateCheckSummary(svn, 'fetch', 0)).toEqual(['ops.svn.upToDate', 0])
+    expect(updateCheckSummary(svn, 'pull', 2)).toBeNull()
+    expect(updateCheckSummary(git, 'fetch', 2)).toBeNull()
+    expect(updateCheckSummary(svn, 'fetch', undefined)).toBeNull()
   })
 })

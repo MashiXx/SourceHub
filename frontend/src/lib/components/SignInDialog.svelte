@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogT, fadeT } from '../motion'
   // SVN sign-in prompt (see auth.svelte.ts). Mounted per request ({#key}), so the typed
   // password lives only in this component's state and dies with it.
   import { KeyRound } from '@lucide/svelte'
@@ -6,8 +7,11 @@
   import { cancelSignIn, submitSignIn, type SignInRequest } from '../auth.svelte'
   import { focusTrap } from '../a11y/focus-trap'
   import { t, translateError } from '../i18n/index.svelte'
+  import { repoById } from '../state.svelte'
 
   let { request }: { request: SignInRequest } = $props()
+  /** Each prompt belongs to one open repo (prompts of several repos are queued). */
+  const repoName = $derived(repoById(request.repoId)?.name ?? '')
 
   let user = $state('')
   let pass = $state('')
@@ -39,14 +43,14 @@
   }
 </script>
 
-<div class="fixed inset-0 z-50 grid place-items-center bg-black/40">
-  <div
-    class="w-[420px] max-w-[90vw] rounded-lg border border-line bg-surface-1 p-5 shadow-pop"
+<div class="fixed inset-0 z-50 grid place-items-center bg-[rgb(12_16_22/0.36)]" in:fadeT|global>
+  <div in:dialogT|global
+    class="w-[420px] max-w-[90vw] rounded-xl border border-line bg-surface-1 p-5 shadow-dialog"
     role="dialog"
     tabindex="-1"
     aria-modal="true"
     aria-labelledby="sh-signin-title"
-    aria-describedby="sh-signin-desc"
+    aria-describedby="sh-signin-desc sh-signin-note"
     onkeydown={key}
     use:focusTrap
   >
@@ -54,7 +58,10 @@
       <KeyRound size={18} class="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
       <div id="sh-signin-title" class="min-w-0 text-[15px] font-semibold break-words">{t('signin.title', { url: request.url })}</div>
     </div>
-    <p id="sh-signin-desc" class="mt-2 text-muted leading-relaxed">{t('signin.message')}</p>
+    <p id="sh-signin-desc" class="mt-2 text-muted leading-relaxed">
+      {#if repoName}<span class="font-medium text-fg">{t('signin.repo', { name: repoName })}</span>{' '}{/if}{t('signin.message')}
+    </p>
+    <p id="sh-signin-note" class="mt-1.5 text-[12px] text-muted leading-relaxed">{t('signin.sessionNote')}</p>
 
     <form class="mt-4 flex flex-col gap-3" autocomplete="off" onsubmit={submit}>
       <label class="flex flex-col gap-1">
@@ -102,11 +109,17 @@
   .field {
     height: 30px;
     padding: 0 10px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-strong);
     border-radius: 6px;
-    background: var(--surface-0);
+    background: var(--surface-1);
     color: var(--text);
     font-size: 13px;
+  }
+  .field:hover:not(:disabled) {
+    border-color: var(--text-muted);
+  }
+  .field:focus-visible {
+    border-color: var(--focus-ring);
   }
   .field:disabled {
     opacity: 0.6;

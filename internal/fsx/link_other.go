@@ -1,14 +1,14 @@
 //go:build !windows
 
-package git
+package fsx
 
 import (
 	"io/fs"
 	"os"
 )
 
-// isLink reports whether p itself (not followed) is a symbolic link.
-func isLink(p string) (bool, error) {
+// IsLink reports whether p itself (not followed) is a symbolic link.
+func IsLink(p string) (bool, error) {
 	fi, err := os.Lstat(p)
 	if err != nil {
 		return false, err

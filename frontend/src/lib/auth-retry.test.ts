@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { PromptGate, authRequiredUrl, withAuthRetryUsing } from './auth-retry'
+import { PromptGate, PromptQueue, authRequiredUrl, withAuthRetryUsing } from './auth-retry'
 
 const authErr = (url = 'https://svn.example.com/repo') => JSON.stringify({ code: 'svn_auth_required', params: { url }, detail: 'E170013' })
 const otherErr = JSON.stringify({ code: 'svn_cert_untrusted', params: { url: 'https://x' }, detail: '' })
@@ -97,5 +97,96 @@ describe('PromptGate', () => {
     gate.reset('r')
     await gate.request('r', 'u', { background: true })
     expect(ask).toHaveBeenCalledTimes(5)
+  })
+})
+
+describe('PromptQueue', () => {
+  const setup = () => {
+    const shown: (string | null)[] = []
+    const q = new PromptQueue((cur) => shown.push(cur ? cur.repoId : null))
+    return { q, shown }
+  }
+
+  it("a second repo's prompt waits instead of cancelling the first (FIFO)", async () => {
+    const { q, shown } = setup()
+    const a = q.ask('repoA', 'https://a')
+    const b = q.ask('repoB', 'https://b')
+    expect(q.current?.repoId).toBe('repoA')
+    expect(shown).toEqual(['repoA'])
+    q.settle(q.current!, true)
+    await expect(a).resolves.toBe(true)
+    expect(q.current?.repoId).toBe('repoB')
+    expect(q.current?.url).toBe('https://b')
+    q.settle(q.current!, false)
+    await expect(b).resolves.toBe(false)
+    expect(shown).toEqual(['repoA', 'repoB', null])
+  })
+
+  it('closing a tab cancels only its prompts, shown or waiting', async () => {
+    const { q, shown } = setup()
+    const a = q.ask('A', 'u')
+    const b = q.ask('B', 'u')
+    const c = q.ask('C', 'u')
+    q.dropRepo('B') // waiting: removed silently, shown prompt unchanged
+    await expect(b).resolves.toBe(false)
+    expect(q.current?.repoId).toBe('A')
+    q.dropRepo('A') // shown: next one appears
+    await expect(a).resolves.toBe(false)
+    expect(q.current?.repoId).toBe('C')
+    expect(shown).toEqual(['A', 'C'])
+    q.settle(q.current!, true)
+    await expect(c).resolves.toBe(true)
+    expect(q.size).toBe(0)
+  })
+
+  it('settling an already-settled prompt is a no-op (tab closed during sign-in)', async () => {
+    const { q } = setup()
+    const a = q.ask('A', 'u')
+    const item = q.current!
+    q.dropRepo('A')
+    q.settle(item, true)
+    await expect(a).resolves.toBe(false)
+  })
+
+  it('with PromptGate: simultaneous prompts for two repos are both answered, per repo', async () => {
+    const { q } = setup()
+    const gate = new PromptGate(q.ask)
+    const a1 = gate.request('A', 'ua', { background: false })
+    const a2 = gate.request('A', 'ua', { background: true }) // coalesced with a1
+    const b = gate.request('B', 'ub', { background: false })
+    expect(q.size).toBe(2)
+    q.settle(q.current!, false) // cancel A
+    await expect(a1).resolves.toBe(false)
+    await expect(a2).resolves.toBe(false)
+    expect(q.current?.repoId).toBe('B')
+    q.settle(q.current!, true)
+    await expect(b).resolves.toBe(true)
+  })
+
+  it('close then reopen: a prompt cancelled by the close does not mark the reopened repo as declined', async () => {
+    const { q } = setup()
+    const gate = new PromptGate(q.ask)
+    const p = gate.request('A', 'u', { background: false })
+    gate.reset('A') // tab closed …
+    q.dropRepo('A')
+    await expect(p).resolves.toBe(false)
+    // … and reopened: background loads may ask again.
+    const again = gate.request('A', 'u', { background: true })
+    expect(q.current?.repoId).toBe('A')
+    q.settle(q.current!, true)
+    await expect(again).resolves.toBe(true)
+  })
+
+  it('retry failure: after a successful sign-in whose retry fails, no second prompt', async () => {
+    const { q } = setup()
+    const gate = new PromptGate(q.ask)
+    const fn = vi.fn().mockRejectedValue(authErr())
+    const run = withAuthRetryUsing(gate.request, 'A', fn)
+    await Promise.resolve()
+    await Promise.resolve()
+    q.settle(q.current!, true)
+    await expect(run).rejects.toBe(authErr())
+    expect(fn).toHaveBeenCalledTimes(2)
+    expect(q.size).toBe(0)
   })
 })

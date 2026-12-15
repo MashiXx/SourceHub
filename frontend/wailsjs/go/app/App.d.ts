@@ -67,3 +67,5 @@ export function StartPush(arg1:string,arg2:boolean):Promise<string>;
 export function Status(arg1:string):Promise<vcs.Status>;
 
 export function Unstage(arg1:string,arg2:Array<string>):Promise<void>;
+
+export function WatchStatus(arg1:string):Promise<string>;

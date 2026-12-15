@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
-  import { Cloud, GitBranch, Tag } from '@lucide/svelte'
-  import { api, errText, type Commit, type RepoInfo } from '../api'
+  import { Cloud, GitBranch, Tag, TriangleAlert } from '@lucide/svelte'
+  import { api, type Commit, type RepoInfo } from '../api'
   import { withAuthRetry } from '../auth.svelte'
   import { ui } from '../state.svelte'
   import { fullDateTime, relativeTime } from '../format'
@@ -9,76 +9,39 @@
   import SplitPane from '../components/SplitPane.svelte'
   import VirtualList from '../components/VirtualList.svelte'
   import CommitDetail from './CommitDetail.svelte'
-  import { appendPage, mergeFirstPage } from './history-logic'
+  import { historyPager } from './history-store.svelte'
   import { t, translateError } from '../i18n/index.svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
 
-  const PAGE = 500
-
-  let commits = $state<Commit[]>([])
-  let loading = $state(false)
-  let loaded = $state(false)
-  let done = $state(false)
-  let error = $state('')
-  let selectedHash = $state<string | null>(null)
-  let remotes = $state<string[]>(['origin', 'upstream'])
+  // Rows, paging, selection and errors live in a per-repo store, so remounting this view
+  // (hidden tabs are unmounted) needs no reload when nothing changed.
+  const pager = historyPager<Commit>(untrack(() => repo.id), (skip, limit) => {
+    const id = repo.id
+    return withAuthRetry(id, () => api.log(id, skip, limit), { background: true })
+  })
+  const commits = $derived(pager.commits)
+  const loading = $derived(pager.loading)
+  const loaded = $derived(pager.loaded)
+  const error = $derived(pager.error)
+  const moreError = $derived(pager.moreError)
+  const selectedHash = $derived(pager.selectedHash)
+  const remotes = $derived(pager.remotes)
+  const now = $derived(pager.now)
   let listEl = $state<HTMLDivElement>()
-  /** Bumped on every reset so late responses from an older load are dropped. */
-  let gen = 0
+  let retrying = $state(false)
 
   const selectedIndex = $derived(selectedHash ? commits.findIndex((c) => c.hash === selectedHash) : -1)
   const selected = $derived(selectedIndex >= 0 ? commits[selectedIndex] : null)
-  let now = $state(Date.now() / 1000)
 
-  /** Repo whose commits are in `commits` (a different repo starts from scratch). */
-  let loadedFor = ''
+  const loadMore = () => pager.loadMore()
 
-  async function reload() {
-    const g = ++gen
-    const id = repo.id
-    // Only the first page is re-fetched; the loaded tail below it is kept when unchanged
-    // (see mergeFirstPage), and paging continues from there.
-    loading = true
-    error = ''
+  async function retry() {
+    retrying = true
     try {
-      const page = (await withAuthRetry(id, () => api.log(id, 0, PAGE), { background: true })) ?? []
-      if (g !== gen) return
-      now = Date.now() / 1000
-      const merged = mergeFirstPage(loadedFor === id ? commits : [], page, PAGE)
-      loadedFor = id
-      commits = merged.list
-      if (merged.done !== null) done = merged.done
-      // Keep the selected commit (and so the scroll anchor) when it still exists.
-      if (!selectedHash || !commits.some((c) => c.hash === selectedHash)) selectedHash = commits[0]?.hash ?? null
-    } catch (e) {
-      if (g !== gen) return
-      error = errText(e)
-      commits = []
-      done = true
+      await pager.reload()
     } finally {
-      if (g === gen) {
-        loading = false
-        loaded = true
-      }
-    }
-  }
-
-  async function loadMore() {
-    if (loading || done || !loaded) return
-    const g = gen
-    loading = true
-    try {
-      const page = (await withAuthRetry(repo.id, () => api.log(repo.id, commits.length, PAGE), { background: true })) ?? []
-      if (g !== gen) return
-      commits = appendPage(commits, page)
-      done = page.length < PAGE
-    } catch (e) {
-      if (g !== gen) return
-      error = errText(e)
-      done = true
-    } finally {
-      if (g === gen) loading = false
+      retrying = false
     }
   }
 
@@ -87,27 +50,28 @@
       const bs = (await api.branches(repo.id)) ?? []
       const names = new Set<string>()
       for (const b of bs) if (b.remote && b.name.includes('/')) names.add(b.name.slice(0, b.name.indexOf('/')))
-      if (names.size) remotes = [...names]
+      if (names.size) pager.remotes = [...names]
     } catch {
       /* keep defaults */
     }
   }
 
-  // Reload when refs/history may have changed (repo:changed with refs: true, manual refresh)
-  // or a different repo is shown. Working-tree-only changes don't touch history.
+  // Reload when refs/history may have changed (repo:changed with refs: true, manual refresh).
+  // Working-tree-only changes don't touch history. A remount with unchanged refs keeps the rows.
   $effect(() => {
-    repo.id
-    ui.refsVersion[repo.id]
+    const v = ui.refsVersion[repo.id] ?? 0
     untrack(() => {
-      reload()
-      loadRemotes()
+      if (pager.loaded && pager.refsVersion === v && !pager.error) return
+      pager.refsVersion = v
+      void pager.reload()
+      void loadRemotes()
     })
   })
 
   function move(delta: number) {
     if (!commits.length) return
     const i = Math.max(0, Math.min(commits.length - 1, (selectedIndex < 0 ? -1 : selectedIndex) + delta))
-    selectedHash = commits[i].hash
+    pager.selectedHash = commits[i].hash
   }
 
   function onKey(e: KeyboardEvent) {
@@ -118,8 +82,8 @@
     const d = keys[e.key]
     if (d === undefined) return
     e.preventDefault()
-    if (d === -Infinity) selectedHash = commits[0]?.hash ?? null
-    else if (d === Infinity) selectedHash = commits[commits.length - 1]?.hash ?? null
+    if (d === -Infinity) pager.selectedHash = commits[0]?.hash ?? null
+    else if (d === Infinity) pager.selectedHash = commits[commits.length - 1]?.hash ?? null
     else move(d)
   }
 
@@ -139,7 +103,7 @@
       class="grid h-7 cursor-default items-center gap-3 px-3 {sel ? 'bg-selection text-selection-fg' : 'hover:bg-hover'}"
       style="grid-template-columns: minmax(0,1fr) 160px 104px 72px"
       onclick={() => {
-        selectedHash = c.hash
+        pager.selectedHash = c.hash
         listEl?.focus()
       }}
     >
@@ -168,7 +132,7 @@
 {#snippet listPane()}
   <div class="flex h-full flex-col bg-surface-1">
     <div
-      class="section-header grid h-7 shrink-0 items-center gap-3 border-b border-line px-3"
+      class="section-header grid h-[30px] shrink-0 items-center gap-3 border-b border-line bg-surface-2 px-3"
       style="grid-template-columns: minmax(0,1fr) 160px 104px 72px"
     >
       <div class="truncate">{t('history.subject')}</div>
@@ -176,28 +140,64 @@
       <div class="truncate">{t('history.date')}</div>
       <div class="truncate">{t('history.commit')}</div>
     </div>
-    <div
-      bind:this={listEl}
-      class="relative min-h-0 flex-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
-      tabindex="0"
-      role="listbox"
-      aria-label={t('history.aria')}
-      aria-activedescendant={selectedHash ? `commit-${repo.id.length}-${selectedHash}` : undefined}
-      onkeydown={onKey}
-    >
-      {#if error && !commits.length}
-        <div class="p-4 text-[12px] text-deleted select-text">{t('history.loadFailed', { error: translateError(error) })}</div>
-      {:else if loaded && !commits.length}
-        <div class="flex h-full items-center justify-center text-muted">{t('history.empty')}</div>
-      {:else}
+    {#if error && commits.length}
+      <div class="flex shrink-0 items-start gap-2 border-b border-line bg-surface-2 px-3 py-2 text-[12px]" role="alert">
+        <TriangleAlert size={14} class="mt-px shrink-0 text-deleted" aria-hidden="true" />
+        <div class="min-w-0 flex-1">
+          <div class="font-medium text-fg">{t('history.staleFailed')}</div>
+          <div class="mt-0.5 line-clamp-2 break-words text-muted select-text" title={translateError(error)}>{translateError(error)}</div>
+        </div>
+        <button
+          type="button"
+          class="h-[22px] shrink-0 rounded-[6px] border border-line px-2 text-[12px] text-fg hover:bg-surface-3 disabled:opacity-40"
+          disabled={retrying || loading}
+          onclick={retry}>{t('history.retry')}</button
+        >
+      </div>
+    {/if}
+    {#if error && !commits.length}
+      <div class="flex min-h-0 flex-1 flex-col items-start gap-2 p-4 text-[12px]" role="alert">
+        <div class="text-deleted select-text">{t('history.loadFailed', { error: translateError(error) })}</div>
+        <button
+          type="button"
+          class="h-[22px] rounded-[6px] border border-line px-2 text-[12px] text-fg hover:bg-surface-3 disabled:opacity-40"
+          disabled={retrying || loading}
+          onclick={retry}>{t('history.retry')}</button
+        >
+      </div>
+    {:else if loaded && !commits.length}
+      <div class="flex min-h-0 flex-1 items-center justify-center text-muted">{t('history.empty')}</div>
+    {:else}
+      <div
+        bind:this={listEl}
+        class="relative min-h-0 flex-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+        tabindex="0"
+        role="listbox"
+        aria-label={t('history.aria')}
+        aria-busy={loading}
+        aria-activedescendant={selectedIndex >= 0 ? `commit-${repo.id.length}-${selectedHash}` : undefined}
+        onkeydown={onKey}
+      >
         <VirtualList count={commits.length} rowHeight={28} row={commitRow} onEndReached={loadMore} scrollToIndex={selectedIndex} />
         {#if loading && commits.length}
           <div class="pointer-events-none absolute right-3 bottom-2 rounded-md border border-line bg-surface-2 px-2 py-0.5 text-[11px] text-muted shadow-pop">
             {t('history.loadingMore')}
           </div>
         {/if}
-      {/if}
-    </div>
+      </div>
+    {/if}
+    {#if moreError}
+      <div class="flex h-8 shrink-0 items-center gap-2 border-t border-line bg-surface-2 px-3 text-[12px]" role="alert">
+        <TriangleAlert size={14} class="shrink-0 text-deleted" aria-hidden="true" />
+        <span class="min-w-0 flex-1 truncate text-fg" title={translateError(moreError)}>{t('history.moreFailed')}</span>
+        <button
+          type="button"
+          class="h-[22px] shrink-0 rounded-[6px] border border-line px-2 text-[12px] text-fg hover:bg-surface-3 disabled:opacity-40"
+          disabled={loading}
+          onclick={() => pager.retryMore()}>{t('history.retry')}</button
+        >
+      </div>
+    {/if}
   </div>
 {/snippet}
 
@@ -227,7 +227,8 @@
   .ref-head {
     color: var(--accent);
     font-weight: 600;
-    border-color: color-mix(in srgb, var(--accent) 45%, var(--chip-border));
+    background: var(--accent-soft);
+    border-color: transparent;
   }
   .ref-branch {
     color: var(--added);

@@ -7,6 +7,8 @@
   import { toast } from '../toast.svelte'
   import { pullMode as pullModeStore, setPullMode, type PullMode } from '../pull-mode.svelte'
   import { hasPullModes, repoCaps, vcsLabels } from '../vcs-ui'
+  import { fadeT, popT } from '../motion'
+  import { popupMenu } from '../a11y/menu'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -16,6 +18,9 @@
   const modes = $derived(hasPullModes(repo))
   const pullMode = $derived(pullModeStore.value)
   let menu = $state<'pull' | 'push' | null>(null)
+  let pullChev = $state<HTMLButtonElement>()
+  let pushChev = $state<HTMLButtonElement>()
+  const closeMenu = () => (menu = null)
 
   const op = $derived(ui.ops[repo.id])
   const busy = $derived(!!op)
@@ -62,31 +67,27 @@
     const onDown = (e: PointerEvent) => {
       if (!(e.target as Element)?.closest?.('[data-ops-menu]')) menu = null
     }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') menu = null
-    }
+    // Keys (arrows, Escape → back to the chevron) are handled by the popupMenu action.
     window.addEventListener('pointerdown', onDown, true)
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('pointerdown', onDown, true)
-      window.removeEventListener('keydown', onKey)
-    }
+    return () => window.removeEventListener('pointerdown', onDown, true)
   })
 </script>
 
 {#snippet badge(n: number, title: string)}
   {#if n > 0}
-    <span
-      class="absolute -top-1.5 left-[calc(50%+4px)] grid h-4 min-w-4 place-items-center rounded-full bg-badge px-1 text-[10px] leading-none font-semibold text-on-badge tabular-nums ring-2 ring-surface-0"
+    {#key n}<span
+      class="count-pop absolute -top-1.5 left-[calc(50%+4px)] grid h-4 min-w-4 place-items-center rounded-full bg-badge px-1 text-[10px] leading-none font-semibold text-on-badge tabular-nums ring-2 ring-surface-0"
       {title}>{n > 99 ? '99+' : n}</span
-    >
+    >{/key}
   {/if}
 {/snippet}
 
-{#snippet item(label: string, onclick: () => void, checked = false, danger = false, title: string | undefined = undefined)}
+{#snippet item(label: string, onclick: () => void, checked: boolean | null = null, danger = false, title: string | undefined = undefined)}
   <button
-    class="flex h-7 w-full items-center gap-2 rounded-[4px] px-2 text-left text-[13px] hover:bg-hover {danger ? 'text-deleted' : 'text-fg'}"
-    role="menuitem"
+    class="flex h-7 w-full items-center gap-2 rounded-[4px] px-2 text-left text-[13px] hover:bg-hover focus-visible:bg-selection focus-visible:text-selection-fg focus-visible:outline-none {danger ? 'text-deleted' : 'text-fg'}"
+    role={checked !== null ? 'menuitemradio' : 'menuitem'}
+    aria-checked={checked ?? undefined}
+    tabindex="-1"
     {title}
     {onclick}
   >
@@ -129,14 +130,16 @@
         class="op-chev"
         disabled={busy}
         title={t('ops.pullOptions')}
+        aria-label={t('ops.pullOptions')}
         aria-haspopup="menu"
         aria-expanded={menu === 'pull'}
+        bind:this={pullChev}
         onclick={() => toggle('pull')}
       >
         <ChevronDown size={12} />
       </button>
       {#if menu === 'pull'}
-        <div class="op-menu" role="menu">
+        <div class="op-menu" in:popT out:fadeT role="menu" aria-label={t('ops.pullOptions')} use:popupMenu={{ trigger: pullChev, onclose: closeMenu }}>
           {@render item(t('ops.pullMergeNow'), () => pullNow('merge'), pullMode === 'merge', false, t('ops.pullModeRemembered'))}
           {@render item(t('ops.pullRebaseNow'), () => pullNow('rebase'), pullMode === 'rebase', false, t('ops.pullModeRemembered'))}
         </div>
@@ -158,16 +161,18 @@
         class="op-chev"
         disabled={busy}
         title={t('ops.pushOptions')}
+        aria-label={t('ops.pushOptions')}
         aria-haspopup="menu"
         aria-expanded={menu === 'push'}
+        bind:this={pushChev}
         onclick={() => toggle('push')}
       >
         <ChevronDown size={12} />
       </button>
       {#if menu === 'push'}
-        <div class="op-menu" role="menu">
+        <div class="op-menu" in:popT out:fadeT role="menu" aria-label={t('ops.pushOptions')} use:popupMenu={{ trigger: pushChev, onclose: closeMenu }}>
           {@render item(t('ops.push'), () => run('push'))}
-          {@render item(t('ops.pushForce'), forcePush, false, true)}
+          {@render item(t('ops.pushForce'), forcePush, null, true)}
         </div>
       {/if}
     </div>
@@ -175,6 +180,9 @@
 </div>
 
 <style>
+  .count-pop {
+    animation: sh-pop var(--dur) var(--ease-out);
+  }
   .op-btn {
     position: relative;
     display: flex;

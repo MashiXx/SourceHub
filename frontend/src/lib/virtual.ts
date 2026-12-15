@@ -9,3 +9,17 @@ export function visibleRange(
   const end = Math.min(count, first + visible + overscan)
   return { start, end }
 }
+
+/**
+ * Indices to render: the visible range plus `pin` (the active option) when it lies outside
+ * it, so an `aria-activedescendant` reference never points at an unmounted row after the
+ * user scrolled the active row out of view. Sorted ascending.
+ */
+export function renderedIndices(range: { start: number; end: number }, pin: number, count: number): number[] {
+  const out: number[] = []
+  const pinned = pin >= 0 && pin < count && (pin < range.start || pin >= range.end)
+  if (pinned && pin < range.start) out.push(pin)
+  for (let i = range.start; i < range.end; i++) out.push(i)
+  if (pinned && pin >= range.end) out.push(pin)
+  return out
+}

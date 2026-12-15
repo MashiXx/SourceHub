@@ -21,15 +21,15 @@ type xInfo struct {
 }
 
 type xInfoEntry struct {
-	Path        string `xml:"path,attr"`
-	Revision    int64  `xml:"revision,attr"`
-	Kind        string `xml:"kind,attr"`
-	URL         string `xml:"url"`
-	RelativeURL string `xml:"relative-url"`
-	RepoRoot    string `xml:"repository>root"`
-	WCRoot      string `xml:"wc-info>wcroot-abspath"`
-	Checksum    string `xml:"wc-info>checksum"`
-	Schedule    string `xml:"wc-info>schedule"`
+	Path        string  `xml:"path,attr"`
+	Revision    infoRev `xml:"revision,attr"`
+	Kind        string  `xml:"kind,attr"`
+	URL         string  `xml:"url"`
+	RelativeURL string  `xml:"relative-url"`
+	RepoRoot    string  `xml:"repository>root"`
+	WCRoot      string  `xml:"wc-info>wcroot-abspath"`
+	Checksum    string  `xml:"wc-info>checksum"`
+	Schedule    string  `xml:"wc-info>schedule"`
 }
 
 // wcInfo is what the Repo needs to know about its working copy root.
@@ -38,6 +38,20 @@ type wcInfo struct {
 	URL         string
 	RelativeURL string // e.g. "^/trunk"
 	RepoRoot    string
+}
+
+// infoRev is `svn info`'s revision attribute. For a node scheduled for
+// addition svn writes text there ("Resource is not under version control."),
+// which reads as 0.
+type infoRev int64
+
+func (r *infoRev) UnmarshalXMLAttr(a xml.Attr) error {
+	n, err := strconv.ParseInt(strings.TrimSpace(a.Value), 10, 64)
+	if err != nil {
+		n = 0
+	}
+	*r = infoRev(n)
+	return nil
 }
 
 func parseInfo(out []byte) ([]xInfoEntry, error) {
@@ -90,6 +104,9 @@ type statusEntry struct {
 	MovedTo   string
 	// ReposChanged: with -u, the item is out of date (repos-status not "none").
 	ReposChanged bool
+	// Collapsed: why an unversioned directory is listed as one entry instead
+	// of its files (set by expandUnversioned; "" when it is not a directory).
+	Collapsed collapseReason
 }
 
 func parseStatus(out []byte) ([]statusEntry, error) {

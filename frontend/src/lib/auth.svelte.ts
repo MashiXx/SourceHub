@@ -1,49 +1,40 @@
 // SVN sign-in: state for <SignInDialog/> and the app-wide auth-retry entry point.
 // Credentials are never stored here — only passed through to api.setCredentials.
 import { api } from './api'
-import { PromptGate, withAuthRetryUsing, type RetryOptions } from './auth-retry'
+import { PromptGate, PromptQueue, withAuthRetryUsing, type QueuedPrompt, type RetryOptions } from './auth-retry'
 
-export interface SignInRequest {
-  repoId: string
-  url: string
-  /** Settles the prompt: true after credentials were stored, false on cancel. */
-  resolve: (ok: boolean) => void
-}
+export type SignInRequest = QueuedPrompt
 
 export const signIn = $state<{ current: SignInRequest | null }>({ current: null })
 
-function ask(repoId: string, url: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    // A dialog replaced by another one counts as cancelled.
-    signIn.current?.resolve(false)
-    signIn.current = { repoId, url, resolve }
-  })
-}
+// One dialog at a time; prompts of other repos wait (FIFO) instead of cancelling the shown one.
+const queue = new PromptQueue((cur) => {
+  signIn.current = cur
+})
 
-const gate = new PromptGate(ask)
+const gate = new PromptGate(queue.ask)
 
 /** Opens the sign-in dialog (shared by concurrent requests for the same repo). */
 export const requestSignIn = gate.request
 
 /** Store credentials for the open request's repo, then close the dialog (throws on failure; dialog stays open). */
 export async function submitSignIn(user: string, pass: string): Promise<void> {
-  const r = signIn.current
+  // The raw queue item: signIn.current is a $state proxy, which settle() would not recognise.
+  const r = queue.current
   if (!r) return
   await api.setCredentials(r.repoId, user, pass)
-  if (signIn.current === r) signIn.current = null
-  r.resolve(true)
+  queue.settle(r, true) // no-op when the tab was closed meanwhile
 }
 
 export function cancelSignIn() {
-  const r = signIn.current
-  signIn.current = null
-  r?.resolve(false)
+  const r = queue.current
+  if (r) queue.settle(r, false)
 }
 
-/** Forget the "user cancelled" memory for a repo (tab closed). */
+/** Tab closed: cancel its shown/queued prompts and forget its "user cancelled" memory. */
 export function forgetSignIn(repoId: string) {
   gate.reset(repoId)
-  if (signIn.current?.repoId === repoId) cancelSignIn()
+  queue.dropRepo(repoId)
 }
 
 /**

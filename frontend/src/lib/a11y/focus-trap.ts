@@ -69,6 +69,14 @@ export function focusTrap(node: HTMLElement, opts: TrapOptions = {}) {
     focusInitial()
   }
 
+  // Content swapped while the dialog is open (e.g. a loading state replaced by the form):
+  // if the focused element was removed, focus fell to <body> — move it to the new content.
+  const mo = new MutationObserver(() => {
+    const a = document.activeElement
+    if (node.isConnected && (!a || a === document.body || !a.isConnected)) focusInitial()
+  })
+  mo.observe(node, { childList: true, subtree: true })
+
   node.addEventListener('keydown', onKey)
   document.addEventListener('focusin', onFocusIn)
   queueMicrotask(focusInitial)
@@ -78,6 +86,7 @@ export function focusTrap(node: HTMLElement, opts: TrapOptions = {}) {
       options = o
     },
     destroy() {
+      mo.disconnect()
       node.removeEventListener('keydown', onKey)
       document.removeEventListener('focusin', onFocusIn)
       // Restore after the DOM settles; skip if something else already took focus deliberately.

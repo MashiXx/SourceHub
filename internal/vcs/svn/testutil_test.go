@@ -115,29 +115,45 @@ func commitAll(t *testing.T, wc, msg string) {
 	sv(t, wc, "commit", "-m", msg)
 }
 
-// recorder wraps a cmdRunner and records each call's args.
+// recorder wraps a cmdRunner and records each call's args and stdin.
 type recorder struct {
-	inner cmdRunner
-	mu    sync.Mutex
-	calls [][]string
-	fail  func(args []string) error // optional injected failure
+	inner  cmdRunner
+	mu     sync.Mutex
+	calls  [][]string
+	stdins [][]byte
+	fail   func(args []string) error // optional injected failure
+	hook   func(args []string)       // optional, runs before the command (may block)
 }
 
 func (r *recorder) Run(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	return r.RunInput(ctx, dir, nil, args...)
+}
+
+func (r *recorder) RunInput(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error) {
 	r.mu.Lock()
 	r.calls = append(r.calls, append([]string{}, args...))
-	fail := r.fail
+	r.stdins = append(r.stdins, append([]byte(nil), stdin...))
+	fail, hook := r.fail, r.hook
 	r.mu.Unlock()
+	if hook != nil {
+		hook(args)
+	}
 	if fail != nil {
 		if err := fail(args); err != nil {
 			return nil, err
 		}
 	}
-	return r.inner.Run(ctx, dir, args...)
+	return r.inner.RunInput(ctx, dir, stdin, args...)
 }
 
 func (r *recorder) all() [][]string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([][]string{}, r.calls...)
+}
+
+func (r *recorder) allStdin() [][]byte {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([][]byte{}, r.stdins...)
 }

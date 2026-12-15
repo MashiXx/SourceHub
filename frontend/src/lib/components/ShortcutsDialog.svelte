@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogT, fadeT } from '../motion'
   // Keyboard Shortcuts: every command from the registry, grouped by menu, with a filter.
   import { Search, X } from '@lucide/svelte'
   import { commandLabel, commands, menus } from '../commands'
@@ -36,9 +37,9 @@
 <svelte:window onkeydown={key} />
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="fixed inset-0 z-50 flex justify-center bg-black/40 pt-[12vh]" onclick={onclose}>
-  <div
-    class="flex h-fit max-h-[min(600px,76vh)] w-[560px] max-w-[92vw] flex-col overflow-hidden rounded-lg border border-line bg-surface-1 shadow-pop"
+<div class="fixed inset-0 z-50 flex justify-center bg-[rgb(12_16_22/0.36)] pt-[12vh]" in:fadeT|global onclick={onclose}>
+  <div in:dialogT|global
+    class="flex h-fit max-h-[min(600px,76vh)] w-[560px] max-w-[92vw] flex-col overflow-hidden rounded-xl border border-line bg-surface-1 shadow-dialog"
     onclick={(e) => e.stopPropagation()}
     role="dialog"
     tabindex="-1"
@@ -57,7 +58,7 @@
       >
     </div>
     <div class="shrink-0 px-3 pt-3 pb-1">
-      <label class="flex h-8 items-center gap-2 rounded-md border border-line bg-surface-2 px-2.5 focus-within:border-accent">
+      <label class="flex h-8 items-center gap-2 rounded-md border border-line-strong bg-surface-1 px-2.5 focus-within:border-focus">
         <Search size={14} class="shrink-0 text-muted" />
         <input
           data-autofocus

@@ -92,6 +92,10 @@ type openedRepo struct {
 	info        RepoInfo
 	repo        vcs.Repository
 	cancelWatch context.CancelFunc
+	// watchErr is the structured watch_failed error once the watcher stopped
+	// ("" while healthy); guarded by App.mu. Kept so a failure that happens
+	// before the frontend registered the tab is still observable (WatchStatus).
+	watchErr string
 }
 
 type App struct {
@@ -369,14 +373,16 @@ func (a *App) open(path string, forced vcs.Kind) (RepoInfo, error) {
 	if a.watch != nil {
 		ctx, cancel := context.WithCancel(a.root)
 		or.cancelWatch = cancel
-		go a.runWatch(ctx, id, root, a.watch)
+		go a.runWatch(ctx, or, a.watch)
 	}
 	return info, nil
 }
 
-// runWatch runs the repo's watcher and emits watch:error if it fails to start
-// or stops (error or panic) while the repo is still open.
-func (a *App) runWatch(ctx context.Context, id, root string, watchFn func(context.Context, string, func(bool)) error) {
+// runWatch runs the repo's watcher; if it fails to start or stops (error or
+// panic) while the repo is still open, it records the failure on the repo
+// (see WatchStatus) and emits watch:error.
+func (a *App) runWatch(ctx context.Context, or *openedRepo, watchFn func(context.Context, string, func(bool)) error) {
+	id, root := or.info.ID, or.info.Root
 	defer recoverLog("watch " + root) // emit callbacks must not crash the app
 	err := callSafe(func() error {
 		return watchFn(ctx, root, func(refs bool) {
@@ -393,7 +399,30 @@ func (a *App) runWatch(ctx context.Context, id, root string, watchFn func(contex
 	if pe, ok := err.(*panicError); ok {
 		detail = fmt.Sprint(pe.v)
 	}
-	a.send(EventWatchError, WatchError{RepoID: id, Error: apperr.New("watch_failed").WithDetail(detail).Error()})
+	msg := apperr.New("watch_failed").WithDetail(detail).Error()
+	a.mu.Lock()
+	open := a.repos[id] == or
+	if open {
+		or.watchErr = msg
+	}
+	a.mu.Unlock()
+	if !open { // closed (or closed and reopened) meanwhile: not this instance's news
+		return
+	}
+	a.send(EventWatchError, WatchError{RepoID: id, Error: msg})
+}
+
+// WatchStatus returns the repo's watcher failure (structured JSON, code
+// "watch_failed") or "" while auto-refresh works or the repo is not open.
+// The frontend checks it right after registering a tab, because a watcher can
+// fail before OpenRepo returns and its watch:error event may arrive first.
+func (a *App) WatchStatus(id string) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if r, ok := a.repos[id]; ok {
+		return r.watchErr
+	}
+	return ""
 }
 
 func containsFold(list []string, s string) bool {

@@ -13,6 +13,7 @@ import (
 	"sourcehub/internal/vcs"
 
 	"sourcehub/internal/apperr"
+	"sourcehub/internal/fsx"
 )
 
 // Status returns branch info and the staged/unstaged change lists.
@@ -217,61 +218,16 @@ func (r *Repo) untrackedNow(ctx context.Context) (map[string]bool, error) {
 
 // refuseLinkedAncestor errors if any directory between the root (exclusive)
 // and t (exclusive) is a symlink, junction or other redirecting reparse point.
-// t itself may be a link: removeTree deletes it as a link.
+// t itself may be a link: removeTree deletes it as a link. The check is not
+// atomic with the deletion (see internal/fsx): it is repeated right before
+// each removeTree to keep the window small.
 func refuseLinkedAncestor(t untrackedTarget) error {
-	parts := strings.Split(t.key, "/")
-	cur := t.root
-	for _, part := range parts[:len(parts)-1] {
-		cur = filepath.Join(cur, part)
-		link, err := isLink(cur)
-		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil // already gone; removeTree is a no-op
-			}
-			return err
-		}
-		if link {
-			return apperr.New("discard_link", "path", t.rel)
-		}
-	}
-	return nil
-}
-
-// removeTree deletes p like os.RemoveAll, except that it never descends into
-// a symlink or junction: those are removed as links, so nothing outside p is
-// touched.
-func removeTree(p string) error {
-	fi, err := os.Lstat(p)
+	link, err := fsx.HasLinkParent(t.root, t.key)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
 		return err
 	}
-	link, err := isLink(p)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		return err
-	}
-	if link || !fi.IsDir() {
-		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		return nil
-	}
-	entries, err := os.ReadDir(p)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	for _, e := range entries {
-		if err := removeTree(filepath.Join(p, e.Name())); err != nil {
-			return err
-		}
-	}
-	if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+	if link {
+		return apperr.New("discard_link", "path", t.rel)
 	}
 	return nil
 }

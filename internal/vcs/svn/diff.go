@@ -8,9 +8,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
+	"sourcehub/internal/execx"
 	"sourcehub/internal/vcs"
 )
 
@@ -152,8 +154,8 @@ func (r *Repo) sideSize(ctx context.Context, s *diffSide) error {
 	case s.base != "":
 		out, err := r.run(ctx, false, "info", "--xml", pegEscape(s.base))
 		if err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
+			if !isAbsent(ctx, err) {
+				return err
 			}
 			s.none = true // unversioned
 			s.size = 0
@@ -177,7 +179,7 @@ func (r *Repo) sideSize(ctx context.Context, s *diffSide) error {
 	case s.url != "":
 		out, err := r.run(ctx, true, "list", "--xml", s.url)
 		if err != nil {
-			if ctx.Err() != nil || isCoded(err) {
+			if !isAbsent(ctx, err) {
 				return err
 			}
 			s.none = true // path absent at that revision
@@ -207,7 +209,7 @@ func (r *Repo) sideRead(ctx context.Context, s diffSide) ([]byte, error) {
 	case s.base != "":
 		out, err := r.run(ctx, false, "cat", "-r", "BASE", pegEscape(s.base))
 		if err != nil {
-			if ctx.Err() != nil {
+			if !isAbsent(ctx, err) {
 				return nil, err
 			}
 			return nil, nil // no BASE text
@@ -216,6 +218,79 @@ func (r *Repo) sideRead(ctx context.Context, s diffSide) ([]byte, error) {
 	default:
 		return r.run(ctx, true, "cat", s.url)
 	}
+}
+
+// absentCodes are the svn error/warning codes meaning "this side does not
+// exist" (an addition or deletion), not a failure:
+//
+//	W155010 / E155010  node not found in the working copy (unversioned)
+//	W160013 / E160013  path not found in the repository at that revision
+//	W200005 / E200005  not under version control
+//	E200009            "some targets don't exist" / "no pristine version"
+//	                   (the summary svn adds after the warnings above)
+//	E195002            no repository location for BASE (added without history)
+//
+// An error carrying any other code (authorization, network, a locked or
+// corrupt WC such as E155037) is not absent.
+var absentCodes = []string{"W155010", "E155010", "W160013", "E160013", "W200005", "E200005", "E200009", "E195002"}
+
+// isAbsent reports whether a diff-side lookup failed only because the side
+// doesn't exist. Cancellation, coded errors (authentication, certificate) and
+// every other failure — network, permission, working-copy corruption or lock
+// — are real errors and must reach the user instead of showing an empty side.
+func isAbsent(ctx context.Context, err error) bool {
+	if err == nil || ctx.Err() != nil || isCoded(err) {
+		return false
+	}
+	var ce *execx.CmdError
+	if !errors.As(err, &ce) {
+		return false
+	}
+	text := ce.Stderr + "\n" + ce.Stdout
+	var other bool
+	for _, line := range strings.Split(text, "\n") {
+		code := svnCode(line)
+		if code == "" {
+			continue
+		}
+		if !slices.Contains(absentCodes, code) {
+			other = true
+		}
+	}
+	if other {
+		return false
+	}
+	for _, c := range absentCodes {
+		if strings.Contains(text, c) {
+			return true
+		}
+	}
+	return false
+}
+
+// svnCode returns the error/warning code of an "svn: E160013: ..." or
+// "svn: warning: W155010: ..." line, or "".
+func svnCode(line string) string {
+	line = strings.TrimSpace(line)
+	if !strings.HasPrefix(line, "svn:") {
+		return ""
+	}
+	for _, f := range strings.Fields(line) {
+		f = strings.TrimSuffix(f, ":")
+		if len(f) == 7 && (f[0] == 'E' || f[0] == 'W') && isDigits(f[1:]) {
+			return f
+		}
+	}
+	return ""
+}
+
+func isDigits(s string) bool {
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return s != ""
 }
 
 // binaryMime reports whether target's svn:mime-type marks it binary (svn's

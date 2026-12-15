@@ -56,6 +56,8 @@ export async function withAuthRetryUsing<T>(
 export class PromptGate {
   private pending = new Map<string, Promise<boolean>>()
   private declined = new Set<string>()
+  /** Bumped by reset so a prompt settled after its tab closed doesn't touch the new state. */
+  private epoch = new Map<string, number>()
 
   constructor(private ask: (repoId: string, url: string) => Promise<boolean>) {}
 
@@ -63,21 +65,77 @@ export class PromptGate {
     const cur = this.pending.get(repoId)
     if (cur) return cur
     if (background && this.declined.has(repoId)) return Promise.resolve(false)
+    const ep = this.epoch.get(repoId) ?? 0
     const p = this.ask(repoId, url).then(
       (ok) => {
+        if ((this.epoch.get(repoId) ?? 0) !== ep) return ok
         if (ok) this.declined.delete(repoId)
         else this.declined.add(repoId)
         return ok
       },
       () => false,
     )
-    const tracked = p.finally(() => this.pending.delete(repoId))
+    const tracked = p.finally(() => {
+      if (this.pending.get(repoId) === tracked) this.pending.delete(repoId)
+    })
     this.pending.set(repoId, tracked)
     return tracked
   }
 
-  /** Forget a repo (tab closed). */
+  /** Forget a repo (tab closed): its pending prompt no longer coalesces or records a cancel. */
   reset(repoId: string) {
     this.declined.delete(repoId)
+    this.pending.delete(repoId)
+    this.epoch.set(repoId, (this.epoch.get(repoId) ?? 0) + 1)
+  }
+}
+
+/** One sign-in prompt waiting in (or shown by) a PromptQueue. */
+export interface QueuedPrompt {
+  repoId: string
+  url: string
+  /** Settles the prompt: true after credentials were stored, false on cancel. */
+  resolve: (ok: boolean) => void
+}
+
+/**
+ * Shows sign-in prompts one at a time, first come first served, across repositories.
+ * A request for another repo waits behind the shown one instead of replacing (and so
+ * cancelling) it; each prompt stays bound to its own repo id. `onChange` receives the
+ * prompt to show (null when none).
+ */
+export class PromptQueue {
+  private items: QueuedPrompt[] = []
+
+  constructor(private onChange: (current: QueuedPrompt | null) => void = () => {}) {}
+
+  /** The prompt currently shown. */
+  get current(): QueuedPrompt | null {
+    return this.items[0] ?? null
+  }
+
+  /** Prompts shown or waiting. */
+  get size(): number {
+    return this.items.length
+  }
+
+  ask = (repoId: string, url: string): Promise<boolean> =>
+    new Promise<boolean>((resolve) => {
+      this.items.push({ repoId, url, resolve })
+      if (this.items.length === 1) this.onChange(this.current)
+    })
+
+  /** Settle `item` (shown or waiting) and show the next one. No-op if it was already settled. */
+  settle(item: QueuedPrompt, ok: boolean) {
+    const i = this.items.indexOf(item)
+    if (i < 0) return
+    this.items.splice(i, 1)
+    item.resolve(ok)
+    if (i === 0) this.onChange(this.current)
+  }
+
+  /** Cancel every prompt of a repo (tab closed); other repos' prompts are kept. */
+  dropRepo(repoId: string) {
+    for (const it of this.items.filter((x) => x.repoId === repoId)) this.settle(it, false)
   }
 }

@@ -2,13 +2,13 @@ package svn
 
 import (
 	"context"
-	"os"
-	"path/filepath"
+	"maps"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
+	"sourcehub/internal/apperr"
 	"sourcehub/internal/vcs"
 )
 
@@ -16,15 +16,22 @@ var committedRe = regexp.MustCompile(`Committed revision (\d+)\.`)
 
 // Commit commits exactly the selected (virtually staged) changes.
 //
-// In one queue job: selected unversioned files are `svn add --parents
-// --depth=empty`-ed (a selected unversioned directory — listed as one entry
-// only when it is empty or holds a nested working copy — is added with
-// --depth=infinity, so its contents are committed too); selected missing
-// files are `svn delete`-d; then `svn commit --depth=empty` runs on the
-// selected paths plus what svn needs with them: added/replaced parent
+// In one queue job, holding the selection lock (Stage/Unstage wait until it
+// ends): selected unversioned paths are `svn add --parents --depth=empty`-ed
+// (an unversioned directory is listed as its files, so only an empty one is
+// added as a directory — and then only the directory itself); selected
+// missing files are `svn delete`-d; then `svn commit --depth=empty` runs on
+// the selected paths plus what svn needs with them: added/replaced parent
 // directories, versioned changes under a selected directory, and a rename's
-// source. If the commit fails the adds/deletes stay scheduled (the paths stay
-// selected). On success the committed paths leave the selection.
+// source.
+//
+// A selected unversioned directory whose contents were not listed — one that
+// is or holds a symlink/junction or a nested .svn/.git, or one over the
+// expansion budget — is refused (svn_commit_unsafe_dir /
+// svn_commit_dir_too_large) before any command that changes the working copy
+// runs. If the commit fails the adds/deletes stay scheduled (the paths stay
+// selected). On success exactly the selection entries the commit used leave
+// the selection (entries re-marked since keep their new version).
 func (r *Repo) Commit(ctx context.Context, message string, amend bool) error {
 	if amend {
 		return ErrAmendUnsupported
@@ -34,15 +41,16 @@ func (r *Repo) Commit(ctx context.Context, message string, amend bool) error {
 	}
 	message = strings.ReplaceAll(message, "\r\n", "\n")
 	return r.write(ctx, func() error {
+		if err := r.lockSelection(ctx); err != nil {
+			return err
+		}
+		defer r.unlockSelection()
 		entries, err := r.localStatus(ctx)
 		if err != nil {
 			return err
 		}
 		r.mu.Lock()
-		sel := make(map[string]bool, len(r.selected))
-		for k := range r.selected {
-			sel[k] = true
-		}
+		sel := maps.Clone(r.selected)
 		r.mu.Unlock()
 
 		var staged []vcs.FileChange
@@ -55,29 +63,34 @@ func (r *Repo) Commit(ctx context.Context, message string, amend bool) error {
 			return ErrNothingSelected
 		}
 		item := itemsByPath(entries)
-		var addFiles, addDirs, del []string
+		collapsed := map[string]collapseReason{}
+		for _, e := range entries {
+			if e.Collapsed != collapseNone {
+				collapsed[e.Path] = e.Collapsed
+			}
+		}
+		var add, del []string
 		for _, c := range staged {
 			switch {
 			case c.Kind == vcs.Untracked:
-				if fi, err := os.Lstat(filepath.Join(r.root, filepath.FromSlash(c.Path))); err == nil && fi.IsDir() {
-					addDirs = append(addDirs, c.Path)
-				} else {
-					addFiles = append(addFiles, c.Path)
+				switch collapsed[c.Path] {
+				case collapseUnsafe:
+					return apperr.New(ErrCommitUnsafeDir.Code, "path", c.Path)
+				case collapseLarge:
+					return apperr.New(ErrCommitDirTooLarge.Code, "path", c.Path, "limit", r.expandBudget)
 				}
+				add = append(add, c.Path)
 			case item[c.Path] == "missing":
 				del = append(del, c.Path)
 			}
 		}
-		if err := r.withTargets(ctx, addFiles, "add", "--parents", "--depth", "empty"); err != nil {
-			return err
-		}
-		if err := r.withTargets(ctx, addDirs, "add", "--parents", "--depth", "infinity"); err != nil {
+		if err := r.withTargets(ctx, add, "add", "--parents", "--depth", "empty"); err != nil {
 			return err
 		}
 		if err := r.withTargets(ctx, del, "delete"); err != nil {
 			return err
 		}
-		if len(addFiles)+len(addDirs)+len(del) > 0 {
+		if len(add)+len(del) > 0 {
 			if entries, err = r.localStatus(ctx); err != nil {
 				return err
 			}
@@ -106,13 +119,12 @@ func (r *Repo) Commit(ctx context.Context, message string, amend bool) error {
 				r.commitRev = n
 			}
 		}
-		for _, c := range staged {
-			delete(r.selected, c.Path)
+		for k, v := range sel {
+			if cur, ok := r.selected[k]; ok && cur == v {
+				delete(r.selected, k)
+			}
 		}
-		for k := range sel {
-			delete(r.selected, k)
-		}
-		r.log = logCache{}
+		r.resetLogLocked()
 		r.mu.Unlock()
 		return nil
 	})

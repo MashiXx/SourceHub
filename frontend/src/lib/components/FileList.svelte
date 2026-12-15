@@ -6,6 +6,8 @@
   import { rangeSelect } from '../views/changes-logic'
   import { t } from '../i18n/index.svelte'
   import { menuKeyIndex } from '../a11y/roving'
+  import { fadeT, popT } from '../motion'
+  import { TriangleAlert } from '@lucide/svelte'
 
   type MenuItem = { label: string; danger?: boolean; run: () => void }
 
@@ -17,6 +19,8 @@
     primaryLabel,
     contextItems,
     label,
+    primaryDisabled = false,
+    flagged = null,
   }: {
     files: FileChange[]
     selected: string | null
@@ -26,6 +30,10 @@
     contextItems?: (fs: FileChange[]) => MenuItem[]
     /** Accessible name of the list (e.g. "Unstaged files"). */
     label?: string
+    /** Primary action (stage/mark) temporarily unavailable, e.g. while a commit runs. */
+    primaryDisabled?: boolean
+    /** Row the last operation failed on (marked with a warning; scrolled to by selecting it). */
+    flagged?: string | null
   } = $props()
 
   const uid = $props.id()
@@ -86,7 +94,7 @@
   }
 
   function primary(fs: FileChange[]) {
-    if (onPrimary && fs.length) onPrimary(fs)
+    if (onPrimary && fs.length && !primaryDisabled) onPrimary(fs)
   }
 
   function key(e: KeyboardEvent) {
@@ -253,7 +261,8 @@
         <span
           class="badge"
           aria-hidden="true"
-          style="color:{changeColor(f.kind)}; background:color-mix(in srgb, {changeColor(f.kind)} 16%, transparent)"
+          data-kind={f.kind}
+          style="color:{changeColor(f.kind)}"
           >{changeLetter(f.kind)}</span
         >
         <span class="min-w-0 flex flex-1 items-baseline gap-1.5 overflow-hidden whitespace-nowrap">
@@ -262,6 +271,9 @@
             <span class="shrink-0 text-muted">→</span>
           {/if}
           <span class="shrink-0 text-fg">{baseName(f.path)}</span>
+          {#if f.path === flagged}
+            <TriangleAlert size={13} class="shrink-0 self-center text-deleted" aria-label={t('fileList.problem')} />
+          {/if}
           {#if f.oldPath && dirName(f.oldPath) !== dir}
             <span class="min-w-0 truncate text-[12px] text-muted">{dirName(f.oldPath) || '/'} → {dir || '/'}</span>
           {:else if dir}
@@ -273,6 +285,7 @@
             type="button"
             class="primary-btn shrink-0"
             tabindex="-1"
+            disabled={primaryDisabled}
             aria-label={t('fileList.primaryNamed', { action: primaryLabel, name: baseName(f.path) })}
             onclick={(e) => {
               e.stopPropagation()
@@ -289,8 +302,10 @@
 {#if menu}
   <div
     bind:this={menuEl}
-    class="ctx fixed z-50 min-w-[168px] rounded-[8px] border border-line bg-surface-1 py-1 shadow-pop"
+    class="ctx fixed z-50 min-w-[168px] origin-top-left rounded-[8px] border border-line bg-surface-1 py-1 shadow-pop"
     style="left:{menu.x}px; top:{menu.y}px"
+    in:popT={{ y: 0 }}
+    out:fadeT
     role="menu"
     tabindex="-1"
     aria-label={label ?? t('fileList.label')}
@@ -318,11 +333,19 @@
     height: 16px;
     flex-shrink: 0;
     border-radius: 4px;
+    background: var(--modified-bg);
     font-family: var(--font-mono);
     font-size: 10px;
-    font-weight: 600;
+    font-weight: 700;
     line-height: 1;
   }
+  /* Semantic fills (contrast-tested against the matching letter color in app.css). */
+  .badge[data-kind='added'] { background: var(--added-bg); }
+  .badge[data-kind='deleted'] { background: var(--deleted-bg); }
+  .badge[data-kind='renamed'],
+  .badge[data-kind='copied'] { background: var(--renamed-bg); }
+  .badge[data-kind='untracked'] { background: var(--untracked-bg); }
+  .badge[data-kind='conflicted'] { background: var(--conflict-bg); }
   .file-list:focus-visible {
     outline: 2px solid var(--focus-ring, var(--accent));
     outline-offset: -2px;
@@ -347,12 +370,15 @@
     padding: 0 8px;
     border-radius: 6px;
     font-size: 11px;
+    font-weight: 500;
     color: var(--text);
-    background: var(--surface-3);
+    background: var(--surface-1);
+    box-shadow: inset 0 0 0 1px var(--border);
   }
   .primary-btn:hover {
     background: var(--button-primary);
     color: var(--button-primary-text);
+    box-shadow: none;
   }
   .primary-btn:focus-visible {
     outline: 2px solid var(--focus-ring, var(--accent));

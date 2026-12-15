@@ -34,3 +34,20 @@ export function firstLineLength(msg: string): number {
   const line = nl < 0 ? msg : msg.slice(0, nl)
   return [...line.replace(/\r$/, '')].length
 }
+
+/** Commit errors that name one selected (marked) row the user must unmark. */
+const ROW_PROBLEM_CODES = new Set(['svn_commit_unsafe_dir', 'svn_commit_dir_too_large'])
+
+/**
+ * Path of the "will commit" row a commit error points at (svn_commit_unsafe_dir /
+ * svn_commit_dir_too_large, params {path}), matched against `files` (a trailing slash on
+ * either side is ignored); null for other errors or when the row is not listed.
+ */
+export function commitProblemPath(code: string | undefined, params: Record<string, unknown>, files: readonly { path: string }[]): string | null {
+  if (!code || !ROW_PROBLEM_CODES.has(code)) return null
+  const p = params.path
+  if (typeof p !== 'string' || !p) return null
+  const norm = (s: string) => s.replace(/\\/g, '/').replace(/\/+$/, '')
+  const want = norm(p)
+  return files.find((f) => norm(f.path) === want)?.path ?? null
+}

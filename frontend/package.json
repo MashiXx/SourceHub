@@ -8,9 +8,13 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "e2e": "playwright test -c e2e/playwright.config.ts",
+    "e2e:update": "playwright test -c e2e/playwright.config.ts visual --update-snapshots",
+    "e2e:perf": "playwright test -c e2e/playwright.config.ts perf"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@sveltejs/vite-plugin-svelte": "^6.0.0",
     "@tailwindcss/vite": "^4.3.5",
     "@tsconfig/svelte": "^5.0.0",

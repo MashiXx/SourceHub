@@ -6,13 +6,17 @@
 /*
  * Design tokens. Two themes built as a pair from one cool slate scale.
  *
- *   chrome     title bar + tab strip (window frame, the darkest/quietest band)
- *   surface-0  sidebar + panel header strips (navigation surfaces)
- *   surface-1  content: lists, diff, dialogs (the brightest / "paper" surface)
- *   surface-2  insets: segmented-control tracks, subtle fills
- *   surface-3  pressed / pills / scrollbar thumbs
+ *   chrome     title bar + tab strip (window frame, the quietest blue-gray band)
+ *   surface-0  toolbar, sidebar, commit footer, welcome backdrop (navigation frame)
+ *   surface-1  content: lists, diff, cards, dialogs, inputs (the "paper" surface)
+ *   surface-2  panel header strips over content (one `border` below), dialog code wells
+ *   surface-3  pressed / pills / secondary buttons / segmented-control tracks
  *   hover      neutral wash for pointer hover on any surface
  *   selection  the one place the accent shows up as a fill (selected rows, active nav)
+ *   *-bg       semantic badge fills behind the matching status letter (added-bg, ...)
+ *
+ * Borders: `border` separates panels; `border-strong` (>= 3:1) outlines controls that must be
+ * identifiable (text inputs, unchecked checkboxes).
  *
  * One accent (slate blue). `--accent` is for text/icons/indicators; `--button-primary` is the fill
  * behind white labels (in dark mode those two must differ to keep both >= 4.5:1).
@@ -21,30 +25,37 @@
  */
 :root, [data-theme="dark"] {
   color-scheme: dark;
-  --chrome: #121519;
-  --surface-0: #171a1f;
-  --surface-1: #1c2027;
-  --surface-2: #22272f;
-  --surface-3: #2b313b;
-  --border: #2c323c;
+  --chrome: #0f1216;
+  --surface-0: #15191e;
+  --surface-1: #1b1f25;
+  --surface-2: #20252c;
+  --surface-3: #2a3039;
+  --border: #2e353f;
   --border-strong: #687486;
   --text: #e4e8ee;
   --text-muted: #9ba5b4;
   --accent: #7ba6f7;
-  --accent-soft: #223452;
+  --accent-soft: #233656;
   --added: #6cc987;
-  --deleted: #f2837f;
+  --deleted: #f58b86;
   --modified: #dcb25b;
   --renamed: #b99cf5;
   --untracked: #9ba5b4;
-  --conflict: #f2837f;
-  --shadow-pop: 0 0 0 1px rgb(0 0 0 / 0.35), 0 10px 28px rgb(0 0 0 / 0.42);
+  --conflict: #f58b86;
+  --added-bg: #1c3125;
+  --deleted-bg: #3a2228;
+  --modified-bg: #352c18;
+  --renamed-bg: #2e2643;
+  --untracked-bg: #272c34;
+  --conflict-bg: #3a2228;
+  --shadow-pop: 0 0 0 1px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.36);
+  --shadow-dialog: 0 0 0 1px rgb(0 0 0 / 0.3), 0 16px 40px rgb(0 0 0 / 0.4);
 
-  --hover: #252a33;
-  --selection: #223452;
+  --hover: #252b33;
+  --selection: #233656;
   --selection-text: #eef2f8;
-  --row-alt: #1f232a;
-  --focus-ring: #6f9cf5;
+  --row-alt: #1e2229;
+  --focus-ring: #7ba6f7;
   --button-primary: #3366d6;
   --button-primary-hover: #3d70e0;
   --button-danger: #c2383f;
@@ -52,11 +63,11 @@
   --button-primary-text: #ffffff;
   --badge-bg: #3366d6;
   --badge-text: #ffffff;
-  --chip-bg: #232831;
-  --chip-border: #353c48;
-  --scrollbar: #394150;
+  --chip-bg: #232830;
+  --chip-border: #3a424e;
+  --scrollbar: #3d4655;
 
-  --diff-gutter: #191c22;
+  --diff-gutter: #181c21;
   --diff-add-line: #19291f;
   --diff-del-line: #2e1d23;
   --diff-add-text: #274a31;
@@ -76,30 +87,37 @@
 
 [data-theme="light"] {
   color-scheme: light;
-  --chrome: #e7ebf0;
-  --surface-0: #f4f6f9;
+  --chrome: #dfe4eb;
+  --surface-0: #edf0f4;
   --surface-1: #ffffff;
-  --surface-2: #eef1f5;
-  --surface-3: #e2e7ee;
-  --border: #dae0e7;
+  --surface-2: #f3f5f8;
+  --surface-3: #e3e8ee;
+  --border: #d2d9e2;
   --border-strong: #7d899a;
   --text: #1a2230;
   --text-muted: #566275;
   --accent: #2b5bd0;
   --accent-soft: #e0e9fb;
   --added: #17703a;
-  --deleted: #c0303b;
+  --deleted: #b42a35;
   --modified: #8a5d00;
   --renamed: #7442c8;
   --untracked: #566275;
   --conflict: #b4262f;
-  --shadow-pop: 0 0 0 1px rgb(26 34 48 / 0.06), 0 10px 28px rgb(26 34 48 / 0.14);
+  --added-bg: #e1f2e6;
+  --deleted-bg: #fbe4e6;
+  --modified-bg: #f7ecd2;
+  --renamed-bg: #efe6fb;
+  --untracked-bg: #eceff3;
+  --conflict-bg: #fbe4e6;
+  --shadow-pop: 0 0 0 1px rgb(26 34 48 / 0.04), 0 6px 20px rgb(26 34 48 / 0.12);
+  --shadow-dialog: 0 0 0 1px rgb(26 34 48 / 0.04), 0 12px 32px rgb(26 34 48 / 0.16);
 
-  --hover: #e8ecf1;
-  --selection: #e0e9fb;
+  --hover: #e7ecf2;
+  --selection: #dce7fb;
   --selection-text: #1a2230;
   --row-alt: #f8f9fb;
-  --focus-ring: #3a6be0;
+  --focus-ring: #2b5bd0;
   --button-primary: #2b5bd0;
   --button-primary-hover: #244fbb;
   --button-danger: #b92d38;
@@ -108,10 +126,10 @@
   --badge-bg: #2b5bd0;
   --badge-text: #ffffff;
   --chip-bg: #f1f4f7;
-  --chip-border: #d5dbe3;
-  --scrollbar: #c9d0da;
+  --chip-border: #cfd6df;
+  --scrollbar: #bcc5d1;
 
-  --diff-gutter: #f7f8fa;
+  --diff-gutter: #f5f7f9;
   --diff-add-line: #e6f4ea;
   --diff-del-line: #fdeced;
   --diff-add-text: #bfe5c9;
@@ -164,11 +182,12 @@
   --color-chip: var(--chip-bg);
   --color-chip-line: var(--chip-border);
   --shadow-pop: var(--shadow-pop);
+  --shadow-dialog: var(--shadow-dialog);
 }
 
 /* Type scale (13px UI base, Windows-native density):
- *   11px  section labels (uppercase), tiny badges
- *   12px  metadata, captions, secondary text in rows
+ *   11px  sidebar group labels (uppercase), tiny badges
+ *   12px  metadata, panel captions, secondary text in rows
  *   13px  body / rows / menus
  *   14px  emphasized titles (commit subject)
  *   20px  welcome title
@@ -179,6 +198,36 @@
   --fs-body: 13px;
   --fs-title: 14px;
   --fs-display: 20px;
+}
+
+/* Motion: short, calm, no bounce. JS transitions read the same tokens via src/lib/motion.ts. */
+:root {
+  --dur-fast: 120ms;
+  --dur: 180ms;
+  --dur-slow: 240ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur: 0ms;
+    --dur-slow: 0ms;
+  }
+}
+
+/* Hover/press/focus feedback eases instead of snapping. Lower specificity (:where) and the base layer,
+ * so any component rule can override. List rows (options/rows inside virtual lists) only ease while
+ * hovered: recycled rows must never animate their selection state in on mount/scroll. */
+@layer base {
+  :where(button, a, summary, label, [role="tab"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], input, textarea, select) {
+    transition-property: background-color, color, border-color, box-shadow, opacity;
+    transition-duration: var(--dur-fast);
+    transition-timing-function: var(--ease-out);
+  }
+  :where([role="option"], [role="row"]):hover {
+    transition: background-color var(--dur-fast) var(--ease-out);
+  }
 }
 
 html, body, #app {
@@ -211,12 +260,39 @@ textarea:focus-visible, input:not([type="checkbox"], [type="radio"]):focus-visib
 
 ::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 
-.section-header {
-  font-size: var(--fs-label);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-muted);
+/* Component classes live in the components layer so Tailwind utilities on the same element win. */
+@layer components {
+  /* Panel caption (header strips, column headers, dialog groups): 12px sentence case. */
+  .section-header {
+    font-size: var(--fs-meta);
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+  /* Small uppercase group label, used only for the sidebar's collapsible sections. */
+  .section-label {
+    font-size: var(--fs-label);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+  }
+
+  /* Panel header strip: surface-2 over content, one border below, 30px. */
+  /* Short opacity-only entrance. Restarts whenever an element leaves display:none, so it also
+   * crossfades tab and view switches (which toggle `hidden`). */
+  .fade-in {
+    animation: sh-fade-in var(--dur-fast) var(--ease-out);
+  }
+
+  .panel-head {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 8px;
+    height: 30px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+  }
 }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -224,6 +300,13 @@ textarea:focus-visible, input:not([type="checkbox"], [type="radio"]):focus-visib
 ::-webkit-scrollbar-thumb:hover { background: var(--border-strong); border: 2px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-corner { background: transparent; }
+
+@keyframes sh-fade-in {
+  from { opacity: 0; }
+}
+@keyframes sh-pop {
+  from { transform: scale(0.7); opacity: 0.3; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }

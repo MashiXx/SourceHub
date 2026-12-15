@@ -731,3 +731,88 @@ func TestBoundErrorsAreStructured(t *testing.T) {
 		t.Fatalf("OpenRepoAs = %v", err)
 	}
 }
+
+// A watcher that fails before OpenRepo returns must stay observable: the
+// failure is stored on the repo and returned by WatchStatus, even if the
+// frontend missed the watch:error event (it had not registered the tab yet).
+func TestWatchStatusImmediateFailure(t *testing.T) {
+	a, rec, _, _ := newTestApp(t)
+	a.watch = func(ctx context.Context, root string, onChange func(bool)) error {
+		return errors.New("instant failure")
+	}
+	dir := makeRepoDir(t, ".git")
+	info, err := a.OpenRepo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := rec.next(t); e.name != EventWatchError {
+		t.Fatalf("event = %+v", e)
+	}
+	ws := a.WatchStatus(info.ID)
+	if wireCode(t, ws) != "watch_failed" || !strings.Contains(ws, "instant failure") {
+		t.Fatalf("WatchStatus = %q", ws)
+	}
+	if a.WatchStatus("nope") != "" {
+		t.Fatal("unknown repo must report no watch error")
+	}
+
+	// Close forgets the failure; a reopen with a healthy watcher reports none.
+	a.CloseRepo(info.ID)
+	if ws := a.WatchStatus(info.ID); ws != "" {
+		t.Fatalf("after close WatchStatus = %q", ws)
+	}
+	started := make(chan struct{})
+	a.watch = func(ctx context.Context, root string, onChange func(bool)) error {
+		close(started)
+		<-ctx.Done()
+		return nil
+	}
+	info2, err := a.OpenRepo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	if ws := a.WatchStatus(info2.ID); ws != "" {
+		t.Fatalf("healthy reopen WatchStatus = %q", ws)
+	}
+}
+
+// A watcher of a closed-and-reopened repo that fails late must not mark the
+// new instance as failed nor emit watch:error for it.
+func TestWatchStaleFailureIgnoredAfterReopen(t *testing.T) {
+	a, rec, _, _ := newTestApp(t)
+	release := make(chan struct{})
+	first := true
+	var mu sync.Mutex
+	a.watch = func(ctx context.Context, root string, onChange func(bool)) error {
+		mu.Lock()
+		isFirst := first
+		first = false
+		mu.Unlock()
+		if isFirst {
+			<-release // ignores ctx: simulates a watcher that fails while closing
+			return errors.New("late failure")
+		}
+		<-ctx.Done()
+		return nil
+	}
+	dir := makeRepoDir(t, ".git")
+	info, err := a.OpenRepo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.CloseRepo(info.ID)
+	info2, err := a.OpenRepo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	select {
+	case e := <-rec.ch:
+		t.Fatalf("unexpected event %+v", e)
+	case <-time.After(200 * time.Millisecond):
+	}
+	if ws := a.WatchStatus(info2.ID); ws != "" {
+		t.Fatalf("WatchStatus = %q", ws)
+	}
+}

@@ -202,3 +202,13 @@ export function checkoutTarget(picked: string, url: string): string {
   const sep = base.includes('/') && !base.includes('\\') ? '/' : '\\'
   return `${base}${sep}${name}`
 }
+
+/**
+ * Toast detail after an SVN "check for updates": the count is of out-of-date items
+ * (files/folders), not revisions — one revision can touch many files. Returns
+ * [key, n] for tn(); null for other repos/ops.
+ */
+export function updateCheckSummary(repo: RepoLike | undefined | null, kind: string, behind: number | undefined): [string, number] | null {
+  if (repoKind(repo) !== 'svn' || kind !== 'fetch' || behind === undefined) return null
+  return behind > 0 ? ['ops.svn.updatesFound', behind] : ['ops.svn.upToDate', 0]
+}

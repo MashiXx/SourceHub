@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"reflect"
 	"strings"
@@ -24,6 +25,12 @@ func TestHelperProcess(t *testing.T) {
 	case "stdout":
 		fmt.Fprint(os.Stdout, "U  x.txt\nA  y.txt\n")
 		fmt.Fprint(os.Stderr, "warn\n")
+		os.Exit(0)
+	case "echo-stdin":
+		b, _ := io.ReadAll(os.Stdin)
+		for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+			fmt.Fprintln(os.Stdout, "in:"+l)
+		}
 		os.Exit(0)
 	case "sleep":
 		time.Sleep(10 * time.Second)
@@ -77,6 +84,22 @@ func TestStreamStdout(t *testing.T) {
 	}
 	if !reflect.DeepEqual(lines, []string{"U  x.txt", "A  y.txt"}) {
 		t.Fatalf("got %q", lines)
+	}
+}
+
+func TestStreamStdoutInput(t *testing.T) {
+	var lines []string
+	err := helper("echo-stdin").StreamStdoutInput(context.Background(), "", []byte("secret\nb\n"),
+		func(l string) { lines = append(lines, l) }, "-test.run=TestHelperProcess")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(lines, []string{"in:secret", "in:b"}) {
+		t.Fatalf("got %q", lines)
+	}
+	out, err := helper("echo-stdin").RunInput(context.Background(), "", []byte("x\n"), "-test.run=TestHelperProcess")
+	if err != nil || strings.TrimSpace(string(out)) != "in:x" {
+		t.Fatalf("RunInput %q %v", out, err)
 	}
 }
 

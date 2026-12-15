@@ -3,8 +3,8 @@
   import { api, errText, type RepoInfo } from '../api'
   import { refresh, ui } from '../state.svelte'
   import { toast } from '../toast.svelte'
-  import { firstLineLength } from './changes-logic'
-  import { t } from '../i18n/index.svelte'
+  import { commitProblemPath, firstLineLength } from './changes-logic'
+  import { errorCode, errorParams, t } from '../i18n/index.svelte'
   import { repoCaps } from '../vcs-ui'
   import { withAuthRetry } from '../auth.svelte'
 
@@ -56,6 +56,9 @@
   async function commit() {
     if (!canCommit) return
     busy = true
+    const id = repo.id
+    ui.committing[id] = true // mark/unmark is off until the commit ends (the backend would block)
+    ui.commitProblem[id] = undefined
     try {
       const msg = message
       const am = amend && canAmend
@@ -65,10 +68,15 @@
       amend = false
       toast('success', t('commit.done'))
     } catch (err) {
-      toast('error', t('commit.failed'), errText(err))
+      const msg = errText(err)
+      toast('error', t('commit.failed'), msg)
+      // A folder that can't be committed safely: point at its row so the user can unmark it.
+      const bad = commitProblemPath(errorCode(msg), errorParams(msg), ui.status[id]?.staged ?? [])
+      if (bad) ui.commitProblem[id] = bad
     } finally {
       busy = false
-      refresh(repo.id)
+      ui.committing[id] = false
+      refresh(id)
     }
   }
 
@@ -80,7 +88,7 @@
   }
 </script>
 
-<div class="flex h-full flex-col gap-2 bg-surface-0 p-2">
+<div class="flex h-full flex-col gap-2 bg-surface-2 p-2">
   <div class="relative min-h-0 flex-1">
     <textarea
       class="h-full w-full resize-none rounded-[6px] border border-line bg-surface-1 px-2.5 pb-5 pt-2 text-[13px] leading-[18px] text-fg shadow-[inset_0_-1px_0_var(--border-strong)] placeholder:text-muted focus:shadow-none"

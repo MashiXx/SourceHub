@@ -1,0 +1,61 @@
+// Typed access to the Go backend (Wails bindings) and backend events.
+import * as App from '../../wailsjs/go/app/App'
+import type { app, settings, vcs } from '../../wailsjs/go/models'
+import { EventsOn, BrowserOpenURL } from '../../wailsjs/runtime/runtime'
+
+export type RepoInfo = app.RepoInfo
+export type GitInfo = app.GitInfo
+export type RecentRepo = settings.RecentRepo
+export type Settings = settings.Settings
+export type Status = vcs.Status
+export type FileChange = vcs.FileChange
+export type Commit = vcs.Commit
+export type Branch = vcs.Branch
+export type DiffRequest = vcs.DiffRequest
+export type FileDiff = vcs.FileDiff
+export type ChangeKind =
+  | 'modified' | 'added' | 'deleted' | 'renamed' | 'copied' | 'typechange' | 'untracked' | 'conflicted'
+
+export type OpKind = 'fetch' | 'pull' | 'push'
+export interface OpProgress { opId: string; repoId: string; line: string }
+export interface OpDone { opId: string; repoId: string; kind: OpKind; error: string }
+export interface RepoChanged { repoId: string }
+
+export const api = {
+  gitInfo: () => App.GitInfo(),
+  pickFolder: () => App.PickFolder(),
+  openRepo: (path: string) => App.OpenRepo(path),
+  openRepoAs: (path: string, kind: 'git' | 'svn') => App.OpenRepoAs(path, kind),
+  closeRepo: (id: string) => App.CloseRepo(id),
+  restoreTabs: () => App.RestoreTabs(),
+  recentRepos: () => App.RecentRepos(),
+  getSettings: () => App.GetSettings(),
+  setTheme: (t: 'system' | 'dark' | 'light') => App.SetTheme(t),
+  status: (id: string) => App.Status(id),
+  stage: (id: string, paths: string[]) => App.Stage(id, paths),
+  unstage: (id: string, paths: string[]) => App.Unstage(id, paths),
+  discard: (id: string, changes: FileChange[]) => App.Discard(id, changes as any),
+  commit: (id: string, message: string, amend: boolean) => App.Commit(id, message, amend),
+  headMessage: (id: string) => App.HeadMessage(id),
+  log: (id: string, skip: number, limit: number) => App.Log(id, { skip, limit } as any),
+  commitFiles: (id: string, hash: string) => App.CommitFiles(id, hash),
+  fileDiff: (id: string, req: { path: string; oldPath?: string; staged?: boolean; commit?: string }) =>
+    App.FileDiff(id, { path: req.path, oldPath: req.oldPath ?? '', staged: !!req.staged, commit: req.commit ?? '' } as any),
+  branches: (id: string) => App.Branches(id),
+  startFetch: (id: string) => App.StartFetch(id),
+  startPull: (id: string, rebase: boolean) => App.StartPull(id, rebase),
+  startPush: (id: string, forceWithLease: boolean) => App.StartPush(id, forceWithLease),
+  cancelOp: (opId: string) => App.CancelOp(opId),
+  openURL: (url: string) => BrowserOpenURL(url),
+}
+
+export function onEvent<T>(name: 'op:progress' | 'op:done' | 'repo:changed', cb: (p: T) => void): () => void {
+  return EventsOn(name, (p: T) => cb(p))
+}
+
+/** Error text from a rejected Wails call (Go errors arrive as strings). */
+export function errText(e: unknown): string {
+  if (typeof e === 'string') return e
+  if (e instanceof Error) return e.message
+  return String(e)
+}

@@ -2,11 +2,12 @@
   import { GitBranch, Plus, X } from '@lucide/svelte'
   import { closeTab, openFolderDialog, ui } from '../state.svelte'
   import type { RepoInfo } from '../api'
+  import { t as tr } from '../i18n/index.svelte'
 
   function branchLabel(id: string): { text: string; kind: 'branch' | 'detached' | 'empty' | 'none' } {
     const s = ui.status[id]
     if (!s) return { text: '', kind: 'none' }
-    if (s.noCommits) return { text: s.branch ? `${s.branch} · chưa có commit` : 'chưa có commit', kind: 'empty' }
+    if (s.noCommits) return { text: s.branch ? `${s.branch} · ${tr('tabs.noCommits')}` : tr('tabs.noCommits'), kind: 'empty' }
     if (s.detached || !s.branch) return { text: s.headShort || 'HEAD', kind: 'detached' }
     return { text: s.branch, kind: 'branch' }
   }
@@ -56,8 +57,8 @@
           class="ml-auto grid size-5 shrink-0 place-items-center rounded text-muted hover:bg-surface-3 hover:text-fg {active
             ? ''
             : 'invisible group-hover:visible'}"
-          title="Đóng tab (Ctrl+W)"
-          aria-label="Đóng tab {t.name}"
+          title={tr('tabs.close')}
+          aria-label={tr('tabs.closeNamed', { name: t.name })}
           onclick={(e) => {
             e.stopPropagation()
             closeTab(t.id)
@@ -70,8 +71,8 @@
   </div>
   <button
     class="relative z-10 my-1 ml-1 grid w-7 shrink-0 place-items-center rounded-md text-muted hover:bg-surface-2 hover:text-fg"
-    title="Mở thư mục… (Ctrl+O)"
-    aria-label="Mở thư mục"
+    title={tr('tabs.openFolder')}
+    aria-label={tr('tabs.openFolderAria')}
     onclick={openFolderDialog}
   >
     <Plus size={16} />

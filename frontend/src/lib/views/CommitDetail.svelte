@@ -4,6 +4,7 @@
   import { api, errText, type Commit, type FileChange, type FileDiff, type RepoInfo } from '../api'
   import { fullDateTime } from '../format'
   import { toast } from '../toast.svelte'
+  import { t, translateError } from '../i18n/index.svelte'
   import SplitPane from '../components/SplitPane.svelte'
   import FileList from '../components/FileList.svelte'
   import DiffView from '../components/DiffView.svelte'
@@ -63,7 +64,7 @@
       } catch (e) {
         if (g === diffGen) {
           diff = null
-          toast('error', 'Không tải được diff', errText(e))
+          toast('error', t('diff.loadFailed'), errText(e))
         }
       } finally {
         if (g === diffGen) diffLoading = false
@@ -78,7 +79,7 @@
       copied = true
       setTimeout(() => (copied = false), 1200)
     } catch (e) {
-      toast('error', 'Không sao chép được', errText(e))
+      toast('error', t('history.copyFailed'), errText(e))
     }
   }
 
@@ -88,7 +89,7 @@
 {#snippet filesPane()}
   <div class="flex h-full flex-col bg-surface-1">
     {#if filesError}
-      <div class="p-3 text-[12px] text-deleted select-text">{filesError}</div>
+      <div class="p-3 text-[12px] text-deleted select-text">{translateError(filesError)}</div>
     {:else}
       <FileList {files} selected={selectedPath} onSelect={(f: FileChange) => (selectedPath = f.path)} />
     {/if}
@@ -100,7 +101,7 @@
 {/snippet}
 
 {#if !commit}
-  <div class="flex h-full items-center justify-center bg-surface-1 text-muted">Chọn một commit để xem chi tiết</div>
+  <div class="flex h-full items-center justify-center bg-surface-1 text-muted">{t('history.selectCommit')}</div>
 {:else}
   <div class="flex h-full min-h-0 flex-col bg-surface-1">
     <div class="shrink-0 border-b border-line px-3 pt-2.5 pb-2">
@@ -118,7 +119,7 @@
           <span class="font-mono text-[11.5px] text-fg/90 select-text">{commit.hash}</span>
           <button
             class="grid h-5 w-5 place-items-center rounded-[4px] text-muted hover:bg-surface-3 hover:text-fg"
-            title="Sao chép mã commit"
+            title={t('history.copyHash')}
             onclick={copyHash}
           >
             {#if copied}<Check size={12} class="text-added" />{:else}<Copy size={12} />{/if}
@@ -126,7 +127,7 @@
         </span>
         {#if commit.parents?.length}
           <span class="flex items-center gap-1">
-            {commit.parents.length > 1 ? 'Cha (merge):' : 'Cha:'}
+            {commit.parents.length > 1 ? t('history.parentsMerge') : t('history.parent')}
             {#each commit.parents as p (p)}
               <span class="font-mono text-[11.5px] text-fg/90 select-text" title={p}>{p.slice(0, 7)}</span>
             {/each}

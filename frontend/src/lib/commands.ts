@@ -1,0 +1,460 @@
+// Single command registry used by the menu bar, the global keyboard handler and the
+// Keyboard Shortcuts dialog. Labels are i18n keys (see i18n/menu-messages.ts).
+import { tick } from 'svelte'
+import * as Runtime from '../../wailsjs/runtime/runtime'
+import { api, errText } from './api'
+import { dialog } from './dialogs.svelte'
+import { diffMode, setDiffMode } from './diff-mode.svelte'
+import { i18n, t, type Lang } from './i18n/index.svelte'
+import { activeRepo, applyTheme, closeTab, openFolderDialog, refresh, setLanguage, startOp, ui } from './state.svelte'
+import { toast } from './toast.svelte'
+
+export type MenuId = 'file' | 'edit' | 'view' | 'repo' | 'window' | 'help'
+
+export interface Command {
+  id: string
+  labelKey: string
+  /** Overrides t(labelKey) for the menu (e.g. "Maximize" vs "Restore"). */
+  label?: () => string
+  /** Display form, e.g. "Ctrl+Shift+K". Matched by matchShortcut. */
+  shortcut?: string
+  /** Shown in menus/dialog but left to the browser/OS (Ctrl+C in an input, …). */
+  native?: boolean
+  /** Radio item (check mark column shows a dot-like check when checked). */
+  radio?: boolean
+  group: MenuId
+  run: () => void | Promise<void>
+  enabled?: () => boolean
+  checked?: () => boolean
+}
+
+// ---------------------------------------------------------------- host hooks
+
+/** Hooks filled in by App.svelte / TitleBar.svelte (things that live in components). */
+export const host = {
+  showShortcuts: () => {},
+  showAbout: () => {},
+  /** True while one of the app's own modal dialogs (shortcuts/about) is open. */
+  modalOpen: () => false,
+  maximised: false,
+}
+
+/** Element that had focus when a menu was opened (Edit menu acts on it). */
+export const editTarget: { el: Element | null; selection: string } = { el: null, selection: '' }
+
+export function rememberFocus() {
+  editTarget.el = document.activeElement
+  editTarget.selection = window.getSelection?.()?.toString() ?? ''
+}
+
+// ---------------------------------------------------------------- runtime helpers
+
+/** Calls a Wails window runtime function; ignores the error when the runtime is missing (plain browser). */
+function win<T>(fn: () => T): T | undefined {
+  try {
+    return fn()
+  } catch (e) {
+    console.warn('window runtime unavailable', e)
+    return undefined
+  }
+}
+
+export const windowCtl = {
+  minimise: () => win(() => Runtime.WindowMinimise()),
+  toggleMaximise: () => win(() => Runtime.WindowToggleMaximise()),
+  close: () => win(() => Runtime.Quit()),
+  isMaximised: async () => (await win(() => Runtime.WindowIsMaximised())) ?? false,
+  setTitle: (s: string) => win(() => Runtime.WindowSetTitle(s)),
+  toggleFullscreen: async () => {
+    const fs = await win(() => Runtime.WindowIsFullscreen())
+    win(() => (fs ? Runtime.WindowUnfullscreen() : Runtime.WindowFullscreen()))
+  },
+}
+
+async function copyText(s: string): Promise<void> {
+  try {
+    if ((window as any).runtime?.ClipboardSetText && (await Runtime.ClipboardSetText(s))) return
+  } catch {
+    /* fall through */
+  }
+  await navigator.clipboard.writeText(s)
+}
+
+async function readText(): Promise<string> {
+  try {
+    if ((window as any).runtime?.ClipboardGetText) return await Runtime.ClipboardGetText()
+  } catch {
+    /* fall through */
+  }
+  return navigator.clipboard.readText()
+}
+
+// ---------------------------------------------------------------- zoom
+
+export const ZOOM_STEPS = [0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5]
+const ZOOM_KEY = 'sh.zoom'
+
+export function currentZoom(): number {
+  const z = parseFloat(document.documentElement.style.zoom || '1')
+  return Number.isFinite(z) && z > 0 ? z : 1
+}
+
+export function setZoom(z: number) {
+  const v = Math.min(1.5, Math.max(0.8, Math.round(z * 100) / 100))
+  document.documentElement.style.zoom = v === 1 ? '' : String(v)
+  try {
+    localStorage.setItem(ZOOM_KEY, String(v))
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+export function applyStoredZoom() {
+  const z = parseFloat(localStorage.getItem(ZOOM_KEY) ?? '1')
+  if (Number.isFinite(z) && z !== 1) setZoom(z)
+}
+
+function stepZoom(dir: 1 | -1) {
+  const z = currentZoom()
+  const next = dir > 0 ? ZOOM_STEPS.find((s) => s > z + 0.001) : [...ZOOM_STEPS].reverse().find((s) => s < z - 0.001)
+  if (next !== undefined) setZoom(next)
+}
+
+// ---------------------------------------------------------------- helpers
+
+const repoId = () => activeRepo()?.id ?? null
+const hasRepo = () => !!repoId()
+const idle = () => {
+  const id = repoId()
+  return !!id && !ui.ops[id]
+}
+
+function cycleTab(step: number) {
+  const n = ui.tabs.length
+  if (n < 2) return
+  const i = ui.tabs.findIndex((t) => t.id === ui.activeId)
+  ui.activeId = ui.tabs[(i + step + n) % n].id
+}
+
+function pullMode(): 'merge' | 'rebase' {
+  try {
+    return localStorage.getItem('sh.pullMode') === 'rebase' ? 'rebase' : 'merge'
+  } catch {
+    return 'merge'
+  }
+}
+
+async function op(kind: 'fetch' | 'pull' | 'push') {
+  const id = repoId()
+  if (!id) return
+  try {
+    await startOp(id, kind, kind === 'pull' ? { rebase: pullMode() === 'rebase' } : {})
+  } catch (e) {
+    toast('error', t('menu.err.op', { name: kind[0].toUpperCase() + kind.slice(1) }), errText(e))
+  }
+}
+
+async function stageAll(stage: boolean) {
+  const id = repoId()
+  const s = id ? ui.status[id] : undefined
+  if (!id || !s) return
+  const paths = (stage ? s.unstaged : s.staged)?.map((f) => f.path) ?? []
+  if (!paths.length) return
+  try {
+    await (stage ? api.stage(id, paths) : api.unstage(id, paths))
+  } catch (e) {
+    toast('error', t(stage ? 'menu.err.stage' : 'menu.err.unstage'), errText(e))
+  } finally {
+    await refresh(id)
+  }
+}
+
+async function focusCommit() {
+  const id = repoId()
+  if (!id) return
+  ui.view[id] = 'changes'
+  await tick()
+  requestAnimationFrame(() => {
+    const el = [...document.querySelectorAll<HTMLElement>('[data-commit-message]')].find((e) => e.offsetParent !== null)
+    el?.focus()
+  })
+}
+
+function isEditable(el: Element | null): el is HTMLElement {
+  if (!el) return false
+  if (el instanceof HTMLTextAreaElement) return !el.readOnly && !el.disabled
+  if (el instanceof HTMLInputElement) {
+    const textTypes = ['text', 'search', 'url', 'tel', 'email', 'password', 'number', '']
+    return textTypes.includes(el.type) && !el.readOnly && !el.disabled
+  }
+  return (el as HTMLElement).isContentEditable
+}
+
+const canEdit = () => isEditable(editTarget.el)
+
+async function edit(cmd: 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll') {
+  const el = editTarget.el as HTMLElement | null
+  if (cmd === 'copy' && !isEditable(el)) {
+    if (editTarget.selection) await copyText(editTarget.selection).catch(() => {})
+    return
+  }
+  if (!isEditable(el)) return
+  el.focus()
+  if (cmd === 'paste') {
+    try {
+      const text = await readText()
+      if (text) document.execCommand('insertText', false, text)
+    } catch (e) {
+      toast('error', t('menu.err.paste'), errText(e))
+    }
+    return
+  }
+  document.execCommand(cmd)
+}
+
+async function repoAction(kind: 'explorer' | 'terminal' | 'copy') {
+  const r = activeRepo()
+  if (!r) return
+  try {
+    if (kind === 'explorer') await api.openInExplorer(r.id)
+    else if (kind === 'terminal') await api.openInTerminal(r.id)
+    else {
+      await copyText(r.root)
+      toast('success', t('menu.toast.pathCopied'), r.root)
+    }
+  } catch (e) {
+    toast('error', t(`menu.err.${kind}`), errText(e))
+  }
+}
+
+function setThemeCmd(th: 'system' | 'dark' | 'light') {
+  applyTheme(th)
+  api.setTheme(th).catch((e) => console.warn('setTheme failed', errText(e)))
+}
+
+// ---------------------------------------------------------------- registry
+
+export const commands: Command[] = [
+  // File
+  { id: 'file.open', group: 'file', labelKey: 'cmd.file.open', shortcut: 'Ctrl+O', run: openFolderDialog },
+  { id: 'file.closeTab', group: 'file', labelKey: 'cmd.file.closeTab', shortcut: 'Ctrl+W', enabled: hasRepo, run: () => { const id = repoId(); if (id) closeTab(id) } },
+  { id: 'file.exit', group: 'file', labelKey: 'cmd.file.exit', shortcut: 'Alt+F4', run: windowCtl.close },
+
+  // Edit — shortcuts are handled natively by the focused input.
+  { id: 'edit.undo', group: 'edit', labelKey: 'cmd.edit.undo', shortcut: 'Ctrl+Z', native: true, enabled: canEdit, run: () => edit('undo') },
+  { id: 'edit.redo', group: 'edit', labelKey: 'cmd.edit.redo', shortcut: 'Ctrl+Y', native: true, enabled: canEdit, run: () => edit('redo') },
+  { id: 'edit.cut', group: 'edit', labelKey: 'cmd.edit.cut', shortcut: 'Ctrl+X', native: true, enabled: canEdit, run: () => edit('cut') },
+  { id: 'edit.copy', group: 'edit', labelKey: 'cmd.edit.copy', shortcut: 'Ctrl+C', native: true, enabled: () => canEdit() || !!editTarget.selection, run: () => edit('copy') },
+  { id: 'edit.paste', group: 'edit', labelKey: 'cmd.edit.paste', shortcut: 'Ctrl+V', native: true, enabled: canEdit, run: () => edit('paste') },
+  { id: 'edit.selectAll', group: 'edit', labelKey: 'cmd.edit.selectAll', shortcut: 'Ctrl+A', native: true, enabled: canEdit, run: () => edit('selectAll') },
+
+  // View
+  { id: 'view.changes', group: 'view', labelKey: 'cmd.view.changes', shortcut: 'Ctrl+1', radio: true, enabled: hasRepo, checked: () => !!repoId() && (ui.view[repoId()!] ?? 'changes') === 'changes', run: () => { const id = repoId(); if (id) ui.view[id] = 'changes' } },
+  { id: 'view.history', group: 'view', labelKey: 'cmd.view.history', shortcut: 'Ctrl+2', radio: true, enabled: hasRepo, checked: () => !!repoId() && ui.view[repoId()!] === 'history', run: () => { const id = repoId(); if (id) ui.view[id] = 'history' } },
+  ...(['system', 'dark', 'light'] as const).map((th): Command => ({
+    id: `view.theme.${th}`, group: 'view', labelKey: `cmd.view.theme.${th}`, radio: true, checked: () => ui.theme === th, run: () => setThemeCmd(th),
+  })),
+  ...(['vi', 'en'] as Lang[]).map((l): Command => ({
+    id: `view.lang.${l}`, group: 'view', labelKey: `cmd.view.lang.${l}`, radio: true, checked: () => i18n.lang === l, run: () => setLanguage(l),
+  })),
+  ...(['split', 'unified'] as const).map((m): Command => ({
+    id: `view.diff.${m}`, group: 'view', labelKey: `cmd.view.diff.${m}`, radio: true, checked: () => diffMode.value === m, run: () => setDiffMode(m),
+  })),
+  { id: 'view.zoomIn', group: 'view', labelKey: 'cmd.view.zoomIn', shortcut: 'Ctrl+=', run: () => stepZoom(1) },
+  { id: 'view.zoomOut', group: 'view', labelKey: 'cmd.view.zoomOut', shortcut: 'Ctrl+-', run: () => stepZoom(-1) },
+  { id: 'view.zoomReset', group: 'view', labelKey: 'cmd.view.zoomReset', shortcut: 'Ctrl+0', run: () => setZoom(1) },
+  { id: 'view.fullscreen', group: 'view', labelKey: 'cmd.view.fullscreen', shortcut: 'F11', run: windowCtl.toggleFullscreen },
+  { id: 'view.refresh', group: 'view', labelKey: 'cmd.view.refresh', shortcut: 'F5', enabled: hasRepo, run: () => { const id = repoId(); if (id) { ui.version[id] = (ui.version[id] ?? 0) + 1; refresh(id) } } },
+
+  // Repository
+  { id: 'repo.fetch', group: 'repo', labelKey: 'cmd.repo.fetch', shortcut: 'Ctrl+Shift+F', enabled: idle, run: () => op('fetch') },
+  { id: 'repo.pull', group: 'repo', labelKey: 'cmd.repo.pull', label: () => `${t('cmd.repo.pull')} (${pullMode()})`, shortcut: 'Ctrl+Shift+L', enabled: idle, run: () => op('pull') },
+  { id: 'repo.push', group: 'repo', labelKey: 'cmd.repo.push', shortcut: 'Ctrl+Shift+K', enabled: idle, run: () => op('push') },
+  { id: 'repo.stageAll', group: 'repo', labelKey: 'cmd.repo.stageAll', shortcut: 'Ctrl+Shift+S', enabled: () => idle() && !!ui.status[repoId()!]?.unstaged?.length, run: () => stageAll(true) },
+  { id: 'repo.unstageAll', group: 'repo', labelKey: 'cmd.repo.unstageAll', shortcut: 'Ctrl+Shift+U', enabled: () => idle() && !!ui.status[repoId()!]?.staged?.length, run: () => stageAll(false) },
+  { id: 'repo.commit', group: 'repo', labelKey: 'cmd.repo.commit', shortcut: 'Ctrl+Shift+C', enabled: idle, run: focusCommit },
+  { id: 'repo.explorer', group: 'repo', labelKey: 'cmd.repo.explorer', shortcut: 'Ctrl+Shift+E', enabled: hasRepo, run: () => repoAction('explorer') },
+  { id: 'repo.terminal', group: 'repo', labelKey: 'cmd.repo.terminal', shortcut: 'Ctrl+`', enabled: hasRepo, run: () => repoAction('terminal') },
+  { id: 'repo.copyPath', group: 'repo', labelKey: 'cmd.repo.copyPath', enabled: hasRepo, run: () => repoAction('copy') },
+
+  // Window
+  { id: 'window.nextTab', group: 'window', labelKey: 'cmd.window.nextTab', shortcut: 'Ctrl+Tab', enabled: () => ui.tabs.length > 1, run: () => cycleTab(1) },
+  { id: 'window.prevTab', group: 'window', labelKey: 'cmd.window.prevTab', shortcut: 'Ctrl+Shift+Tab', enabled: () => ui.tabs.length > 1, run: () => cycleTab(-1) },
+  { id: 'window.minimize', group: 'window', labelKey: 'cmd.window.minimize', run: windowCtl.minimise },
+  { id: 'window.maximize', group: 'window', labelKey: 'cmd.window.maximize', label: () => t(host.maximised ? 'cmd.window.restore' : 'cmd.window.maximize'), run: windowCtl.toggleMaximise },
+
+  // Help
+  { id: 'help.shortcuts', group: 'help', labelKey: 'cmd.help.shortcuts', shortcut: 'Ctrl+/', run: () => host.showShortcuts() },
+  { id: 'help.docs', group: 'help', labelKey: 'cmd.help.docs', run: () => api.openURL('https://git-scm.com/doc') },
+  { id: 'help.about', group: 'help', labelKey: 'cmd.help.about', run: () => host.showAbout() },
+]
+
+const byId = new Map(commands.map((c) => [c.id, c]))
+export function command(id: string): Command {
+  const c = byId.get(id)
+  if (!c) throw new Error(`unknown command ${id}`)
+  return c
+}
+
+export function commandLabel(c: Command): string {
+  return c.label ? c.label() : t(c.labelKey)
+}
+
+// ---------------------------------------------------------------- menus
+
+/** Dynamic item (recent repos, open tabs). */
+export interface DynItem {
+  kind: 'dyn'
+  label: string
+  hint?: string
+  radio?: boolean
+  checked?: boolean
+  enabled?: boolean
+  run: () => void
+}
+export type MenuItem =
+  | { kind: 'cmd'; id: string }
+  | { kind: 'sep' }
+  | { kind: 'sub'; labelKey: string; items: (ctx: MenuContext) => MenuItem[] }
+  | DynItem
+
+export interface MenuContext {
+  recent: { name: string; path: string }[]
+  openRecent: (path: string) => void
+}
+
+export interface MenuDef { id: MenuId; labelKey: string; accessKey: string; items: (ctx: MenuContext) => MenuItem[] }
+
+const c = (id: string): MenuItem => ({ kind: 'cmd', id })
+const sep: MenuItem = { kind: 'sep' }
+
+export const menus: MenuDef[] = [
+  {
+    id: 'file', labelKey: 'menu.file', accessKey: 'f',
+    items: () => [
+      c('file.open'),
+      {
+        kind: 'sub', labelKey: 'menu.file.recent',
+        items: (ctx) => ctx.recent.length
+          ? ctx.recent.map((r): MenuItem => ({ kind: 'dyn', label: r.name, hint: r.path, run: () => ctx.openRecent(r.path) }))
+          : [{ kind: 'dyn', label: t('menu.file.recentEmpty'), enabled: false, run: () => {} }],
+      },
+      sep, c('file.closeTab'), sep, c('file.exit'),
+    ],
+  },
+  {
+    id: 'edit', labelKey: 'menu.edit', accessKey: 'e',
+    items: () => [c('edit.undo'), c('edit.redo'), sep, c('edit.cut'), c('edit.copy'), c('edit.paste'), sep, c('edit.selectAll')],
+  },
+  {
+    id: 'view', labelKey: 'menu.view', accessKey: 'v',
+    items: () => [
+      c('view.changes'), c('view.history'), sep,
+      { kind: 'sub', labelKey: 'menu.view.theme', items: () => [c('view.theme.system'), c('view.theme.dark'), c('view.theme.light')] },
+      { kind: 'sub', labelKey: 'menu.view.language', items: () => [c('view.lang.vi'), c('view.lang.en')] },
+      { kind: 'sub', labelKey: 'menu.view.diff', items: () => [c('view.diff.split'), c('view.diff.unified')] },
+      sep, c('view.zoomIn'), c('view.zoomOut'), c('view.zoomReset'), sep, c('view.fullscreen'), sep, c('view.refresh'),
+    ],
+  },
+  {
+    id: 'repo', labelKey: 'menu.repo', accessKey: 'r',
+    items: () => [
+      c('repo.fetch'), c('repo.pull'), c('repo.push'), sep,
+      c('repo.stageAll'), c('repo.unstageAll'), c('repo.commit'), sep,
+      c('repo.explorer'), c('repo.terminal'), c('repo.copyPath'),
+    ],
+  },
+  {
+    id: 'window', labelKey: 'menu.window', accessKey: 'w',
+    items: () => [
+      c('window.nextTab'), c('window.prevTab'), sep,
+      ...(ui.tabs.length
+        ? ui.tabs.map((tab): MenuItem => ({ kind: 'dyn', label: tab.name, hint: tab.root, radio: true, checked: tab.id === ui.activeId, run: () => (ui.activeId = tab.id) }))
+        : [{ kind: 'dyn', label: t('menu.window.noTabs'), enabled: false, run: () => {} } as MenuItem]),
+      sep, c('window.minimize'), c('window.maximize'),
+    ],
+  },
+  {
+    id: 'help', labelKey: 'menu.help', accessKey: 'h',
+    items: () => [c('help.shortcuts'), c('help.docs'), sep, c('help.about')],
+  },
+]
+
+/** A menu item flattened for rendering. */
+export type ResolvedItem =
+  | { type: 'item'; label: string; shortcut?: string; hint?: string; enabled: boolean; checked?: boolean; radio?: boolean; run: () => void }
+  | { type: 'sep' }
+  | { type: 'sub'; label: string; enabled: boolean; items: ResolvedItem[] }
+
+export function resolve(items: MenuItem[], ctx: MenuContext): ResolvedItem[] {
+  return items.map((it): ResolvedItem => {
+    if (it.kind === 'sep') return { type: 'sep' }
+    if (it.kind === 'sub') {
+      const sub = resolve(it.items(ctx), ctx)
+      return { type: 'sub', label: t(it.labelKey), enabled: sub.some((s) => s.type !== 'sep' && s.enabled), items: sub }
+    }
+    if (it.kind === 'dyn') {
+      return { type: 'item', label: it.label, hint: it.hint, enabled: it.enabled ?? true, checked: it.checked, radio: it.radio, run: it.run }
+    }
+    const cmd = command(it.id)
+    return {
+      type: 'item',
+      label: commandLabel(cmd),
+      shortcut: cmd.shortcut,
+      enabled: cmd.enabled ? cmd.enabled() : true,
+      checked: cmd.checked?.(),
+      radio: cmd.radio,
+      run: () => void cmd.run(),
+    }
+  })
+}
+
+// ---------------------------------------------------------------- keyboard
+
+const KEY_ALIASES: Record<string, { keys: string[]; codes: string[] }> = {
+  '=': { keys: ['=', '+'], codes: ['Equal', 'NumpadAdd'] },
+  '-': { keys: ['-', '_'], codes: ['Minus', 'NumpadSubtract'] },
+  '`': { keys: ['`', '~'], codes: ['Backquote'] },
+  '/': { keys: ['/', '?'], codes: ['Slash', 'NumpadDivide'] },
+}
+
+/**
+ * True when the keyboard event is exactly the given shortcut, e.g. "Ctrl+Shift+K", "F11", "Ctrl+=".
+ * Modifiers must match exactly (extra modifiers → no match). Letters/digits are matched
+ * case-insensitively and by physical key too (non-US layouts, Vietnamese IMEs).
+ * "Ctrl+=" also accepts Shift ("Ctrl++") and the numpad plus, like browsers and VS Code.
+ */
+export function matchShortcut(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey'>, shortcut: string): boolean {
+  const parts = shortcut.split('+')
+  // "Ctrl++" would split into ["Ctrl", "", ""]; we write "Ctrl+=" instead, but be lenient.
+  let key = parts.pop() ?? ''
+  if (key === '' && parts[parts.length - 1] === '') {
+    parts.pop()
+    key = '='
+  }
+  const mods = new Set(parts.map((p) => p.toLowerCase()))
+  const ctrl = mods.has('ctrl')
+  const shift = mods.has('shift')
+  const alt = mods.has('alt')
+  const meta = mods.has('meta') || mods.has('cmd')
+  const alias = KEY_ALIASES[key]
+  const shiftOk = alias && key === '=' && !shift ? true : e.shiftKey === shift
+  if (e.ctrlKey !== ctrl || e.altKey !== alt || e.metaKey !== meta || !shiftOk) return false
+  if (alias) return alias.keys.includes(e.key) || alias.codes.includes(e.code)
+  const k = key.toLowerCase()
+  if (/^[a-z]$/.test(k)) return e.key.toLowerCase() === k || e.code === `Key${k.toUpperCase()}`
+  if (/^[0-9]$/.test(k)) return e.key === k || e.code === `Digit${k}` || e.code === `Numpad${k}`
+  return e.key.toLowerCase() === k
+}
+
+/** Global keydown handler: runs the matching command. Returns true when handled. */
+export function handleShortcut(e: KeyboardEvent): boolean {
+  for (const cmd of commands) {
+    if (!cmd.shortcut || cmd.native || !matchShortcut(e, cmd.shortcut)) continue
+    e.preventDefault()
+    if (dialog.current || host.modalOpen()) return true
+    if (!cmd.enabled || cmd.enabled()) void cmd.run()
+    return true
+  }
+  return false
+}

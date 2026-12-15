@@ -4,6 +4,7 @@
   import { refresh, ui, type View } from '../state.svelte'
   import OpsButtons from './OpsButtons.svelte'
   import ThemeToggle from './ThemeToggle.svelte'
+  import { t, tn } from '../i18n/index.svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -31,12 +32,12 @@
 </script>
 
 <header class="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface-1 px-2">
-  <div class="segmented" role="tablist" aria-label="Chế độ xem">
+  <div class="segmented" role="tablist" aria-label={t('appbar.viewMode')}>
     <button
       class="seg {view === 'changes' ? 'on' : ''}"
       role="tab"
       aria-selected={view === 'changes'}
-      title="Thay đổi cục bộ (Ctrl+1)"
+      title={t('nav.changesTip')}
       onclick={() => setView('changes')}
     >
       <span class="relative">
@@ -45,17 +46,17 @@
           <span class="count">{changeCount > 999 ? '999+' : changeCount}</span>
         {/if}
       </span>
-      <span>Thay đổi cục bộ</span>
+      <span>{t('nav.changes')}</span>
     </button>
     <button
       class="seg {view === 'history' ? 'on' : ''}"
       role="tab"
       aria-selected={view === 'history'}
-      title="Lịch sử (Ctrl+2)"
+      title={t('nav.historyTip')}
       onclick={() => setView('history')}
     >
       <History size={18} />
-      <span>Lịch sử</span>
+      <span>{t('nav.history')}</span>
     </button>
   </div>
 
@@ -74,21 +75,21 @@
     >
       <GitBranch size={14} class="shrink-0" />
       <span class="truncate {branch.detached ? 'font-mono' : ''}">{branch.name}</span>
-      {#if branch.detached}<span class="font-normal opacity-75">(detached)</span>{/if}
-      {#if status?.noCommits}<span class="font-normal italic opacity-75">chưa có commit</span>{/if}
+      {#if branch.detached}<span class="font-normal opacity-75">{t('appbar.detached')}</span>{/if}
+      {#if status?.noCommits}<span class="font-normal italic opacity-75">{t('appbar.noCommits')}</span>{/if}
       {#if status && status.ahead > 0}
-        <span class="flex items-center tabular-nums" title="{status.ahead} commit chưa push"><ArrowUp size={12} />{status.ahead}</span>
+        <span class="flex items-center tabular-nums" title={tn('appbar.ahead', status.ahead)}><ArrowUp size={12} />{status.ahead}</span>
       {/if}
       {#if status && status.behind > 0}
-        <span class="flex items-center tabular-nums" title="{status.behind} commit chưa pull"><ArrowDown size={12} />{status.behind}</span>
+        <span class="flex items-center tabular-nums" title={tn('appbar.behind', status.behind)}><ArrowDown size={12} />{status.behind}</span>
       {/if}
     </div>
   {/if}
 
   <div class="flex items-center">
-    <button class="appbar-btn" title="Làm mới (F5)" onclick={doRefresh}>
+    <button class="appbar-btn" title={t('appbar.refreshTip')} onclick={doRefresh}>
       <RefreshCw size={18} class={spinning ? 'spin' : ''} />
-      <span>Làm mới</span>
+      <span>{t('appbar.refresh')}</span>
     </button>
     <ThemeToggle />
   </div>

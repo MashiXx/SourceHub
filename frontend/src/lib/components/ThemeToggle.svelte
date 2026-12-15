@@ -3,25 +3,26 @@
   import { api, errText } from '../api'
   import { applyTheme, ui } from '../state.svelte'
   import { toast } from '../toast.svelte'
+  import { t } from '../i18n/index.svelte'
 
   type Theme = 'system' | 'dark' | 'light'
-  const options: { value: Theme; label: string; icon: typeof Sun }[] = [
-    { value: 'system', label: 'Theo hệ thống', icon: Monitor },
-    { value: 'dark', label: 'Tối', icon: Moon },
-    { value: 'light', label: 'Sáng', icon: Sun },
+  const options: { value: Theme; key: string; icon: typeof Sun }[] = [
+    { value: 'system', key: 'theme.system', icon: Monitor },
+    { value: 'dark', key: 'theme.dark', icon: Moon },
+    { value: 'light', key: 'theme.light', icon: Sun },
   ]
 
   let open = $state(false)
   let root: HTMLDivElement
   const current = $derived(options.find((o) => o.value === ui.theme) ?? options[0])
 
-  async function pick(t: Theme) {
+  async function pick(theme: Theme) {
     open = false
-    applyTheme(t)
+    applyTheme(theme)
     try {
-      await api.setTheme(t)
+      await api.setTheme(theme)
     } catch (e) {
-      toast('error', 'Không lưu được giao diện', errText(e))
+      toast('error', t('theme.saveFailed'), errText(e))
     }
   }
 
@@ -35,13 +36,13 @@
 <div class="relative" bind:this={root}>
   <button
     class="appbar-btn {open ? 'bg-surface-3' : ''}"
-    title="Giao diện: {current.label}"
+    title={t('theme.tip', { name: t(current.key) })}
     aria-haspopup="menu"
     aria-expanded={open}
     onclick={() => (open = !open)}
   >
     <current.icon size={18} />
-    <span>Giao diện</span>
+    <span>{t('theme.label')}</span>
   </button>
   {#if open}
     <div class="absolute top-full right-0 z-40 mt-1 w-44 rounded-lg border border-line bg-surface-1 p-1 shadow-pop" role="menu">
@@ -55,7 +56,7 @@
           onclick={() => pick(o.value)}
         >
           <o.icon size={14} />
-          <span class="flex-1">{o.label}</span>
+          <span class="flex-1">{t(o.key)}</span>
           {#if o.value === ui.theme}<Check size={14} />{/if}
         </button>
       {/each}

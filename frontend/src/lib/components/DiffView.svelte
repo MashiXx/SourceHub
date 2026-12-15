@@ -5,8 +5,8 @@
   import { languages } from '@codemirror/language-data'
   import { tags as t } from '@lezer/highlight'
 
-  export type DiffMode = 'split' | 'unified'
-  const MODE_KEY = 'sh.diffMode'
+  import { t as tr } from '../i18n/index.svelte'
+  export type { DiffMode } from '../diff-mode.svelte'
 
   // Colors come from CSS variables defined in this component (light/dark switch via data-theme).
   const highlight = HighlightStyle.define([
@@ -99,7 +99,7 @@
       EditorState.readOnly.of(true),
       EditorView.editable.of(false),
       EditorState.tabSize.of(4),
-      EditorState.phrases.of({ '$ unchanged lines': '$ dòng không đổi', '$ more lines': 'thêm $ dòng' }),
+      EditorState.phrases.of({ '$ unchanged lines': tr('diff.unchangedLines'), '$ more lines': tr('diff.moreLines') }),
       theme,
       syntaxHighlighting(highlight),
       lang ?? [],
@@ -112,22 +112,29 @@
   import { Columns2, Rows2, FileX2, FileWarning, FileCheck2, MousePointerClick, LoaderCircle } from '@lucide/svelte'
   import type { FileDiff } from '../api'
   import { fastDiff } from './line-diff'
+  import { diffMode, setDiffMode } from '../diff-mode.svelte'
+  import { i18n } from '../i18n/index.svelte'
 
   let { diff, loading = false }: { diff: FileDiff | null; loading?: boolean } = $props()
 
-  let mode = $state<DiffMode>(localStorage.getItem(MODE_KEY) === 'unified' ? 'unified' : 'split')
+  const mode = $derived(diffMode.value)
   let host: HTMLDivElement | undefined = $state()
 
-  function setMode(m: DiffMode) {
-    mode = m
-    localStorage.setItem(MODE_KEY, m)
+  // The View menu switches the layout via a window event.
+  function onModeEvent(e: Event) {
+    const m = (e as CustomEvent).detail
+    if (m === 'split' || m === 'unified') setDiffMode(m)
   }
+  $effect(() => {
+    window.addEventListener('sh:diff-mode', onModeEvent)
+    return () => window.removeEventListener('sh:diff-mode', onModeEvent)
+  })
 
   const empty = $derived.by(() => {
-    if (!diff) return { icon: MousePointerClick, text: 'Chọn một tệp để xem thay đổi' }
-    if (diff.binary) return { icon: FileX2, text: 'Tệp nhị phân — không hiển thị nội dung' }
-    if (diff.tooLarge) return { icon: FileWarning, text: 'Tệp quá lớn (> 2 MB) — không hiển thị' }
-    if ((diff.old ?? '') === (diff.new ?? '')) return { icon: FileCheck2, text: 'Không có thay đổi nội dung' }
+    if (!diff) return { icon: MousePointerClick, key: 'diff.selectFile' }
+    if (diff.binary) return { icon: FileX2, key: 'diff.binary' }
+    if (diff.tooLarge) return { icon: FileWarning, key: 'diff.tooLarge' }
+    if ((diff.old ?? '') === (diff.new ?? '')) return { icon: FileCheck2, key: 'diff.noChanges' }
     return null
   })
 
@@ -135,6 +142,7 @@
   $effect(() => {
     const d = diff
     const m = mode
+    void i18n.lang // rebuild so the collapsed-lines label follows the language
     const el = host
     if (!el || !d || empty) return
     let destroyed = false
@@ -199,20 +207,20 @@
     <div class="flex h-7 shrink-0 items-center gap-2 border-b border-line bg-surface-0 pl-3 pr-1.5">
       <span class="min-w-0 flex-1 truncate font-mono text-[12px] text-fg" title={diff.path}>{diff.path}</span>
       {#if loading}<LoaderCircle size={14} class="animate-spin text-muted" />{/if}
-      <div class="flex h-[22px] items-center rounded-[6px] bg-surface-2 p-0.5" role="group" aria-label="Kiểu hiển thị">
+      <div class="flex h-[22px] items-center rounded-[6px] bg-surface-2 p-0.5" role="group" aria-label={tr('diff.mode')}>
         <button
           type="button"
           class="seg {mode === 'split' ? 'on' : ''}"
           aria-pressed={mode === 'split'}
-          onclick={() => setMode('split')}
-          title="Hai bên"><Columns2 size={13} />Hai bên</button
+          onclick={() => setDiffMode('split')}
+          title={tr('diff.split')}><Columns2 size={13} />{tr('diff.split')}</button
         >
         <button
           type="button"
           class="seg {mode === 'unified' ? 'on' : ''}"
           aria-pressed={mode === 'unified'}
-          onclick={() => setMode('unified')}
-          title="Một cột"><Rows2 size={13} />Một cột</button
+          onclick={() => setDiffMode('unified')}
+          title={tr('diff.unified')}><Rows2 size={13} />{tr('diff.unified')}</button
         >
       </div>
     </div>
@@ -223,7 +231,7 @@
         <LoaderCircle size={20} class="animate-spin" />
       {:else}
         <empty.icon size={28} strokeWidth={1.5} class="opacity-60" />
-        <span class="text-[12px]">{empty.text}</span>
+        <span class="text-[12px]">{tr(empty.key)}</span>
       {/if}
     </div>
   {:else}

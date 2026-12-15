@@ -2,6 +2,7 @@
 import { api, errText, onEvent, type GitInfo, type OpDone, type OpProgress, type RepoChanged, type RepoInfo, type Status } from './api'
 import { choose } from './dialogs.svelte'
 import { toast } from './toast.svelte'
+import { applyLanguage, t, type Lang } from './i18n/index.svelte'
 
 export type View = 'changes' | 'history'
 
@@ -57,8 +58,8 @@ export async function openPath(path: string): Promise<void> {
   } catch (e) {
     const msg = errText(e)
     if (msg.startsWith('ambiguous:')) {
-      const v = await choose('Chọn loại repo', 'Thư mục này có cả Git và SVN — dùng loại nào?', [
-        { label: 'Hủy', value: '' },
+      const v = await choose(t('dialog.repoKind.title'), t('dialog.repoKind.message'), [
+        { label: t('common.cancel'), value: '' },
         { label: 'SVN', value: 'svn' },
         { label: 'Git', value: 'git', primary: true },
       ])
@@ -66,11 +67,11 @@ export async function openPath(path: string): Promise<void> {
       try {
         addTab(await api.openRepoAs(path, v as 'git' | 'svn'))
       } catch (e2) {
-        toast('error', 'Không mở được repo', errText(e2))
+        toast('error', t('toast.openRepoFailed'), errText(e2))
       }
       return
     }
-    toast('error', 'Không mở được repo', msg)
+    toast('error', t('toast.openRepoFailed'), msg)
   }
 }
 
@@ -79,7 +80,7 @@ export async function openFolderDialog(): Promise<void> {
     const p = await api.pickFolder()
     if (p) await openPath(p)
   } catch (e) {
-    toast('error', 'Không mở được hộp thoại chọn thư mục', errText(e))
+    toast('error', t('toast.pickFolderFailed'), errText(e))
   }
 }
 
@@ -98,6 +99,16 @@ export function applyTheme(theme: 'system' | 'dark' | 'light') {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
 }
 
+/** Switch the UI language and persist it in the settings. */
+export async function setLanguage(lang: Lang): Promise<void> {
+  applyLanguage(lang)
+  try {
+    await api.setLanguage(lang)
+  } catch (e) {
+    toast('error', t('toast.languageSaveFailed'), errText(e))
+  }
+}
+
 let started = false
 /** Call once from App.svelte onMount. */
 export async function startApp() {
@@ -114,11 +125,10 @@ export async function startApp() {
   onEvent<OpDone>('op:done', (p) => {
     const op = ui.ops[p.repoId]
     if (op && op.opId === p.opId) ui.ops[p.repoId] = undefined
-    const names = { fetch: 'Fetch', pull: 'Pull', push: 'Push' } as const
-    const name = names[p.kind] ?? p.kind
-    if (p.error === 'canceled') toast('info', `${name}: đã hủy`)
-    else if (p.error) toast('error', `${name} thất bại`, p.error)
-    else toast('success', `${name} xong`)
+    const name = opName(p.kind)
+    if (p.error === 'canceled') toast('info', t('ops.canceled', { name }))
+    else if (p.error) toast('error', t('ops.failed', { name }), p.error)
+    else toast('success', t('ops.done', { name }))
   })
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
     if (ui.theme === 'system') applyTheme('system')
@@ -126,6 +136,7 @@ export async function startApp() {
 
   try {
     const s = await api.getSettings()
+    applyLanguage(s.language === 'en' ? 'en' : 'vi')
     applyTheme((s.theme as any) || 'system')
   } catch {
     applyTheme('system')
@@ -134,6 +145,11 @@ export async function startApp() {
   const tabs = await api.restoreTabs().catch(() => [])
   for (const t of tabs ?? []) addTab(t)
   if (tabs?.length) ui.activeId = tabs[0].id
+}
+
+/** Display name of a remote operation ("Fetch", "Pull", "Push"). */
+export function opName(kind: string): string {
+  return kind === 'fetch' || kind === 'pull' || kind === 'push' ? t(`ops.${kind}`) : kind
 }
 
 /** Start a remote op for a repo and track it in ui.ops. */

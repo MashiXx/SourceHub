@@ -1,6 +1,6 @@
 // Dev-only fake Wails backend so the UI can run in a plain browser (`npx vite`).
 // Loaded from main.ts only when import.meta.env.DEV && !window.go.
-// Query params: ?welcome (no restored tabs), ?nogit (git missing), ?theme=light|dark|system
+// Query params: ?welcome (no restored tabs), ?nogit (git missing), ?theme=light|dark|system, ?lang=vi|en
 const q = new URLSearchParams(location.search)
 const now = Math.floor(Date.now() / 1000)
 const caps = { staging: true, stash: true, rebase: true }
@@ -49,12 +49,20 @@ const branches: Record<string, any[]> = {
 }
 
 let theme = q.get('theme') || 'system'
+let language = q.get('lang') === 'en' ? 'en' : 'vi'
 const delay = <T>(v: T, ms = 30) => new Promise<T>((r) => setTimeout(() => r(v), ms))
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 
+const log = [
+  { hash: 'ed11d0c5a1f0000000000000000000000000000', shortHash: 'ed11d0c', parents: ['5a1670c'], author: 'Dev', email: 'dev@example.com', time: now - 90, subject: 'feat: frameless window, language setting, open in explorer/terminal; i18n core', body: '', refs: ['HEAD -> main', 'origin/main'] },
+  { hash: '5a1670c000000000000000000000000000000000', shortHash: '5a1670c', parents: ['3b42ced'], author: 'Dev', email: 'dev@example.com', time: now - 2 * 3600, subject: 'fix: review findings — explicit push refspecs, nested-repo discard guard', body: '', refs: [] },
+  { hash: '3b42ced000000000000000000000000000000000', shortHash: '3b42ced', parents: ['9e234ff'], author: 'Dev', email: 'dev@example.com', time: now - 86400 - 7200, subject: 'feat(ui): app shell, local changes with commit box, diff viewer, history', body: '', refs: ['tag: v0.2.0'] },
+  { hash: '9e234ff000000000000000000000000000000000', shortHash: '9e234ff', parents: ['b1b3e2a'], author: 'Dev', email: 'dev@example.com', time: now - 9 * 86400, subject: 'feat: git backend (status/stage/discard, commit/log/diff/branches)', body: '', refs: [] },
+]
+
 const App = {
   GitInfo: () => delay(q.has('nogit')
-    ? { ok: false, version: '', error: 'Không tìm thấy Git trong PATH. Cần Git ≥ 2.30 để dùng SourceHub.' }
+    ? { ok: false, version: '', error: 'không tìm thấy git. Hãy cài Git ≥ 2.30 từ https://git-scm.com/download/win' }
     : { ok: true, version: '2.47.1', error: '' }),
   PickFolder: () => delay('D:\\work\\web-portal'),
   OpenRepo: (p: string) => {
@@ -70,8 +78,11 @@ const App = {
     { path: 'D:\\work\\new-thing', name: 'new-thing', kind: 'git', openedAt: now - 86400 - 3600 },
     { path: 'C:\\Users\\dev\\Projects\\thư viện tiện ích', name: 'thư viện tiện ích', kind: 'git', openedAt: now - 12 * 86400 },
   ]),
-  GetSettings: () => delay({ recent: [], openTabs: [], kindChoice: {}, theme }),
+  GetSettings: () => delay({ recent: [], openTabs: [], kindChoice: {}, theme, language }),
   SetTheme: (t: string) => { theme = t; return delay(undefined) },
+  SetLanguage: (l: string) => { language = l; return delay(undefined) },
+  OpenInExplorer: (id: string) => { console.info('[mock] explorer', id); return delay(undefined) },
+  OpenInTerminal: (id: string) => { console.info('[mock] terminal', id); return delay(undefined) },
   Status: (id: string) => (statuses[id] ? delay(clone(statuses[id])) : Promise.reject('unknown repo')),
   Branches: (id: string) => delay(clone(branches[id] ?? [])),
   Stage: () => delay(undefined),
@@ -79,9 +90,16 @@ const App = {
   Discard: () => delay(undefined),
   Commit: () => delay(undefined),
   HeadMessage: () => delay(''),
-  Log: () => delay([]),
-  CommitFiles: () => delay([]),
-  FileDiff: (_id: string, r: any) => delay({ path: r.path, old: '', new: '', binary: false, tooLarge: false }),
+  Log: (id: string, lq: { skip: number; limit: number }) => delay(id === 'd:/mashicode/sourcehub' && lq.skip === 0 ? clone(log) : []),
+  CommitFiles: () => delay([fc('frontend/src/lib/i18n/messages.ts', 'modified', false), fc('internal/app/app.go', 'modified', false)]),
+  FileDiff: (_id: string, r: any) =>
+    delay({
+      path: r.path,
+      old: Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join('\n'),
+      new: Array.from({ length: 40 }, (_, i) => (i === 20 ? 'line 21 changed' : `line ${i + 1}`)).join('\n'),
+      binary: false,
+      tooLarge: false,
+    }),
   StartFetch: () => delay('op1'),
   StartPull: () => delay('op2'),
   StartPush: () => delay('op3'),
@@ -92,6 +110,14 @@ const w = window as any
 w.go = { app: { App } }
 w.runtime = {
   EventsOnMultiple: () => () => {},
+  WindowMinimise: () => {},
+  WindowToggleMaximise: () => {},
+  WindowIsMaximised: () => Promise.resolve(false),
+  WindowSetTitle: (t: string) => { document.title = t },
+  WindowFullscreen: () => {},
+  WindowUnfullscreen: () => {},
+  WindowIsFullscreen: () => Promise.resolve(false),
+  Quit: () => console.info('[mock] quit'),
   EventsOn: () => () => {},
   EventsOff: () => {},
   EventsEmit: () => {},

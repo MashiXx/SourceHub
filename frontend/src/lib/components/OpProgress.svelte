@@ -4,12 +4,12 @@
   import { ui } from '../state.svelte'
   import { lastProgress } from '../ops'
   import { toast } from '../toast.svelte'
+  import { t } from '../i18n/index.svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
 
   const op = $derived(ui.ops[repo.id])
   const progress = $derived(op ? lastProgress(op.line) : null)
-  const labels = { fetch: 'Đang fetch…', pull: 'Đang pull…', push: 'Đang push…' } as const
   let canceling = $state(false)
 
   $effect(() => {
@@ -24,7 +24,7 @@
       await api.cancelOp(op.opId)
     } catch (e) {
       canceling = false
-      toast('error', 'Không hủy được', errText(e))
+      toast('error', t('ops.cancelFailed'), errText(e))
     }
   }
 </script>
@@ -32,7 +32,7 @@
 {#if op && progress}
   <div class="flex h-7 shrink-0 items-center gap-2 border-b border-line bg-surface-1 px-3 text-[12px]" role="status">
     <LoaderCircle size={14} class="shrink-0 animate-spin text-accent" />
-    <span class="shrink-0 font-medium text-fg">{labels[op.kind] ?? op.kind}</span>
+    <span class="shrink-0 font-medium text-fg">{t(`ops.running.${op.kind}`)}</span>
     <span class="min-w-0 flex-1 truncate text-muted" title={progress.phase}>{progress.phase}</span>
     <div class="track h-1 w-40 shrink-0 overflow-hidden rounded-full bg-surface-3">
       {#if progress.percent === null}
@@ -49,7 +49,7 @@
       disabled={canceling}
       onclick={cancel}
     >
-      {canceling ? 'Đang hủy…' : 'Hủy'}
+      {canceling ? t('ops.canceling') : t('common.cancel')}
     </button>
   </div>
 {/if}

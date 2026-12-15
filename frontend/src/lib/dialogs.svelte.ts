@@ -1,3 +1,5 @@
+import { t } from './i18n/index.svelte'
+
 // Promise-based confirm/choose dialogs rendered by <Dialogs/> (mounted once in App.svelte).
 
 export interface DialogOption { label: string; value: string; danger?: boolean; primary?: boolean }
@@ -19,7 +21,7 @@ export function choose(title: string, message: string, options: DialogOption[], 
 
 export async function confirm(opts: { title: string; message: string; okLabel: string; danger?: boolean; detail?: string }): Promise<boolean> {
   const v = await choose(opts.title, opts.message, [
-    { label: 'Hủy', value: 'cancel' },
+    { label: t('common.cancel'), value: 'cancel' },
     { label: opts.okLabel, value: 'ok', danger: opts.danger, primary: !opts.danger },
   ], opts.detail)
   return v === 'ok'

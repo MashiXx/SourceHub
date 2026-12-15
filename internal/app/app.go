@@ -219,11 +219,15 @@ func (a *App) GitInfo() GitInfo { return a.ensureGit() }
 func (a *App) PickFolder() (string, error) {
 	a.mu.Lock()
 	ctx := a.ctx
+	title := "Chọn thư mục repo"
+	if a.set.Language == "en" {
+		title = "Choose repository folder"
+	}
 	a.mu.Unlock()
 	if ctx == nil {
 		return "", errNoWailsCtx
 	}
-	return runtime.OpenDirectoryDialog(ctx, runtime.OpenDialogOptions{Title: "Chọn thư mục repo"})
+	return runtime.OpenDirectoryDialog(ctx, runtime.OpenDialogOptions{Title: title})
 }
 
 func (a *App) OpenRepo(path string) (RepoInfo, error) { return a.open(path, "") }

@@ -9,6 +9,7 @@
   import { confirm } from '../dialogs.svelte'
   import { toast } from '../toast.svelte'
   import { nextSelection } from './changes-logic'
+  import { t, tn } from '../i18n/index.svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -71,7 +72,7 @@
       .catch((e) => {
         if (my !== seq) return
         diff = null
-        toast('error', 'Không tải được diff', errText(e))
+        toast('error', t('diff.loadFailed'), errText(e))
       })
       .finally(() => {
         if (my === seq) diffLoading = false
@@ -91,25 +92,25 @@
   }
 
   const paths = (fs: FileChange[]) => fs.map((f) => f.path)
-  const stage = (fs: FileChange[]) => run('Stage thất bại', () => api.stage(repo.id, paths(fs)))
-  const unstage = (fs: FileChange[]) => run('Bỏ stage thất bại', () => api.unstage(repo.id, paths(fs)))
+  const stage = (fs: FileChange[]) => run(t('changes.stageFailed'), () => api.stage(repo.id, paths(fs)))
+  const unstage = (fs: FileChange[]) => run(t('changes.unstageFailed'), () => api.unstage(repo.id, paths(fs)))
 
   async function discard(fs: FileChange[]) {
     const n = fs.length
     const ok = await confirm({
-      title: 'Hủy thay đổi',
-      message: `Hủy thay đổi của ${n} tệp? Không thể hoàn tác.`,
-      okLabel: 'Hủy thay đổi',
+      title: t('changes.discardTitle'),
+      message: tn('changes.discardMessage', n),
+      okLabel: t('changes.discardOk'),
       danger: true,
     })
-    if (ok) await run('Hủy thay đổi thất bại', () => api.discard(repo.id, fs))
+    if (ok) await run(t('changes.discardFailed'), () => api.discard(repo.id, fs))
   }
 
   const unstagedMenu = (fs: FileChange[]) => [
-    { label: 'Stage', run: () => stage(fs) },
-    { label: 'Hủy thay đổi…', danger: true, run: () => discard(fs) },
+    { label: t('changes.stage'), run: () => stage(fs) },
+    { label: t('changes.discardMenu'), danger: true, run: () => discard(fs) },
   ]
-  const stagedMenu = (fs: FileChange[]) => [{ label: 'Bỏ stage', run: () => unstage(fs) }]
+  const stagedMenu = (fs: FileChange[]) => [{ label: t('changes.unstage'), run: () => unstage(fs) }]
 </script>
 
 {#snippet header(title: string, n: number, action: string, onclick: () => void)}
@@ -136,19 +137,19 @@
           <SplitPane name="changes-left" direction="v" initial={260} min={84}>
             {#snippet a()}
               <div class="flex h-full min-h-0 flex-col">
-                {@render header('Chưa stage', unstaged.length, 'Stage tất cả', () => stage(unstaged))}
+                {@render header(t('changes.unstaged'), unstaged.length, t('changes.stageAll'), () => stage(unstaged))}
                 <div class="min-h-0 flex-1">
                   {#if !status}
-                    {@render emptyNote('Đang tải…')}
+                    {@render emptyNote(t('common.loading'))}
                   {:else if unstaged.length === 0}
-                    {@render emptyNote('Không có thay đổi chưa stage')}
+                    {@render emptyNote(t('changes.noUnstaged'))}
                   {:else}
                     <FileList
                       files={unstaged}
                       selected={sel && !sel.staged ? sel.path : null}
                       onSelect={(f) => (sel = { path: f.path, staged: false })}
                       onPrimary={stage}
-                      primaryLabel="Stage"
+                      primaryLabel={t('changes.stage')}
                       contextItems={unstagedMenu}
                     />
                   {/if}
@@ -157,17 +158,17 @@
             {/snippet}
             {#snippet b()}
               <div class="flex h-full min-h-0 flex-col">
-                {@render header('Đã stage', staged.length, 'Bỏ stage tất cả', () => unstage(staged))}
+                {@render header(t('changes.staged'), staged.length, t('changes.unstageAll'), () => unstage(staged))}
                 <div class="min-h-0 flex-1">
                   {#if status && staged.length === 0}
-                    {@render emptyNote('Chưa có tệp nào được stage')}
+                    {@render emptyNote(t('changes.noStaged'))}
                   {:else}
                     <FileList
                       files={staged}
                       selected={sel && sel.staged ? sel.path : null}
                       onSelect={(f) => (sel = { path: f.path, staged: true })}
                       onPrimary={unstage}
-                      primaryLabel="Bỏ stage"
+                      primaryLabel={t('changes.unstage')}
                       contextItems={stagedMenu}
                     />
                   {/if}

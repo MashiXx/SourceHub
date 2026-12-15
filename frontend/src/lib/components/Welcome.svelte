@@ -1,9 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { Download, FolderGit2, FolderOpen, GitBranch, TriangleAlert } from '@lucide/svelte'
+  import { Download, FolderGit2, FolderOpen, TriangleAlert } from '@lucide/svelte'
+  import AppLogo from './AppLogo.svelte'
   import { api, type RecentRepo } from '../api'
   import { openFolderDialog, openPath, ui } from '../state.svelte'
   import { relativeTime } from '../format'
+  import { t, translateError } from '../i18n/index.svelte'
 
   let recent = $state<RecentRepo[]>([])
   let loaded = $state(false)
@@ -23,26 +25,24 @@
       <div class="mb-4 flex items-start gap-3 rounded-lg border border-modified/40 bg-modified/10 p-3">
         <TriangleAlert size={18} class="mt-0.5 shrink-0 text-modified" />
         <div class="min-w-0 flex-1">
-          <div class="font-semibold">Chưa dùng được Git</div>
-          <div class="mt-0.5 text-[12px] leading-relaxed text-muted">{ui.git.error || 'Không tìm thấy Git (cần phiên bản ≥ 2.30).'}</div>
+          <div class="font-semibold">{t('welcome.gitMissing.title')}</div>
+          <div class="mt-0.5 text-[12px] leading-relaxed text-muted">{translateError(ui.git.error) || t('welcome.gitMissing.detail')}</div>
         </div>
         <button
           class="flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-line bg-surface-1 px-2.5 text-[12px] font-medium hover:bg-surface-2"
           onclick={() => api.openURL('https://git-scm.com/download/win')}
         >
-          <Download size={14} />Tải Git
+          <Download size={14} />{t('welcome.downloadGit')}
         </button>
       </div>
     {/if}
 
     <div class="rounded-lg border border-line bg-surface-1 shadow-[0_1px_2px_rgb(0_0_0/0.06)]">
       <div class="flex items-center gap-3 px-6 pt-6 pb-5">
-        <div class="grid size-11 place-items-center rounded-lg bg-accent text-white">
-          <GitBranch size={22} />
-        </div>
+        <AppLogo size={44} />
         <div>
           <div class="text-[20px] leading-tight font-semibold tracking-tight">SourceHub</div>
-          <div class="mt-0.5 text-[12px] text-muted">Quản lý mã nguồn Git — nhanh, gọn, trên máy của bạn</div>
+          <div class="mt-0.5 text-[12px] text-muted">{t('welcome.tagline')}</div>
         </div>
       </div>
 
@@ -52,15 +52,15 @@
           onclick={openFolderDialog}
         >
           <FolderOpen size={16} />
-          Mở thư mục…
+          {t('welcome.openFolder')}
           <kbd class="ml-1 rounded bg-white/20 px-1 font-sans text-[11px]">Ctrl+O</kbd>
         </button>
       </div>
 
       {#if loaded}<div class="border-t border-line px-3 pt-3 pb-2">
-        <div class="section-header px-3 pb-1">Gần đây</div>
+        <div class="section-header px-3 pb-1">{t('welcome.recent')}</div>
         {#if recent.length === 0}
-          <div class="px-3 py-3 text-[12px] text-muted">Chưa có repo nào. Mở một thư mục để bắt đầu.</div>
+          <div class="px-3 py-3 text-[12px] text-muted">{t('welcome.noRecent')}</div>
         {/if}
         <div class="max-h-[280px] overflow-y-auto">
           {#each recent as r (r.path)}

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { dialog, closeDialog } from '../dialogs.svelte'
+  import { translateError } from '../i18n/index.svelte'
 
   function key(e: KeyboardEvent) {
     if (!dialog.current) return
@@ -24,7 +25,7 @@
       <div class="text-[15px] font-semibold">{d.title}</div>
       <div class="mt-2 text-muted leading-relaxed whitespace-pre-wrap">{d.message}</div>
       {#if d.detail}
-        <pre class="mt-3 max-h-40 overflow-auto rounded-md bg-surface-2 p-2 font-mono text-[12px] whitespace-pre-wrap">{d.detail}</pre>
+        <pre class="mt-3 max-h-40 overflow-auto rounded-md bg-surface-2 p-2 font-mono text-[12px] whitespace-pre-wrap">{translateError(d.detail)}</pre>
       {/if}
       <div class="mt-5 flex justify-end gap-2">
         {#each d.options as o, i (o.value)}

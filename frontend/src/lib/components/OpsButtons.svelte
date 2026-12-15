@@ -1,7 +1,8 @@
 <script lang="ts">
   import { ArrowDown, ArrowUp, Check, ChevronDown, RefreshCw } from '@lucide/svelte'
   import { errText, type RepoInfo } from '../api'
-  import { startOp, ui } from '../state.svelte'
+  import { opName, startOp, ui } from '../state.svelte'
+  import { t, tn } from '../i18n/index.svelte'
   import { confirm } from '../dialogs.svelte'
   import { toast } from '../toast.svelte'
 
@@ -17,14 +18,12 @@
   const ahead = $derived(ui.status[repo.id]?.ahead ?? 0)
   const behind = $derived(ui.status[repo.id]?.behind ?? 0)
 
-  const names = { fetch: 'Fetch', pull: 'Pull', push: 'Push' } as const
-
   async function run(kind: 'fetch' | 'pull' | 'push', opts: { rebase?: boolean; force?: boolean } = {}) {
     menu = null
     try {
       await startOp(repo.id, kind, opts)
     } catch (e) {
-      toast('error', `${names[kind]} thất bại`, errText(e))
+      toast('error', t('ops.failed', { name: opName(kind) }), errText(e))
     }
   }
 
@@ -37,9 +36,9 @@
   async function forcePush() {
     menu = null
     const ok = await confirm({
-      title: 'Force push',
-      message: 'Ghi đè lịch sử trên remote bằng --force-with-lease? Chỉ dùng khi bạn đã sửa lại lịch sử (amend/rebase).',
-      okLabel: 'Force push',
+      title: t('ops.forceTitle'),
+      message: t('ops.forceMessage'),
+      okLabel: t('ops.forceOk'),
       danger: true,
     })
     if (ok) run('push', { force: true })
@@ -92,11 +91,11 @@
   <button
     class="op-btn"
     disabled={busy}
-    title="Fetch — tải về thay đổi từ remote (không gộp)"
+    title={t('ops.fetchTip')}
     onclick={() => run('fetch')}
   >
     <span class="relative"><RefreshCw size={18} class={op?.kind === 'fetch' ? 'animate-spin' : ''} /></span>
-    <span class="cap">Fetch</span>
+    <span class="cap">{t('ops.fetch')}</span>
   </button>
 
   <!-- Pull -->
@@ -104,19 +103,19 @@
     <button
       class="op-btn rounded-r-none"
       disabled={busy}
-      title={pullMode === 'rebase' ? 'Pull (rebase) — kéo về và rebase lên upstream' : 'Pull (merge) — kéo về và gộp từ upstream'}
+      title={pullMode === 'rebase' ? t('ops.pullRebaseTip') : t('ops.pullMergeTip')}
       onclick={() => run('pull', { rebase: pullMode === 'rebase' })}
     >
       <span class="relative">
         <ArrowDown size={18} class={op?.kind === 'pull' ? 'animate-bounce' : ''} />
-        {@render badge(behind, `Sau upstream ${behind} commit`)}
+        {@render badge(behind, tn('ops.behind', behind))}
       </span>
-      <span class="cap">Pull</span>
+      <span class="cap">{t('ops.pull')}</span>
     </button>
     <button
       class="op-chev"
       disabled={busy}
-      title="Chọn kiểu pull"
+      title={t('ops.pullOptions')}
       aria-haspopup="menu"
       aria-expanded={menu === 'pull'}
       onclick={() => toggle('pull')}
@@ -125,25 +124,25 @@
     </button>
     {#if menu === 'pull'}
       <div class="op-menu" role="menu">
-        {@render item('Pull (merge)', () => setPullMode('merge'), pullMode === 'merge')}
-        {@render item('Pull (rebase)', () => setPullMode('rebase'), pullMode === 'rebase')}
+        {@render item(t('ops.pullMerge'), () => setPullMode('merge'), pullMode === 'merge')}
+        {@render item(t('ops.pullRebase'), () => setPullMode('rebase'), pullMode === 'rebase')}
       </div>
     {/if}
   </div>
 
   <!-- Push -->
   <div class="relative flex" data-ops-menu>
-    <button class="op-btn rounded-r-none" disabled={busy} title="Push — đẩy commit lên remote" onclick={() => run('push')}>
+    <button class="op-btn rounded-r-none" disabled={busy} title={t('ops.pushTip')} onclick={() => run('push')}>
       <span class="relative">
         <ArrowUp size={18} class={op?.kind === 'push' ? 'animate-bounce' : ''} />
-        {@render badge(ahead, `Trước upstream ${ahead} commit`)}
+        {@render badge(ahead, tn('ops.ahead', ahead))}
       </span>
-      <span class="cap">Push</span>
+      <span class="cap">{t('ops.push')}</span>
     </button>
     <button
       class="op-chev"
       disabled={busy}
-      title="Tùy chọn push"
+      title={t('ops.pushOptions')}
       aria-haspopup="menu"
       aria-expanded={menu === 'push'}
       onclick={() => toggle('push')}
@@ -152,8 +151,8 @@
     </button>
     {#if menu === 'push'}
       <div class="op-menu" role="menu">
-        {@render item('Push', () => run('push'))}
-        {@render item('Push (force-with-lease)…', forcePush, false, true)}
+        {@render item(t('ops.push'), () => run('push'))}
+        {@render item(t('ops.pushForce'), forcePush, false, true)}
       </div>
     {/if}
   </div>

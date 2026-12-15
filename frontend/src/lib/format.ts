@@ -1,21 +1,25 @@
 import type { ChangeKind } from './api'
+import { i18n, t, tn } from './i18n/index.svelte'
 
-/** Vietnamese relative time. unixSec and now are seconds. */
+/** Localized relative time ("5 minutes ago", "yesterday", or a date). unixSec and now are seconds. */
 export function relativeTime(unixSec: number, now: number = Date.now() / 1000): string {
   const d = now - unixSec
-  if (d < 60) return 'vừa xong'
-  if (d < 3600) return `${Math.floor(d / 60)} phút trước`
+  if (d < 60) return t('time.justNow')
+  if (d < 3600) return tn('time.minutesAgo', Math.floor(d / 60))
   const then = new Date(unixSec * 1000)
   const today = new Date(now * 1000)
   const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() / 1000
-  if (unixSec >= startOfToday) return `${Math.floor(d / 3600)} giờ trước`
-  if (unixSec >= startOfToday - 86400) return 'hôm qua'
+  if (unixSec >= startOfToday) return tn('time.hoursAgo', Math.floor(d / 3600))
+  if (unixSec >= startOfToday - 86400) return t('time.yesterday')
   return fullDate(then)
 }
 
+/** DD/MM/YYYY (Vietnamese) or MM/DD/YYYY (English). */
 export function fullDate(d: Date): string {
   const p = (n: number) => String(n).padStart(2, '0')
-  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}`
+  const day = p(d.getDate())
+  const month = p(d.getMonth() + 1)
+  return i18n.lang === 'en' ? `${month}/${day}/${d.getFullYear()}` : `${day}/${month}/${d.getFullYear()}`
 }
 
 export function fullDateTime(unixSec: number): string {

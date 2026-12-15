@@ -8,6 +8,7 @@
   import SplitPane from '../components/SplitPane.svelte'
   import VirtualList from '../components/VirtualList.svelte'
   import CommitDetail from './CommitDetail.svelte'
+  import { t, translateError } from '../i18n/index.svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -169,22 +170,22 @@
       class="section-header grid h-7 shrink-0 items-center gap-3 border-b border-line px-3"
       style="grid-template-columns: minmax(0,1fr) 160px 104px 72px"
     >
-      <div>Mô tả</div>
-      <div>Tác giả</div>
-      <div>Ngày</div>
-      <div>Commit</div>
+      <div class="truncate">{t('history.subject')}</div>
+      <div class="truncate">{t('history.author')}</div>
+      <div class="truncate">{t('history.date')}</div>
+      <div class="truncate">{t('history.commit')}</div>
     </div>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div bind:this={listEl} class="relative min-h-0 flex-1 outline-none" tabindex="0" role="grid" aria-label="Lịch sử commit" onkeydown={onKey}>
+    <div bind:this={listEl} class="relative min-h-0 flex-1 outline-none" tabindex="0" role="grid" aria-label={t('history.aria')} onkeydown={onKey}>
       {#if error && !commits.length}
-        <div class="p-4 text-[12px] text-deleted select-text">Không tải được lịch sử: {error}</div>
+        <div class="p-4 text-[12px] text-deleted select-text">{t('history.loadFailed', { error: translateError(error) })}</div>
       {:else if loaded && !commits.length}
-        <div class="flex h-full items-center justify-center text-muted">Chưa có commit nào</div>
+        <div class="flex h-full items-center justify-center text-muted">{t('history.empty')}</div>
       {:else}
         <VirtualList count={commits.length} rowHeight={28} row={commitRow} onEndReached={loadMore} scrollToIndex={selectedIndex} />
         {#if loading && commits.length}
           <div class="pointer-events-none absolute right-3 bottom-2 rounded-md border border-line bg-surface-2 px-2 py-0.5 text-[11px] text-muted shadow-pop">
-            Đang tải thêm…
+            {t('history.loadingMore')}
           </div>
         {/if}
       {/if}

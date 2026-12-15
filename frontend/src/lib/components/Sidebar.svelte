@@ -3,6 +3,7 @@
   import { SvelteSet } from 'svelte/reactivity'
   import { api, errText, type Branch, type RepoInfo } from '../api'
   import { ui, type View } from '../state.svelte'
+  import { t, translateError } from '../i18n/index.svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -74,14 +75,14 @@
   const remote = $derived(branches.filter((b) => b.remote))
   const tags = $derived(branches.filter((b) => b.tag))
   const sections = $derived([
-    { key: 'branches', title: 'Nhánh', count: local.length, nodes: buildTree(local, 'l'), empty: 'Chưa có nhánh' },
-    { key: 'remotes', title: 'Remote', count: remote.length, nodes: buildTree(remote, 'r'), empty: 'Chưa có remote' },
+    { key: 'branches', title: t('sidebar.branches'), count: local.length, nodes: buildTree(local, 'l'), empty: t('sidebar.noBranches') },
+    { key: 'remotes', title: t('sidebar.remotes'), count: remote.length, nodes: buildTree(remote, 'r'), empty: t('sidebar.noRemotes') },
     {
       key: 'tags',
-      title: 'Tag',
+      title: t('sidebar.tags'),
       count: tags.length,
       nodes: [...tags].sort((a, b) => b.name.localeCompare(a.name, undefined, { numeric: true })).map((b) => ({ key: `t/${b.name}`, label: b.name, branch: b, children: [] })),
-      empty: 'Chưa có tag',
+      empty: t('sidebar.noTags'),
     },
   ])
 
@@ -114,7 +115,7 @@
         {/if}
         <span class="truncate">{n.label}</span>
         {#if b.current}
-          <span class="ml-auto mr-1 size-1.5 shrink-0 rounded-full bg-accent" title="Nhánh hiện tại"></span>
+          <span class="ml-auto mr-1 size-1.5 shrink-0 rounded-full bg-accent" title={t('sidebar.currentBranch')}></span>
         {/if}
       </div>
     {:else}
@@ -145,14 +146,14 @@
 
 <aside class="flex h-full flex-col bg-surface-0">
   <nav class="flex flex-col gap-px p-2">
-    <button class="nav {view === 'changes' ? 'on' : ''}" onclick={() => setView('changes')} title="Thay đổi cục bộ (Ctrl+1)">
+    <button class="nav {view === 'changes' ? 'on' : ''}" onclick={() => setView('changes')} title={t('nav.changesTip')}>
       <FileDiff size={15} class="shrink-0" />
-      <span class="truncate">Thay đổi cục bộ</span>
+      <span class="truncate">{t('nav.changes')}</span>
       {#if changeCount > 0}<span class="ml-auto pill">{changeCount}</span>{/if}
     </button>
-    <button class="nav {view === 'history' ? 'on' : ''}" onclick={() => setView('history')} title="Lịch sử (Ctrl+2)">
+    <button class="nav {view === 'history' ? 'on' : ''}" onclick={() => setView('history')} title={t('nav.historyTip')}>
       <History size={15} class="shrink-0" />
-      <span class="truncate">Lịch sử</span>
+      <span class="truncate">{t('nav.history')}</span>
     </button>
   </nav>
 
@@ -160,7 +161,7 @@
 
   <div class="min-h-0 flex-1 overflow-y-auto pt-1 pb-3">
     {#if loadError}
-      <div class="px-3 py-2 text-[12px] text-deleted" title={loadError}>Không tải được danh sách nhánh</div>
+      <div class="px-3 py-2 text-[12px] text-deleted" title={translateError(loadError)}>{t('sidebar.loadFailed')}</div>
     {/if}
     {#each sections as s (s.key)}
       {@const open = !collapsed.has(`sec:${s.key}`)}

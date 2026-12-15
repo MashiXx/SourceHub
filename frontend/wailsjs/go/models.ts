@@ -1,0 +1,305 @@
+export namespace app {
+	
+	export class GitInfo {
+	    ok: boolean;
+	    version: string;
+	    error: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new GitInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ok = source["ok"];
+	        this.version = source["version"];
+	        this.error = source["error"];
+	    }
+	}
+	export class RepoInfo {
+	    id: string;
+	    name: string;
+	    root: string;
+	    kind: string;
+	    capabilities: vcs.Capabilities;
+	
+	    static createFrom(source: any = {}) {
+	        return new RepoInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.root = source["root"];
+	        this.kind = source["kind"];
+	        this.capabilities = this.convertValues(source["capabilities"], vcs.Capabilities);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
+export namespace settings {
+	
+	export class RecentRepo {
+	    path: string;
+	    name: string;
+	    kind: string;
+	    openedAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new RecentRepo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.name = source["name"];
+	        this.kind = source["kind"];
+	        this.openedAt = source["openedAt"];
+	    }
+	}
+	export class Settings {
+	    recent: RecentRepo[];
+	    openTabs: string[];
+	    kindChoice: Record<string, string>;
+	    theme: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Settings(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.recent = this.convertValues(source["recent"], RecentRepo);
+	        this.openTabs = source["openTabs"];
+	        this.kindChoice = source["kindChoice"];
+	        this.theme = source["theme"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
+export namespace vcs {
+	
+	export class Branch {
+	    name: string;
+	    upstream: string;
+	    hash: string;
+	    remote: boolean;
+	    current: boolean;
+	    tag: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Branch(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.upstream = source["upstream"];
+	        this.hash = source["hash"];
+	        this.remote = source["remote"];
+	        this.current = source["current"];
+	        this.tag = source["tag"];
+	    }
+	}
+	export class Capabilities {
+	    staging: boolean;
+	    stash: boolean;
+	    rebase: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Capabilities(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.staging = source["staging"];
+	        this.stash = source["stash"];
+	        this.rebase = source["rebase"];
+	    }
+	}
+	export class Commit {
+	    hash: string;
+	    shortHash: string;
+	    parents: string[];
+	    author: string;
+	    email: string;
+	    time: number;
+	    subject: string;
+	    body: string;
+	    refs: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Commit(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.hash = source["hash"];
+	        this.shortHash = source["shortHash"];
+	        this.parents = source["parents"];
+	        this.author = source["author"];
+	        this.email = source["email"];
+	        this.time = source["time"];
+	        this.subject = source["subject"];
+	        this.body = source["body"];
+	        this.refs = source["refs"];
+	    }
+	}
+	export class DiffRequest {
+	    path: string;
+	    oldPath: string;
+	    staged: boolean;
+	    commit: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DiffRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.oldPath = source["oldPath"];
+	        this.staged = source["staged"];
+	        this.commit = source["commit"];
+	    }
+	}
+	export class FileChange {
+	    path: string;
+	    oldPath: string;
+	    kind: string;
+	    staged: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new FileChange(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.oldPath = source["oldPath"];
+	        this.kind = source["kind"];
+	        this.staged = source["staged"];
+	    }
+	}
+	export class FileDiff {
+	    path: string;
+	    old: string;
+	    new: string;
+	    binary: boolean;
+	    tooLarge: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new FileDiff(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.old = source["old"];
+	        this.new = source["new"];
+	        this.binary = source["binary"];
+	        this.tooLarge = source["tooLarge"];
+	    }
+	}
+	export class LogQuery {
+	    skip: number;
+	    limit: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new LogQuery(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.skip = source["skip"];
+	        this.limit = source["limit"];
+	    }
+	}
+	export class Status {
+	    branch: string;
+	    upstream: string;
+	    headShort: string;
+	    detached: boolean;
+	    noCommits: boolean;
+	    ahead: number;
+	    behind: number;
+	    staged: FileChange[];
+	    unstaged: FileChange[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Status(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.branch = source["branch"];
+	        this.upstream = source["upstream"];
+	        this.headShort = source["headShort"];
+	        this.detached = source["detached"];
+	        this.noCommits = source["noCommits"];
+	        this.ahead = source["ahead"];
+	        this.behind = source["behind"];
+	        this.staged = this.convertValues(source["staged"], FileChange);
+	        this.unstaged = this.convertValues(source["unstaged"], FileChange);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+

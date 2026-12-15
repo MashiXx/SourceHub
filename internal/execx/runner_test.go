@@ -1,0 +1,105 @@
+package execx
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"reflect"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// TestHelperProcess is invoked as a child process by other tests.
+func TestHelperProcess(t *testing.T) {
+	switch os.Getenv("EXECX_HELPER") {
+	case "":
+		return
+	case "crlf":
+		fmt.Fprint(os.Stderr, "a\rb\nc\n")
+		os.Exit(0)
+	case "sleep":
+		time.Sleep(10 * time.Second)
+		os.Exit(0)
+	}
+}
+
+func helper(mode string) Runner {
+	return Runner{Bin: os.Args[0], Env: []string{"EXECX_HELPER=" + mode}}
+}
+
+func TestRunReturnsStdout(t *testing.T) {
+	out, err := Runner{Bin: "git"}.Run(context.Background(), t.TempDir(), "--version")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(out), "git version") {
+		t.Fatalf("got %q", out)
+	}
+}
+
+func TestRunNonZeroIsCmdError(t *testing.T) {
+	_, err := Runner{Bin: "git", Env: []string{"GIT_CEILING_DIRECTORIES=" + os.TempDir()}}.Run(context.Background(), t.TempDir(), "rev-parse", "HEAD")
+	var ce *CmdError
+	if !errors.As(err, &ce) {
+		t.Fatalf("want CmdError, got %T %v", err, err)
+	}
+	if ce.ExitCode == 0 || !strings.Contains(ce.Stderr, "not a git repository") {
+		t.Fatalf("bad CmdError: %+v", ce)
+	}
+}
+
+func TestStreamSplitsCarriageReturn(t *testing.T) {
+	var lines []string
+	err := helper("crlf").Stream(context.Background(), "", func(l string) { lines = append(lines, l) }, "-test.run=TestHelperProcess")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(lines, []string{"a", "b", "c"}) {
+		t.Fatalf("got %q", lines)
+	}
+}
+
+func TestStreamCancelKills(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { time.Sleep(100 * time.Millisecond); cancel() }()
+	start := time.Now()
+	err := helper("sleep").Stream(ctx, "", nil, "-test.run=TestHelperProcess")
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("want context.Canceled, got %v", err)
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Fatal("cancel did not kill process")
+	}
+}
+
+func TestQueueSerializes(t *testing.T) {
+	q := NewQueue()
+	var inFlight, maxInFlight int32
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_ = q.Do(func() error {
+				n := atomic.AddInt32(&inFlight, 1)
+				for {
+					m := atomic.LoadInt32(&maxInFlight)
+					if n <= m || atomic.CompareAndSwapInt32(&maxInFlight, m, n) {
+						break
+					}
+				}
+				time.Sleep(time.Millisecond)
+				atomic.AddInt32(&inFlight, -1)
+				return nil
+			})
+		}()
+	}
+	wg.Wait()
+	if maxInFlight != 1 {
+		t.Fatalf("max in flight = %d", maxInFlight)
+	}
+}

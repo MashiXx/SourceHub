@@ -1,0 +1,95 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/600.css";
+
+/* Design tokens — see docs/superpowers/plans/2026-12-15-milestone-1-git-daily.md "UI Style" */
+:root, [data-theme="dark"] {
+  color-scheme: dark;
+  --surface-0: #1e1f22;
+  --surface-1: #26282c;
+  --surface-2: #2f3136;
+  --surface-3: #3a3d43;
+  --border: #3a3d43;
+  --text: #e6e7ea;
+  --text-muted: #9a9ea6;
+  --accent: #4c8dff;
+  --accent-soft: rgb(76 141 255 / 0.16);
+  --added: #3fb950;
+  --deleted: #f85149;
+  --modified: #d29922;
+  --renamed: #a371f7;
+  --untracked: #8b949e;
+  --conflict: #ff7b72;
+  --shadow-pop: 0 8px 24px rgb(0 0 0 / 0.28);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --surface-0: #f3f4f6;
+  --surface-1: #ffffff;
+  --surface-2: #eef0f3;
+  --surface-3: #e2e5ea;
+  --border: #dfe2e7;
+  --text: #1f2328;
+  --text-muted: #6b7280;
+  --accent: #2563eb;
+  --accent-soft: rgb(37 99 235 / 0.12);
+  --added: #1a7f37;
+  --deleted: #cf222e;
+  --modified: #9a6700;
+  --renamed: #8250df;
+  --untracked: #6e7781;
+  --conflict: #d1242f;
+  --shadow-pop: 0 8px 24px rgb(0 0 0 / 0.14);
+}
+
+@theme {
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --color-surface-0: var(--surface-0);
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--border);
+  --color-fg: var(--text);
+  --color-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-added: var(--added);
+  --color-deleted: var(--deleted);
+  --color-modified: var(--modified);
+  --color-renamed: var(--renamed);
+  --color-untracked: var(--untracked);
+  --color-conflict: var(--conflict);
+  --shadow-pop: var(--shadow-pop);
+}
+
+html, body, #app {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  background: var(--surface-0);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+input, textarea, [contenteditable] { user-select: text; }
+
+.section-header {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--surface-3); border-radius: 5px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-track { background: transparent; }

@@ -1,0 +1,125 @@
+// Package vcs defines the VCS-neutral types shared by the Git and SVN backends and the UI.
+package vcs
+
+import "context"
+
+type Kind string
+
+const (
+	KindGit Kind = "git"
+	KindSVN Kind = "svn"
+)
+
+type ChangeKind string
+
+const (
+	Modified   ChangeKind = "modified"
+	Added      ChangeKind = "added"
+	Deleted    ChangeKind = "deleted"
+	Renamed    ChangeKind = "renamed"
+	Copied     ChangeKind = "copied"
+	TypeChange ChangeKind = "typechange"
+	Untracked  ChangeKind = "untracked"
+	Conflicted ChangeKind = "conflicted"
+)
+
+type FileChange struct {
+	Path    string     `json:"path"`
+	OldPath string     `json:"oldPath"`
+	Kind    ChangeKind `json:"kind"`
+	Staged  bool       `json:"staged"`
+}
+
+type Status struct {
+	Branch    string       `json:"branch"`
+	Upstream  string       `json:"upstream"`
+	HeadShort string       `json:"headShort"`
+	Detached  bool         `json:"detached"`
+	NoCommits bool         `json:"noCommits"`
+	Ahead     int          `json:"ahead"`
+	Behind    int          `json:"behind"`
+	Staged    []FileChange `json:"staged"`
+	Unstaged  []FileChange `json:"unstaged"`
+}
+
+type Capabilities struct {
+	Staging bool `json:"staging"`
+	Stash   bool `json:"stash"`
+	Rebase  bool `json:"rebase"`
+}
+
+type Commit struct {
+	Hash      string   `json:"hash"`
+	ShortHash string   `json:"shortHash"`
+	Parents   []string `json:"parents"`
+	Author    string   `json:"author"`
+	Email     string   `json:"email"`
+	Time      int64    `json:"time"` // unix seconds (author date)
+	Subject   string   `json:"subject"`
+	Body      string   `json:"body"`
+	Refs      []string `json:"refs"` // as printed by %D, e.g. "HEAD -> main", "tag: v1", "origin/main"
+}
+
+type Branch struct {
+	Name     string `json:"name"`
+	Upstream string `json:"upstream"`
+	Hash     string `json:"hash"`
+	Remote   bool   `json:"remote"`
+	Current  bool   `json:"current"`
+	Tag      bool   `json:"tag"`
+}
+
+// DiffRequest selects one file's two sides. Commit == "" means the working tree:
+// Staged=false → index vs working file; Staged=true → HEAD vs index.
+// Commit != "" → first parent vs commit.
+type DiffRequest struct {
+	Path    string `json:"path"`
+	OldPath string `json:"oldPath"`
+	Staged  bool   `json:"staged"`
+	Commit  string `json:"commit"`
+}
+
+type FileDiff struct {
+	Path     string `json:"path"`
+	Old      string `json:"old"`
+	New      string `json:"new"`
+	Binary   bool   `json:"binary"`
+	TooLarge bool   `json:"tooLarge"`
+}
+
+type LogQuery struct {
+	Skip  int `json:"skip"`
+	Limit int `json:"limit"`
+}
+
+type PullOptions struct {
+	Rebase bool `json:"rebase"`
+}
+
+type PushOptions struct {
+	ForceWithLease bool `json:"forceWithLease"`
+}
+
+// Repository is the common interface the app uses for any VCS.
+type Repository interface {
+	Kind() Kind
+	Root() string
+	Capabilities() Capabilities
+
+	Status(ctx context.Context) (Status, error)
+	Stage(ctx context.Context, paths []string) error
+	Unstage(ctx context.Context, paths []string) error
+	Discard(ctx context.Context, changes []FileChange) error
+
+	Commit(ctx context.Context, message string, amend bool) error
+	HeadMessage(ctx context.Context) (string, error)
+
+	Log(ctx context.Context, q LogQuery) ([]Commit, error)
+	CommitFiles(ctx context.Context, hash string) ([]FileChange, error)
+	FileDiff(ctx context.Context, req DiffRequest) (FileDiff, error)
+	Branches(ctx context.Context) ([]Branch, error)
+
+	Fetch(ctx context.Context, progress func(string)) error
+	Pull(ctx context.Context, o PullOptions, progress func(string)) error
+	Push(ctx context.Context, o PushOptions, progress func(string)) error
+}

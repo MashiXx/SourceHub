@@ -78,3 +78,21 @@ Lý do: theo thỏa thuận trước đó (tối đa 5 vòng, mục tiêu ≥ 8/
 Toàn bộ cổng kiểm tra qua: `go build/vet/test`, `svelte-check` 0 lỗi/0 cảnh báo, 254 unit test, 65/65 e2e (không phải cập nhật ảnh mẫu: các ảnh chụp hiện có vẫn khớp sau khi thêm nút "Nhánh" trên thanh công cụ).
 
 **Chưa kiểm chứng:** push/xoá tag với remote thật qua HTTPS/SSH có hỏi mật khẩu (test dùng remote bare cục bộ; push tag chạy với `GIT_TERMINAL_PROMPT=0` nên lỗi xác thực sẽ hiện nguyên văn). Chưa chạy thử trong cửa sổ Wails thật — chỉ chạy trên dev-mock trong trình duyệt. `ContextMenu` mới chưa được dùng cho `FileList`.
+
+### Yêu cầu thêm (giữa chừng) — Icon ứng dụng mới, logo trên thanh tiêu đề trùng với icon
+
+**Đã làm:**
+- Thiết kế icon mới: chữ **S** (SourceHub) vẽ bằng một đồ thị commit. Hai cung tròn là dòng lịch sử, hai chấm ở hai đầu là commit, nút tròn có lõi xanh ở giữa là "hub", nơi Git và SVN gặp nhau. Nền là hình vuông bo góc kiểu Windows 11, màu xanh chuyển sắc (#5B8CFF → #2A47C9), cùng tông với màu nhấn của app.
+- File gốc ở `build/icon/sourcehub.svg` (cỡ ≥ 32px) và `build/icon/sourcehub-small.svg` (bản riêng cho 16–24px), kèm `build/icon/render.cjs` để xuất PNG bằng Edge headless.
+- `build/appicon.png` (1024px) và `build/windows/icon.ico` (9 cỡ: 16, 20, 24, 32, 40, 48, 64, 128, 256) thay cho chữ "W" mặc định của Wails.
+- `AppLogo.svelte` (logo ở góc trên bên trái, màn hình chào, hộp About) dùng đúng hình này. Khi ≤ 24px thì dùng bản nhỏ, giống như trong file `.ico`.
+
+**Quyết định:** vẽ tay bằng vector (SVG) thay vì nhờ Codex tạo ảnh — **Lý do:** icon phải rõ ở 16px và trùng khớp tuyệt đối với logo trong app. Ảnh do AI tạo (ảnh điểm ảnh) thường nhoè ở cỡ nhỏ và không thể dùng làm logo vector trong giao diện. Công cụ tra cứu logo có sẵn trả về gợi ý không liên quan, nên mình dựa theo nguyên tắc icon Windows 11/Fluent: một hình khối đậm, ít chi tiết, nền bo góc.
+
+**Quyết định:** có một bản riêng cho cỡ nhỏ (nét dày hơn, bỏ lớp bóng sáng và lõi xanh của nút giữa) — **Lý do:** ở 16px những chi tiết đó biến thành vệt mờ. Mình đã phóng to bản 16px để xem từng điểm ảnh và vẫn đọc rõ chữ S. Trong file `.ico`, khung 16px là đúng bản vẽ này (đã kiểm tra từng điểm ảnh trùng khớp), không bị Windows tự thu nhỏ từ ảnh lớn.
+
+**Quyết định:** lần thử đầu dùng hai cung 270° trông giống số "8"/chữ "g", nên mình mở cung còn khoảng 230° — **Lý do:** để hình đọc ra chữ S ngay.
+
+**Ghi chú:** ảnh chụp mẫu e2e không phải cập nhật — logo chỉ chiếm vài chục điểm ảnh, dưới ngưỡng lệch 1% mà test cho phép, nên Playwright không ghi lại file nào.
+
+**Chưa kiểm chứng:** chưa build file `.exe` để xem icon trên taskbar/Explorer (sẽ xem ở bước build cuối).

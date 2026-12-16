@@ -1,5 +1,35 @@
 export namespace app {
 	
+	export class ConsoleLine {
+	    seq: number;
+	    proc: number;
+	    repoId: string;
+	    kind: string;
+	    text: string;
+	    class: string;
+	    user: boolean;
+	    code: number;
+	    millis: number;
+	    time: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ConsoleLine(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.seq = source["seq"];
+	        this.proc = source["proc"];
+	        this.repoId = source["repoId"];
+	        this.kind = source["kind"];
+	        this.text = source["text"];
+	        this.class = source["class"];
+	        this.user = source["user"];
+	        this.code = source["code"];
+	        this.millis = source["millis"];
+	        this.time = source["time"];
+	    }
+	}
 	export class CredentialInfo {
 	    viaStdin: boolean;
 	

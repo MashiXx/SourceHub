@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { RepoInfo } from '../api'
-  import { ui } from '../state.svelte'
+  import { setConsoleOpen, ui } from '../state.svelte'
+  import ConsolePanel from './ConsolePanel.svelte'
   import AppBar from './AppBar.svelte'
   import OpProgress from './OpProgress.svelte'
   import OperationBanner from './OperationBanner.svelte'
@@ -29,7 +30,17 @@
   <AppBar {repo} />
   <OpProgress {repo} />
   <OperationBanner {repo} />
-  <div class="workspace min-h-0 flex-1 bg-surface-0">
+  <!-- Temporary console host (bottom split) until the dock layout hosts ConsolePanel as a panel. -->
+  <div class="min-h-0 flex-1">
+    <SplitPane name="console-height" direction="v" sized="b" initial={240} min={120} solo={!ui.consoleOpen}>
+      {#snippet a()}{@render workspace()}{/snippet}
+      {#snippet b()}<ConsolePanel onclose={() => setConsoleOpen(false)} />{/snippet}
+    </SplitPane>
+  </div>
+</div>
+
+{#snippet workspace()}
+  <div class="workspace h-full min-h-0 flex-1 bg-surface-0">
     <SplitPane name="sidebar" direction="h" initial={240} min={180}>
       {#snippet a()}
         <Sidebar {repo} />
@@ -64,7 +75,7 @@
       {/snippet}
     </SplitPane>
   </div>
-</div>
+{/snippet}
 
 <style>
   /* The working area is one raised "card" (surface-1, hairline border, rounded top-left corner) set

@@ -7,7 +7,7 @@ import { api, errText } from './api'
 import { dialog } from './dialogs.svelte'
 import { diffMode, setDiffMode } from './diff-mode.svelte'
 import { i18n, t, type Lang } from './i18n/index.svelte'
-import { activeRepo, applyTheme, closeTab, isCurrent, opName, initRepoDialog, openFolderDialog, refreshAll, runMutation, setLanguage, startOp, tabGeneration, ui } from './state.svelte'
+import { activeRepo, applyTheme, closeTab, isCurrent, opName, initRepoDialog, openFolderDialog, refreshAll, runMutation, setConsoleOpen, setLanguage, startOp, tabGeneration, ui } from './state.svelte'
 import { pullMode } from './pull-mode.svelte'
 import { toast } from './toast.svelte'
 import { hasPullModes, repoCaps, vcsLabels } from './vcs-ui'
@@ -344,6 +344,7 @@ export const commands: Command[] = [
   ...(['tabs', 'list'] as const).map((n): Command => ({
     id: `view.nav.${n}`, group: 'view', labelKey: `cmd.view.nav.${n}`, radio: true, checked: () => projects.nav === n, run: () => setNav(n),
   })),
+  { id: 'view.console', group: 'view', labelKey: 'cmd.view.console', shortcut: 'Ctrl+Shift+Y', checked: () => ui.consoleOpen, run: () => setConsoleOpen(!ui.consoleOpen) },
   { id: 'view.zoomIn', group: 'view', labelKey: 'cmd.view.zoomIn', shortcut: 'Ctrl+=', run: () => stepZoom(1) },
   { id: 'view.zoomOut', group: 'view', labelKey: 'cmd.view.zoomOut', shortcut: 'Ctrl+-', run: () => stepZoom(-1) },
   { id: 'view.zoomReset', group: 'view', labelKey: 'cmd.view.zoomReset', shortcut: 'Ctrl+0', run: () => setZoom(1) },
@@ -525,7 +526,7 @@ export const menus: MenuDef[] = [
   {
     id: 'view', labelKey: 'menu.view', accessKey: 'v',
     items: () => [
-      c('view.changes'), c('view.history'), c('view.repoBrowser'), c('view.revGraph'), sep,
+      c('view.changes'), c('view.history'), c('view.repoBrowser'), c('view.revGraph'), sep, c('view.console'), sep,
       { kind: 'sub', labelKey: 'menu.view.theme', items: () => [c('view.theme.system'), c('view.theme.dark'), c('view.theme.light')] },
       { kind: 'sub', labelKey: 'menu.view.language', items: () => [c('view.lang.vi'), c('view.lang.en')] },
       { kind: 'sub', labelKey: 'menu.view.diff', items: () => [c('view.diff.split'), c('view.diff.unified')] },

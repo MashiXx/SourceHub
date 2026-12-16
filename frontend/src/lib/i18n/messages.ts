@@ -1,4 +1,5 @@
 import { svnExtEn, svnExtVi } from './svn-ext-messages'
+import { consoleEn, consoleVi } from './console-messages'
 import { gxEn, gxVi } from './git-extras-messages'
 import { repoBrowserEn, repoBrowserVi } from './repo-browser-messages'
 import { projectsEn, projectsVi } from './projects-messages'
@@ -828,6 +829,7 @@ const vi: Record<string, string> = {
   'blame.unknownAuthor': '(không rõ tác giả)',
   'blame.jumpHint': 'Nhấn để xem commit trong Lịch sử',
   ...svnExtVi,
+  ...consoleVi,
   ...gxVi,
   ...repoBrowserVi,
   ...projectsVi,
@@ -1639,6 +1641,7 @@ const en: Record<string, string> = {
   'blame.unknownAuthor': '(unknown author)',
   'blame.jumpHint': 'Click to show the commit in History',
   ...svnExtEn,
+  ...consoleEn,
   ...gxEn,
   ...repoBrowserEn,
   ...projectsEn,

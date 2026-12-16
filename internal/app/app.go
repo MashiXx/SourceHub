@@ -13,6 +13,7 @@ import (
 
 	"sourcehub/internal/apperr"
 	"sourcehub/internal/detect"
+	"sourcehub/internal/execx"
 	"sourcehub/internal/fsx"
 	"sourcehub/internal/github"
 	"sourcehub/internal/settings"
@@ -166,6 +167,9 @@ type App struct {
 	ghRunner  func(silent bool) github.GitRunner
 	newGitHub func(token string) githubAPI
 
+	// console: process lines for the Console panel (see console.go).
+	console *console
+
 	checkoutMu     sync.Mutex
 	checkoutCancel context.CancelFunc // non-nil while a checkout runs
 
@@ -197,6 +201,7 @@ func NewApp(settingsPath string, emit func(name string, data any)) *App {
 		findSVN:      svn.FindSVN,
 	}
 	a.root, a.rootCancel = context.WithCancel(context.Background())
+	a.console = newConsole(func(lines []ConsoleLine) { a.send(EventConsoleLines, lines) }, a.consoleRepoFor, realClock{})
 	a.set, a.settingsReadOnly, a.settingsBackup, a.settingsReadErr = loadSettings(settingsPath)
 	a.openRepo = a.openVCSRepo
 	a.watch = defaultWatch
@@ -251,11 +256,15 @@ func (a *App) startup(ctx context.Context) {
 	a.mu.Lock()
 	a.ctx = ctx
 	a.mu.Unlock()
+	// One process observer app-wide: every git/svn run feeds the console.
+	execx.SetObserverFiltered(a.console.observe, consoleWants)
+	go a.console.run(a.root)
 	a.ensureGit()
 }
 
 // shutdown is called by Wails on exit.
 func (a *App) shutdown(context.Context) {
+	execx.SetObserver(nil)
 	a.rootCancel()
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -882,7 +891,7 @@ func (a *App) Checkout(url, dir, user, pass string) (RepoInfo, error) {
 		a.checkoutMu.Unlock()
 		return RepoInfo{}, apperr.New("busy")
 	}
-	ctx, cancel := context.WithCancel(a.root)
+	ctx, cancel := context.WithCancel(execx.WithUser(a.root))
 	a.checkoutCancel = cancel
 	a.checkoutMu.Unlock()
 	defer func() {

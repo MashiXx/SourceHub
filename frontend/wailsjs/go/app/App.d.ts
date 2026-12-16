@@ -6,6 +6,8 @@ import {settings} from '../models';
 
 export function AbortOp(arg1:string):Promise<void>;
 
+export function Blame(arg1:string,arg2:string,arg3:string):Promise<Array<vcs.BlameLine>>;
+
 export function Branches(arg1:string):Promise<Array<vcs.Branch>>;
 
 export function CancelCheckout():Promise<void>;
@@ -47,6 +49,8 @@ export function DiscardChecked(arg1:string,arg2:number,arg3:Array<vcs.FileChange
 export function DiscardLines(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
 export function FileDiff(arg1:string,arg2:vcs.DiffRequest):Promise<vcs.FileDiff>;
+
+export function FileLog(arg1:string,arg2:string,arg3:vcs.LogQuery):Promise<Array<vcs.Commit>>;
 
 export function Fingerprints(arg1:string,arg2:Array<string>):Promise<Record<string, string>>;
 

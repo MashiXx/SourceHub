@@ -369,6 +369,7 @@
                     {@render emptyNote(t(L.noUnstaged))}
                   {:else}
                     <FileList
+                      {repo}
                       files={unstaged}
                       label={t(L.unstagedList)}
                       selected={sel && !sel.staged ? sel.path : null}
@@ -397,6 +398,7 @@
                     {@render emptyNote(t(L.noStaged))}
                   {:else}
                     <FileList
+                      {repo}
                       files={staged}
                       label={t(L.stagedList)}
                       selected={sel && sel.staged ? sel.path : null}

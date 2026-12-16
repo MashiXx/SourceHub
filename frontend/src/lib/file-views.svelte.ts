@@ -1,0 +1,84 @@
+// Per-file views: "File history" (commits of one file + its diff) and "Blame" (author per line).
+// Both are views of RepoView, kept alive like the others; this module holds which file each
+// shows, the view to return to, and the one-shot request to select a commit in History.
+import type { FileChange, RepoInfo } from './api'
+import { ui, type View } from './state.svelte'
+import { repoCaps } from './vcs-ui'
+
+export interface FileTarget {
+  path: string
+  /** Revision to blame at ("" = the working copy). */
+  rev: string
+}
+
+export const fileViews = $state<{
+  history: Record<string, FileTarget | undefined>
+  blame: Record<string, FileTarget | undefined>
+  /** View shown before the per-file view was opened (where "Back" returns to). */
+  back: Record<string, View | undefined>
+  /** Commit History should select next (set by the blame gutter; consumed by History). */
+  jump: Record<string, string | undefined>
+  /** File selected in a file list, for the file.history / file.blame commands. */
+  focus: Record<string, { owner: string; path: string; kind: string } | undefined>
+}>({ history: {}, blame: {}, back: {}, jump: {}, focus: {} })
+
+const isFileView = (v: View | undefined) => v === 'fileHistory' || v === 'blame'
+
+function remember(repoId: string) {
+  const cur = ui.view[repoId] ?? 'changes'
+  if (!isFileView(cur)) fileViews.back[repoId] = cur
+}
+
+/** Blame needs the file's text: not for a deleted or untracked file. */
+export const canBlameKind = (kind: string) => kind !== 'deleted' && kind !== 'untracked'
+
+export function canFileViews(repo: RepoInfo | undefined | null) {
+  const c = repoCaps(repo)
+  return { history: c.fileHistory, blame: c.blame }
+}
+
+export function openFileHistory(repo: RepoInfo, path: string) {
+  if (!path || !repoCaps(repo).fileHistory) return
+  remember(repo.id)
+  fileViews.history[repo.id] = { path, rev: '' }
+  ui.view[repo.id] = 'fileHistory'
+}
+
+export function openBlame(repo: RepoInfo, path: string, rev = '') {
+  if (!path || !repoCaps(repo).blame) return
+  remember(repo.id)
+  fileViews.blame[repo.id] = { path, rev }
+  ui.view[repo.id] = 'blame'
+}
+
+/** Leave a per-file view for the view it was opened from. */
+export function closeFileView(repoId: string) {
+  if (!isFileView(ui.view[repoId])) return
+  const b = fileViews.back[repoId]
+  ui.view[repoId] = b && !isFileView(b) ? b : 'changes'
+}
+
+/** Show History with `hash` selected. */
+export function jumpToCommit(repoId: string, hash: string) {
+  fileViews.jump[repoId] = hash
+  ui.view[repoId] = 'history'
+}
+
+/** Context-menu entries for the file(s) of a file row (only for exactly one file). */
+export function fileViewMenu(repo: RepoInfo, fs: FileChange[], labels: { history: string; blame: string }) {
+  if (fs.length !== 1) return []
+  const f = fs[0]
+  const caps = repoCaps(repo)
+  const items: { label: string; run: () => void }[] = []
+  if (caps.fileHistory) items.push({ label: labels.history, run: () => openFileHistory(repo, f.path) })
+  if (caps.blame && canBlameKind(f.kind)) items.push({ label: labels.blame, run: () => openBlame(repo, f.path) })
+  return items
+}
+
+export function forgetFileViews(repoId: string) {
+  delete fileViews.history[repoId]
+  delete fileViews.blame[repoId]
+  delete fileViews.back[repoId]
+  delete fileViews.jump[repoId]
+  delete fileViews.focus[repoId]
+}

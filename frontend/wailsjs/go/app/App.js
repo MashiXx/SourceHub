@@ -6,6 +6,10 @@ export function AbortOp(arg1) {
   return window['go']['app']['App']['AbortOp'](arg1);
 }
 
+export function Blame(arg1, arg2, arg3) {
+  return window['go']['app']['App']['Blame'](arg1, arg2, arg3);
+}
+
 export function Branches(arg1) {
   return window['go']['app']['App']['Branches'](arg1);
 }
@@ -88,6 +92,10 @@ export function DiscardLines(arg1, arg2, arg3, arg4) {
 
 export function FileDiff(arg1, arg2) {
   return window['go']['app']['App']['FileDiff'](arg1, arg2);
+}
+
+export function FileLog(arg1, arg2, arg3) {
+  return window['go']['app']['App']['FileLog'](arg1, arg2, arg3);
 }
 
 export function Fingerprints(arg1, arg2) {

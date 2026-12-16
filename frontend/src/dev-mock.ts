@@ -9,14 +9,15 @@
 // ?oldsvn (svn 1.9: password on the command line), ?watchdegraded (first tab: linked git dir not watched),
 // ?watchstatusfail (WatchStatus itself fails), ?signindelay=<ms> (SetCredentials latency),
 // ?linechanged (StageLines/DiscardLines fail with content_changed), ?notutf8 (every FileDiff is flagged not UTF-8), ?dirtycheckout (CheckoutBranch fails with checkout_would_overwrite), ?corruptsettings (startup notice: settings moved to a backup), ?commitneedschildren (SVN commit needs unmarked rows),
-// ?mergeconflict (the SourceHub tab starts with a merge stopped on conflicts).
+// ?mergeconflict (the SourceHub tab starts with a merge stopped on conflicts),
+// ?blamefiles (the SourceHub tab lists a .png and a latin1.txt row), ?bigblame (Blame of any .ts file returns 6,000 lines). Blame of *.png / latin1.txt / new tracked files fails like the backend (binary / not UTF-8 / untracked).
 // Errors follow the backend contract: known errors are JSON {"code","params","detail"} (internal/apperr).
 import { mockDiffs } from './dev-mock-data'
 
 const q = new URLSearchParams(location.search)
 const now = Math.floor(Date.now() / 1000)
-const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false, lineStaging: true, historyEdit: true, conflicts3: true }
-const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false, historyEdit: false, conflicts3: true }
+const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false, lineStaging: true, historyEdit: true, conflicts3: true, blame: true, fileHistory: true }
+const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false, historyEdit: false, conflicts3: true, blame: true, fileHistory: true }
 const SVN_ID = 'd:/work/legacy-svn'
 
 const repos: Record<string, any> = {
@@ -477,6 +478,39 @@ const App = {
     const d = mockDiffs[r.path] ?? { old: '', new: `// ${r.path}\n` }
     return delay({ path: r.path, old: d.old, new: d.new, binary: false, tooLarge: false, notUtf8: q.has('notutf8'), notRegular: false })
   },
+  // Blame: lines cycle through the mock commits in blocks of 1–5 lines; line 4 is uncommitted.
+  Blame: (id: string, path: string, _rev: string) => {
+    if (path.endsWith('.png')) return reject('blame_binary', { path })
+    if (path.endsWith('latin1.txt')) return reject('blame_not_utf8', { path })
+    if (path.startsWith('thư mục/')) return reject('blame_untracked', { path })
+    const svn = repos[id]?.kind === 'svn'
+    const total = q.has('bigblame') ? 6000 : 36
+    const src = log.slice(0, 8)
+    let k = 0
+    let left = 0
+    let c = src[0]
+    return delay(Array.from({ length: total }, (_, i) => {
+      if (left === 0) {
+        left = 1 + ((i * 7 + 3) % 5)
+        c = src[k++ % src.length]
+      }
+      left--
+      const unc = i >= 3 && i < 5 && !q.has('bigblame')
+      return {
+        line: i + 1, text: i % 9 === 0 ? `// ${path} line ${i + 1}` : `  const value${i} = compute(${i}) + ${i % 97}`,
+        hash: unc ? '0'.repeat(40) : svn ? String(1287 - src.indexOf(c)) : c.hash.padEnd(40, '0'),
+        author: unc ? '' : c.author, time: unc ? 0 : c.time, summary: unc ? '' : c.subject, uncommitted: unc,
+      }
+    }), q.has('bigblame') ? 60 : 30)
+  },
+  // File history: the commits newest-first, the oldest two under the file's previous name.
+  FileLog: (_id: string, path: string, lq: { skip: number; limit: number }) => {
+    if (lq.skip > 0) return delay([])
+    const cs = clone(log.slice(0, 7)).map((c: any, i: number, all: any[]) => ({
+      ...c, parents: i + 1 < all.length ? [all[i + 1].hash] : [], path: i < 5 ? path : 'frontend/src/old-name.ts', oldPath: i === 4 ? 'frontend/src/old-name.ts' : '',
+    }))
+    return delay(cs)
+  },
   StartFetch: (id: string) => startOp(id, 'fetch'),
   StartPull: (id: string) => startOp(id, 'pull'),
   StartPush: (id: string) => startOp(id, 'push'),
@@ -564,6 +598,7 @@ const App = {
 }
 
 // ?mergeconflict: the SourceHub tab starts with a merge stopped on two conflicted files.
+if (q.has('blamefiles')) statuses['d:/mashicode/sourcehub'].unstaged.push(fc('assets/logo.png', 'modified', false), fc('docs/latin1.txt', 'modified', false))
 if (q.has('mergeconflict')) stopOp('d:/mashicode/sourcehub', 'merge', '', ['frontend/src/lib/components/DiffView.svelte', 'internal/vcs/git/diff.go'])
 
 // ?bigrepo (frontend perf e2e, frontend/e2e/perf.spec.ts): the SourceHub tab gets 5,000 unstaged

@@ -74,6 +74,9 @@ type Capabilities struct {
 	HistoryEdit bool `json:"historyEdit"`
 	// Conflicts3: ConflictResolver (three-way merge editor for conflicted files).
 	Conflicts3 bool `json:"conflicts3"`
+	// Blame: Blamer. FileHistory: FileHistorian.
+	Blame       bool `json:"blame"`
+	FileHistory bool `json:"fileHistory"`
 }
 
 // Resolver marks conflicted paths as resolved (SVN: keep the working file).
@@ -101,6 +104,22 @@ type Commit struct {
 	Subject   string   `json:"subject"`
 	Body      string   `json:"body"`
 	Refs      []string `json:"refs"` // as printed by %D, e.g. "HEAD -> main", "tag: v1", "origin/main"
+	// Path / OldPath: set by FileHistorian.FileLog only — the file's path at
+	// this commit and, when the commit renamed it, the path before.
+	Path    string `json:"path"`
+	OldPath string `json:"oldPath"`
+}
+
+// BlameLine attributes one line of a file to the commit that last changed it.
+type BlameLine struct {
+	Line    int    `json:"line"` // 1-based
+	Text    string `json:"text"` // the line, without its line ending
+	Hash    string `json:"hash"` // Git: full hash; SVN: revision number
+	Author  string `json:"author"`
+	Time    int64  `json:"time"` // unix seconds
+	Summary string `json:"summary"`
+	// Uncommitted: the line is not in any commit yet (Git: all-zero hash).
+	Uncommitted bool `json:"uncommitted"`
 }
 
 type Branch struct {

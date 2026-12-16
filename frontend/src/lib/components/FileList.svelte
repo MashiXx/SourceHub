@@ -1,7 +1,8 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
   import VirtualList from './VirtualList.svelte'
-  import type { FileChange } from '../api'
+  import type { FileChange, RepoInfo } from '../api'
+  import { fileViews, fileViewMenu } from '../file-views.svelte'
   import { baseName, changeColor, changeLetter, dirName } from '../format'
   import { rangeSelect } from '../views/changes-logic'
   import { t } from '../i18n/index.svelte'
@@ -24,6 +25,7 @@
     label,
     primaryDisabled = false,
     flagged = null,
+    repo,
   }: {
     files: FileChange[]
     selected: string | null
@@ -40,6 +42,9 @@
     primaryDisabled?: boolean
     /** Row the last operation failed on (marked with a warning; scrolled to by selecting it). */
     flagged?: string | null
+    /** The repo these files belong to: adds "File history" / "Blame" to the row menu and
+     *  publishes the selected file for the file.history / file.blame commands. */
+    repo?: RepoInfo
   } = $props()
 
   const uid = $props.id()
@@ -53,6 +58,19 @@
   let root: HTMLDivElement
   let menu = $state<{ x: number; y: number; items: MenuItem[]; keyboard: boolean } | null>(null)
   let menuEl: HTMLDivElement | undefined = $state()
+
+  // The selected row is the target of the file.history / file.blame commands.
+  $effect(() => {
+    const id = repo?.id
+    const sel = selected
+    if (!id) return
+    const kind = untrack(() => files.find((f) => f.path === sel)?.kind ?? 'modified')
+    if (sel) fileViews.focus[id] = { owner: uid, path: sel, kind }
+    else if (fileViews.focus[id]?.owner === uid) delete fileViews.focus[id]
+    return () => {
+      if (fileViews.focus[id]?.owner === uid) delete fileViews.focus[id]
+    }
+  })
 
   const paths = $derived(files.map((f) => f.path))
   const selIndex = $derived(selected ? paths.indexOf(selected) : -1)
@@ -160,7 +178,11 @@
       onSelect(f)
     }
     root.focus()
-    const items = contextItems?.(selectedFiles()) ?? []
+    const fs = selectedFiles()
+    const items: MenuItem[] = [
+      ...(contextItems?.(fs) ?? []),
+      ...(repo ? fileViewMenu(repo, fs, { history: t('fileMenu.history'), blame: t('fileMenu.blame') }) : []),
+    ]
     if (!items.length) return
     menu = { x, y, items, keyboard }
     await tick()

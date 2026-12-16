@@ -153,3 +153,21 @@ type ConflictResolver interface {
 	// mine-full/theirs-full decides them.
 	ResolveSide(ctx context.Context, path, side, expectedHash string) error
 }
+
+// Blamer annotates a file line by line (Capabilities.Blame).
+type Blamer interface {
+	// Blame annotates path (repo-relative, slash-separated) as of rev; rev ""
+	// is the working copy (Git: uncommitted lines get an all-zero hash and
+	// Uncommitted). A binary file fails with blame_binary and one that is not
+	// UTF-8 with blame_not_utf8; a file git/svn does not track with
+	// blame_untracked.
+	Blame(ctx context.Context, path, rev string) ([]BlameLine, error)
+}
+
+// FileHistorian lists the commits that changed one file (Capabilities.FileHistory),
+// newest first, paged by q.Skip/q.Limit. Git follows renames; each commit
+// carries the file's Path (and OldPath when it renamed it) at that commit.
+// q.Search and q.All are ignored.
+type FileHistorian interface {
+	FileLog(ctx context.Context, path string, q LogQuery) ([]Commit, error)
+}

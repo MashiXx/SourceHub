@@ -5,16 +5,16 @@ import type { vcs } from '../../wailsjs/go/models'
 export type RepoKind = 'git' | 'svn'
 export type Caps = Pick<
   vcs.Capabilities,
-  'staging' | 'stash' | 'rebase' | 'virtualStaging' | 'amend' | 'push' | 'fetch' | 'branches' | 'branchOps' | 'tags' | 'cleanup' | 'resolve' | 'lineStaging' | 'historyEdit' | 'conflicts3'
+  'staging' | 'stash' | 'rebase' | 'virtualStaging' | 'amend' | 'push' | 'fetch' | 'branches' | 'branchOps' | 'tags' | 'cleanup' | 'resolve' | 'lineStaging' | 'historyEdit' | 'conflicts3' | 'blame' | 'fileHistory'
 >
 
 const GIT_CAPS: Caps = {
   staging: true, stash: true, rebase: true, virtualStaging: false, amend: true,
-  push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false, lineStaging: true, historyEdit: true, conflicts3: true,
+  push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false, lineStaging: true, historyEdit: true, conflicts3: true, blame: true, fileHistory: true,
 }
 const SVN_CAPS: Caps = {
   staging: true, stash: false, rebase: false, virtualStaging: true, amend: false,
-  push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false, historyEdit: false, conflicts3: true,
+  push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false, historyEdit: false, conflicts3: true, blame: true, fileHistory: true,
 }
 
 /** Minimal shape of a RepoInfo needed here (kept loose so tests need no Wails models). */

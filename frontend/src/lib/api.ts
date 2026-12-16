@@ -15,6 +15,7 @@ export type Stash = vcs.Stash
 export type DiffRequest = vcs.DiffRequest
 export type FileDiff = vcs.FileDiff
 export type ConflictSides = vcs.ConflictSides
+export type BlameLine = vcs.BlameLine
 export type ConflictSide = 'ours' | 'theirs'
 export type ChangeKind =
   | 'modified' | 'added' | 'deleted' | 'renamed' | 'copied' | 'typechange' | 'untracked' | 'conflicted'
@@ -111,6 +112,10 @@ export const api = {
   abortOp: (id: string) => App.AbortOp(id),
   // Three-way merge editor (Git + SVN; caps.conflicts3).
   conflictSides: (id: string, path: string) => App.ConflictSides(id, path),
+  /** Blame (caps.blame): path at rev, "" = the working copy. */
+  blame: (id: string, path: string, rev = '') => App.Blame(id, path, rev),
+  /** File history (caps.fileHistory): commits that changed path (renames followed); each has path/oldPath at that commit. */
+  fileLog: (id: string, path: string, skip: number, limit: number) => App.FileLog(id, path, { skip, limit, all: false, search: '', searchKind: '' } as any),
   /** Write the merged text and mark the file resolved, unless the working file no longer holds `expectedWorking` (content_changed). */
   resolveConflict: (id: string, path: string, expectedWorking: string, content: string) => App.ResolveConflict(id, path, expectedWorking, content),
   /** Take one side's whole file (also binary; a side that deleted the file deletes it); `expectedHash` = sides.workingHash. */

@@ -4,6 +4,7 @@
   import { api, type Commit, type RepoInfo } from '../api'
   import { withAuthRetry } from '../auth.svelte'
   import { ui } from '../state.svelte'
+  import { fileViews } from '../file-views.svelte'
   import { fullDateTime, relativeTime } from '../format'
   import { refChip, type RefKind } from '../ops'
   import SplitPane from '../components/SplitPane.svelte'
@@ -119,6 +120,29 @@
       void loadRemotes()
     })
   })
+
+  // "Show in History" (blame gutter, file history): select that commit, searching for it by hash
+  // when it is not in the loaded pages.
+  $effect(() => {
+    const h = fileViews.jump[repo.id]
+    if (!h) return
+    untrack(() => void revealCommit(h))
+  })
+
+  async function revealCommit(hash: string) {
+    fileViews.jump[repo.id] = undefined
+    if (!pager.loaded) await pager.reload()
+    if (searching) {
+      term = ''
+      await pager.setQuery({ search: '', kind })
+    }
+    if (!pager.commits.some((c) => c.hash === hash)) {
+      term = hash
+      kind = 'hash'
+      await pager.setQuery({ search: hash, kind: 'hash' })
+    }
+    if (pager.commits.some((c) => c.hash === hash)) pager.selectedHash = hash
+  }
 
   function move(delta: number) {
     if (!commits.length) return

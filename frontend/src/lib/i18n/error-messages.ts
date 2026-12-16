@@ -107,6 +107,10 @@ export const errorMessages: { vi: Record<string, string>; en: Record<string, str
     'err.svn_cert_untrusted': 'Chứng chỉ của {url} không được tin cậy',
     'err.svn_bad_output': 'Không đọc được kết quả svn ({what})',
     'err.svn_invalid_revision': 'Revision không hợp lệ: {rev}',
+    'err.invalid_revision': 'Revision không hợp lệ: {rev}',
+    'err.blame_binary': "'{path}' là tệp nhị phân — không có nội dung dạng văn bản để blame",
+    'err.blame_not_utf8': "'{path}' không phải văn bản UTF-8 — không hiển thị blame để tránh ký tự sai",
+    'err.blame_untracked': "'{path}' chưa được theo dõi (hoặc chưa có ở phiên bản này) nên chưa có blame",
     'err.svn_invalid_url': 'URL repo không hợp lệ: {url}',
     'err.svn_commit_unsafe_dir':
       "Không thể commit thư mục '{path}': nó chứa liên kết (symlink/junction) hoặc repo lồng bên trong (.git/.svn). Hãy bỏ chọn thư mục này",
@@ -218,6 +222,10 @@ export const errorMessages: { vi: Record<string, string>; en: Record<string, str
     'err.svn_cert_untrusted': 'The certificate of {url} is not trusted',
     'err.svn_bad_output': "Couldn't read svn output ({what})",
     'err.svn_invalid_revision': 'Invalid revision: {rev}',
+    'err.invalid_revision': 'Invalid revision: {rev}',
+    'err.blame_binary': "'{path}' is a binary file — there is no text to blame",
+    'err.blame_not_utf8': "'{path}' is not UTF-8 text — blame is not shown to avoid garbled characters",
+    'err.blame_untracked': "'{path}' is not tracked (or does not exist at this version), so it has no blame",
     'err.svn_invalid_url': 'Invalid repository URL: {url}',
     'err.svn_commit_unsafe_dir':
       "Can't commit folder '{path}': it contains a link (symlink/junction) or a nested repository (.git/.svn). Unmark it",

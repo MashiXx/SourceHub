@@ -150,6 +150,30 @@ export namespace settings {
 
 export namespace vcs {
 	
+	export class BlameLine {
+	    line: number;
+	    text: string;
+	    hash: string;
+	    author: string;
+	    time: number;
+	    summary: string;
+	    uncommitted: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new BlameLine(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.line = source["line"];
+	        this.text = source["text"];
+	        this.hash = source["hash"];
+	        this.author = source["author"];
+	        this.time = source["time"];
+	        this.summary = source["summary"];
+	        this.uncommitted = source["uncommitted"];
+	    }
+	}
 	export class Branch {
 	    name: string;
 	    upstream: string;
@@ -188,6 +212,8 @@ export namespace vcs {
 	    lineStaging: boolean;
 	    historyEdit: boolean;
 	    conflicts3: boolean;
+	    blame: boolean;
+	    fileHistory: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Capabilities(source);
@@ -210,6 +236,8 @@ export namespace vcs {
 	        this.lineStaging = source["lineStaging"];
 	        this.historyEdit = source["historyEdit"];
 	        this.conflicts3 = source["conflicts3"];
+	        this.blame = source["blame"];
+	        this.fileHistory = source["fileHistory"];
 	    }
 	}
 	export class Commit {
@@ -222,6 +250,8 @@ export namespace vcs {
 	    subject: string;
 	    body: string;
 	    refs: string[];
+	    path: string;
+	    oldPath: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Commit(source);
@@ -238,6 +268,8 @@ export namespace vcs {
 	        this.subject = source["subject"];
 	        this.body = source["body"];
 	        this.refs = source["refs"];
+	        this.path = source["path"];
+	        this.oldPath = source["oldPath"];
 	    }
 	}
 	export class ConflictSides {

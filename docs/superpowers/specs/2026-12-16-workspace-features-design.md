@@ -162,7 +162,13 @@ Thanh tiêu đề, menu và thanh công cụ **không** nằm trong hệ thống
 
 **Thao tác người dùng.**
 - Kéo tab khung thả vào cạnh của khung khác để chia đôi, hoặc vào giữa để gộp thành tab.
-- Kéo đường chia để đổi kích thước. Đóng khung, mở lại khung từ menu Xem → Khung → (danh sách có dấu tích).
+- Kéo đường chia để đổi kích thước.
+- **Ẩn/hiện khung từ menu** (người dùng yêu cầu):
+  - Menu **Xem → Khung** liệt kê đủ 9 khung, mỗi mục có dấu tích ☑/☐. Bấm vào để ẩn hoặc hiện khung đó. Bảng lệnh cũng có các lệnh "Ẩn/hiện khung …" tương ứng.
+  - Khung bị ẩn **nhớ vị trí cũ** (nhóm, cạnh, kích thước): hiện lại thì về đúng chỗ đó. Nếu chỗ cũ không còn thì khung được gắn vào cạnh phải.
+  - Nút ✕ trên tab của khung có tác dụng giống bỏ dấu tích.
+  - Dưới cùng menu có thêm "Hiện tất cả khung" và "Khôi phục bố cục mặc định".
+  - Trạng thái ẩn/hiện là một phần của bố cục, nên được lưu cùng bố cục hiện tại và cùng mỗi bố cục đã lưu.
 
 **Mẫu và lưu bố cục.**
 - 3 bố cục mẫu viết sẵn bằng JSON:

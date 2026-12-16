@@ -9,6 +9,7 @@
     onEndReached,
     scrollToIndex = -1,
     onRange,
+    scrollKey,
   }: {
     count: number
     rowHeight?: number
@@ -21,6 +22,8 @@
     scrollToIndex?: number
     /** Called with the rows on screen [start, end) (no overscan) whenever they change. */
     onRange?: (start: number, end: number) => void
+    /** Changing it scrolls scrollToIndex into view again (even when the index is unchanged). */
+    scrollKey?: unknown
   } = $props()
 
   let el: HTMLDivElement
@@ -40,6 +43,7 @@
   })
 
   $effect(() => {
+    void scrollKey
     if (scrollToIndex < 0 || !el) return
     const top = scrollToIndex * rowHeight
     if (top < el.scrollTop) el.scrollTop = top

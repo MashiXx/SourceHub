@@ -99,7 +99,7 @@ const isChange = (local: string) => local !== 'unchanged' && local !== 'ignored'
  * Entries that are rows of the file table: files, and folders the snapshot does not expand
  * (Git's ignored folder, a submodule, an empty folder). Folders with entries below are tree nodes.
  */
-function leafSet(entries: readonly Entry[]): Set<string> {
+export function leafSet(entries: readonly Entry[]): Set<string> {
   const parents = new Set<string>()
   for (const e of entries) {
     const i = e.path.lastIndexOf('/')
@@ -236,15 +236,17 @@ function typeAndName(f: ExplorerFilter): (r: Row) => boolean {
   return (r) => (!groups || groups.has(r.group)) && (!exts || exts.has(r.ext)) && byName(r.name)
 }
 
-function stateShown(f: ExplorerFilter, r: Row): boolean {
+export function stateShown(f: ExplorerFilter, r: Row): boolean {
   if (r.remote && f.states.remote) return true
   // The button decides: "missing" also covers deleted, "modified" also renamed and replaced.
   return !!r.local && buttonOn(f, buttonOf(r.local))
 }
 
-/** Every row below `dir` (recursive), with its remote state, before any filter. */
-function rowsUnder(entries: readonly Entry[], dir: string, remote: ReadonlyMap<string, RemoteEntry>): Row[] {
-  const leaves = leafSet(entries)
+/**
+ * Every row below `dir` (recursive), with its remote state, before any filter. `leaves` (leafSet of
+ * the snapshot) can be passed in: it only changes with the snapshot.
+ */
+export function rowsUnder(entries: readonly Entry[], dir: string, remote: ReadonlyMap<string, RemoteEntry>, leaves: ReadonlySet<string> = leafSet(entries)): Row[] {
   const out: Row[] = []
   const seen = new Set<string>()
   for (const e of entries) {
@@ -260,22 +262,37 @@ function rowsUnder(entries: readonly Entry[], dir: string, remote: ReadonlyMap<s
   return out
 }
 
-/** The rows of the file table for folder `dir` (recursive) after every filter. */
-export function filesUnder(entries: readonly Entry[], dir: string, f: ExplorerFilter, remote: ReadonlyMap<string, RemoteEntry>): Row[] {
+/** The rows that pass every filter (keeps their order). */
+export function applyFilter(rows: readonly Row[], f: ExplorerFilter): Row[] {
   const keep = typeAndName(f)
-  return rowsUnder(entries, dir, remote).filter((r) => keep(r) && stateShown(f, r))
+  return rows.filter((r) => keep(r) && stateShown(f, r))
 }
 
-/** Rows each toggle button would show under `dir`, after the type and name filters. */
-export function stateCounts(entries: readonly Entry[], dir: string, f: ExplorerFilter, remote: ReadonlyMap<string, RemoteEntry>): Record<StateButton, number> {
+/** Rows each toggle button would show, after the type and name filters (not the toggles). */
+export function countStates(rows: readonly Row[], f: ExplorerFilter): Record<StateButton, number> {
   const c = Object.fromEntries(STATE_BUTTONS.map((b) => [b, 0])) as Record<StateButton, number>
   const keep = typeAndName(f)
-  for (const r of rowsUnder(entries, dir, remote)) {
+  for (const r of rows) {
     if (!keep(r)) continue
     if (r.local) c[buttonOf(r.local)]++
     if (r.remote) c.remote++
   }
   return c
+}
+
+/** The rows of the file table for folder `dir` (recursive) after every filter. */
+export function filesUnder(entries: readonly Entry[], dir: string, f: ExplorerFilter, remote: ReadonlyMap<string, RemoteEntry>): Row[] {
+  return applyFilter(rowsUnder(entries, dir, remote), f)
+}
+
+/** Rows each toggle button would show under `dir`, after the type and name filters. */
+export function stateCounts(entries: readonly Entry[], dir: string, f: ExplorerFilter, remote: ReadonlyMap<string, RemoteEntry>): Record<StateButton, number> {
+  return countStates(rowsUnder(entries, dir, remote), f)
+}
+
+/** Whether the type and name filters let the row through (state toggles aside). */
+export function typeNameShown(f: ExplorerFilter, r: Row): boolean {
+  return typeAndName(f)(r)
 }
 
 /** Extensions of the snapshot's files, most frequent first (ties alphabetical). */

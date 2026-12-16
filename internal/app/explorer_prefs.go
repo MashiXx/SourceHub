@@ -3,7 +3,9 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"sourcehub/internal/apperr"
@@ -55,19 +57,80 @@ func (a *App) SetExplorerPrefs(id, prefs string) error {
 	return a.saveLocked()
 }
 
+// revealCmdLine is the raw command line of Explorer's "select this item":
+// `explorer.exe /select,"<path>"`. Explorer splits its arguments on commas
+// and reads "/x" tokens as switches, so the path is always quoted (Windows
+// paths cannot contain '"'); a comma inside the quotes is part of the name.
+func revealCmdLine(path string) string {
+	return `explorer.exe /select,"` + strings.ReplaceAll(path, `"`, "") + `"`
+}
+
 // Test hooks: start the file manager / the default app.
 var (
 	launchReveal = revealInFileManager
 	launchOpen   = openWithDefaultApp
 )
 
-// refusedOpen lists extensions "open with the default app" never starts:
-// programs, scripts and shortcuts would run instead of being shown.
-var refusedOpen = map[string]bool{
-	".exe": true, ".com": true, ".bat": true, ".cmd": true, ".msi": true, ".msp": true, ".scr": true, ".pif": true,
-	".ps1": true, ".psm1": true, ".vbs": true, ".vbe": true, ".js": true, ".jse": true, ".wsf": true, ".wsh": true,
-	".hta": true, ".cpl": true, ".lnk": true, ".url": true, ".reg": true, ".jar": true, ".sh": true, ".command": true,
-	".app": true, ".appref-ms": true, ".application": true, ".desktop": true, ".run": true, ".bin": true,
+// SafeOpenExts is the allowlist of "open with the default app": extensions
+// whose usual handler shows the file (viewer, editor) instead of running it.
+// Every other file (no extension, scripts, programs, html, js, py, sh, …) is
+// refused with open_refused and the UI reveals it in the file manager
+// instead. The dev mock keeps the same list (TestDevMockOpenListInStep).
+var SafeOpenExts = []string{
+	// images
+	"png", "jpg", "jpeg", "gif", "bmp", "webp", "svg", "ico", "tif", "tiff",
+	// documents
+	"pdf", "txt", "md", "markdown", "log", "csv", "tsv", "rtf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp",
+	// data
+	"json", "xml", "yml", "yaml", "toml", "ini", "cfg", "conf", "properties",
+	// source text with no executable association
+	"ts", "tsx", "java", "c", "h", "cpp", "hpp", "cc", "cs", "go", "rs", "kt", "swift", "css", "scss", "less", "sass", "svelte", "vue", "sql", "gradle", "proto",
+}
+
+var safeOpen = func() map[string]bool {
+	m := make(map[string]bool, len(SafeOpenExts))
+	for _, x := range SafeOpenExts {
+		m[x] = true
+	}
+	return m
+}()
+
+// openTarget resolves rel for OpenPath: symlinks are followed and the target
+// must still be inside the (resolved) repo root, be a regular file, carry no
+// exec bit (Unix) and have an allowed extension; else open_refused.
+func openTarget(root, rel string) (string, error) {
+	abs, err := insideRoot(root, rel)
+	if err != nil {
+		return "", err
+	}
+	refused := apperr.New("open_refused", "path", rel)
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", apperr.Wrap("open_file_failed", err, "path", rel)
+	}
+	target, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", apperr.Wrap("open_file_failed", err, "path", rel)
+	}
+	r, err := filepath.Rel(realRoot, target)
+	if err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) || filepath.IsAbs(r) {
+		return "", refused
+	}
+	fi, err := os.Stat(target)
+	if err != nil {
+		return "", apperr.Wrap("open_file_failed", err, "path", rel)
+	}
+	if !fi.Mode().IsRegular() {
+		return "", refused
+	}
+	if runtime.GOOS != "windows" && fi.Mode().Perm()&0o111 != 0 {
+		return "", refused
+	}
+	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(target)), ".")
+	if !safeOpen[ext] {
+		return "", refused
+	}
+	return target, nil
 }
 
 // RevealPath shows a file or folder of the repo in the file manager (selected
@@ -87,21 +150,19 @@ func (a *App) RevealPath(id, rel string) error {
 	return nil
 }
 
-// OpenPath opens a file of the repo with its default app. Programs and
-// scripts are refused (open_refused): opening them would run them.
+// OpenPath opens a file of the repo with its default app, only for the
+// allowlisted types (see openTarget); anything else fails with open_refused so
+// that nothing is ever run by "opening" it.
 func (a *App) OpenPath(id, rel string) error {
 	root, err := a.rootOf(id)
 	if err != nil {
 		return err
 	}
-	abs, err := insideRoot(root, rel)
+	target, err := openTarget(root, rel)
 	if err != nil {
 		return err
 	}
-	if refusedOpen[strings.ToLower(filepath.Ext(abs))] {
-		return apperr.New("open_refused", "path", rel)
-	}
-	if err := launchOpen(abs); err != nil {
+	if err := launchOpen(target); err != nil {
 		return apperr.Wrap("open_file_failed", err, "path", rel)
 	}
 	return nil

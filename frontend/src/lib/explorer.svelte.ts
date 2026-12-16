@@ -9,12 +9,19 @@
 // update / switch of the repo while the explorer is shown — never on a timer.
 import { api, errText, onEvent, type RepoInfo } from './api'
 import { withAuthRetry } from './auth.svelte'
-import { errorCode } from './i18n/index.svelte'
+import { errorCode, t, translateError } from './i18n/index.svelte'
+import { toast } from './toast.svelte'
 import { isCurrent, repoById, tabGeneration, ui } from './state.svelte'
 import { repoCaps, repoKind } from './vcs-ui'
 import {
   ancestors,
+  buttonOf,
   defaultFilter,
+  leafSet,
+  setButton,
+  stateShown,
+  typeNameShown,
+  type Row,
   dirTree,
   extsPresent,
   STATE_BUTTONS,
@@ -25,7 +32,7 @@ import {
   type SortCol,
   type SortDir,
 } from './explorer-filter'
-import { FILE_GROUPS, type FileGroup } from './filetypes'
+import { FILE_GROUPS, fileExt, fileGroup, type FileGroup } from './filetypes'
 
 export const LRU_MAX = 3
 /** Batch of ExplorerLastCommits (the backend accepts at most 500). */
@@ -36,6 +43,7 @@ const PREFS_SAVE_DELAY = 400
 export type ColumnId = 'name' | 'local' | 'remote' | 'rev' | 'relDir' | 'author' | 'lock'
 export const DEFAULT_WIDTHS: Record<ColumnId, number> = { name: 220, local: 104, remote: 116, rev: 76, relDir: 170, author: 90, lock: 80 }
 export const MIN_WIDTH = 48
+export const MAX_WIDTH = 1200
 
 export interface LastCommit {
   rev: string
@@ -49,6 +57,8 @@ export class RepoExplorer {
   entries = $state.raw<Entry[] | null>(null)
   byPath = $state.raw<Map<string, Entry>>(new Map())
   tree = $state.raw<DirNode | null>(null)
+  /** leafSet(entries): rows of the file table (built once per snapshot). */
+  leaves = $state.raw<Set<string>>(new Set())
   exts = $state.raw<string[]>([])
   truncated = $state(false)
   loading = $state(false)
@@ -69,9 +79,12 @@ export class RepoExplorer {
 
   dir = $state('')
   expanded = $state<string[]>([''])
-  selected = $state<string[]>([])
+  /** Replaced on every change (never mutated): 10 000 selected paths must not be a deep proxy. */
+  selected = $state.raw<string[]>([])
   /** The focused (and range-anchor) row path. */
   focus = $state('')
+  /** Bumped to scroll the focused row into view even when it is already focused (explorerSelect). */
+  scrollReq = $state(0)
 
   filter = $state<ExplorerFilter>(defaultFilter())
   sort = $state<{ col: SortCol; dir: SortDir }>({ col: 'name', dir: 'asc' })
@@ -156,6 +169,7 @@ function evict() {
     s.entries = null
     s.byPath = new Map()
     s.tree = null
+    s.leaves = new Set()
     s.exts = []
     s.remote = new Map()
     s.remoteLoaded = false
@@ -206,6 +220,7 @@ export async function loadTree(repo: RepoInfo): Promise<void> {
 function applySnapshot(s: RepoExplorer, entries: Entry[], truncated: boolean) {
   s.entries = entries
   s.byPath = new Map(entries.map((e) => [e.path, e]))
+  s.leaves = leafSet(entries)
   s.tree = dirTree(entries)
   s.exts = extsPresent(entries)
   s.truncated = truncated
@@ -382,7 +397,29 @@ export function explorerSelect(repoId: string, path: string): void {
   s.expanded = [...open]
   s.selected = [p]
   s.focus = p
-  if (s.filter.query && !p.slice(p.lastIndexOf('/') + 1).toLowerCase().includes(s.filter.query.toLowerCase())) s.filter.query = ''
+  revealInFilter(s, p)
+  s.scrollReq++
+  schedulePrefs(repoId)
+}
+
+/**
+ * Loosens the filters just enough for `path`'s row to show: a name filter that hides it is cleared,
+ * its state toggle is switched on, and its type group / extension is added to a type filter.
+ */
+function revealInFilter(s: RepoExplorer, p: string) {
+  const e = s.byPath.get(p)
+  const r = s.remote.get(p)
+  const name = p.slice(p.lastIndexOf('/') + 1)
+  const ext = fileExt(name)
+  const row = { path: p, dir: !!e?.dir, local: e?.local ?? '', lastRev: '', author: '', lockOwner: '', size: 0, name, relDir: '', ext: e?.dir ? '' : ext, group: e?.dir ? 'other' : fileGroup(name), remote: r } as Row
+  const f = s.filter
+  if (f.query && !typeNameShown({ ...f, groups: null, exts: null }, row)) f.query = ''
+  if (f.groups && !f.groups.includes(row.group)) f.groups = [...f.groups, row.group]
+  if (f.exts && !f.exts.includes(row.ext)) f.exts = [...f.exts, row.ext]
+  if (!stateShown(f, row)) {
+    if (row.local) setButton(f, buttonOf(row.local), true)
+    else f.states.remote = true
+  }
 }
 
 // ---------------------------------------------------------------- preferences
@@ -423,7 +460,7 @@ export function applyPrefs(s: RepoExplorer, raw: string) {
     const w = { ...DEFAULT_WIDTHS }
     for (const k of Object.keys(w) as ColumnId[]) {
       const v = p.widths[k]
-      if (typeof v === 'number' && Number.isFinite(v)) w[k] = Math.min(1200, Math.max(MIN_WIDTH, Math.round(v)))
+      if (typeof v === 'number' && Number.isFinite(v)) w[k] = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round(v)))
     }
     s.widths = w
   }
@@ -441,16 +478,39 @@ export function prefsJson(s: RepoExplorer): string {
     dir: s.dir,
     expanded: s.expanded.filter((x) => x !== '').slice(0, 100),
   }
+  // The backend limits UTF-8 bytes (Vietnamese names take 2–3 bytes a letter): drop expanded
+  // folders (the last ones first), then the extension filter, then the name filter, until it fits.
   let json = JSON.stringify(doc)
-  if (json.length > 8000) {
-    doc.expanded = []
+  while (utf8Length(json) > PREFS_MAX_BYTES && doc.expanded!.length) {
+    doc.expanded = doc.expanded!.slice(0, -1)
     json = JSON.stringify(doc)
   }
-  if (json.length > 8000 && doc.filter) {
+  if (utf8Length(json) > PREFS_MAX_BYTES && doc.filter) {
     doc.filter.exts = null
     json = JSON.stringify(doc)
   }
+  if (utf8Length(json) > PREFS_MAX_BYTES) {
+    doc.dir = ''
+    if (doc.filter) doc.filter.query = ''
+    json = JSON.stringify(doc)
+  }
   return json
+}
+
+/** The backend's limit of the preferences document (SetExplorerPrefs, in UTF-8 bytes). */
+export const PREFS_MAX_BYTES = 8192
+const encoder = new TextEncoder()
+export const utf8Length = (s: string) => encoder.encode(s).length
+
+let prefsErrorShown = false
+/** Saves the preferences; a failure is reported once per session (later ones only in the console). */
+function savePrefs(id: string, s: RepoExplorer) {
+  void api.setExplorerPrefs(id, prefsJson(s)).catch((e) => {
+    console.warn('explorer prefs not saved', id, e)
+    if (prefsErrorShown) return
+    prefsErrorShown = true
+    toast('error', t('explorer.prefsFailed'), translateError(errText(e)))
+  })
 }
 
 async function loadPrefs(id: string, s: RepoExplorer) {
@@ -476,7 +536,7 @@ export function schedulePrefs(id: string) {
     setTimeout(() => {
       prefTimers.delete(id)
       if (explorers[id] !== s) return
-      void api.setExplorerPrefs(id, prefsJson(s)).catch(() => {})
+      savePrefs(id, s)
     }, PREFS_SAVE_DELAY),
   )
 }
@@ -495,7 +555,7 @@ export function setSort(id: string, col: SortCol) {
 
 export function setWidth(id: string, col: ColumnId, w: number, save = true) {
   const s = stateOf(id)
-  s.widths = { ...s.widths, [col]: Math.min(1200, Math.max(MIN_WIDTH, Math.round(w))) }
+  s.widths = { ...s.widths, [col]: Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round(w))) }
   if (save) schedulePrefs(id)
 }
 
@@ -508,7 +568,7 @@ export function forgetExplorer(id: string) {
   if (t) {
     clearTimeout(t)
     prefTimers.delete(id)
-    if (s) void api.setExplorerPrefs(id, prefsJson(s)).catch(() => {})
+    if (s) savePrefs(id, s)
   }
   cancelRemote(id)
   delete explorers[id]

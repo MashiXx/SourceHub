@@ -6,7 +6,7 @@
   import { untrack } from 'svelte'
   import { ChevronDown, ChevronUp, Funnel, LoaderCircle, Lock, RefreshCw, Search, TriangleAlert } from '@lucide/svelte'
   import { api, errText, type FileChange, type RepoInfo } from '../api'
-  import { t, tn, translateError } from '../i18n/index.svelte'
+  import { errorCode, t, tn, translateError } from '../i18n/index.svelte'
   import { toast } from '../toast.svelte'
   import { statusUnsure, ui } from '../state.svelte'
   import { repoCaps, repoKind } from '../vcs-ui'
@@ -15,11 +15,12 @@
   import { rangeSelect } from '../views/changes-logic'
   import { fileIcon, FILE_GROUPS, type FileGroup } from '../filetypes'
   import {
+    applyFilter,
     buttonOn,
-    filesUnder,
+    countStates,
+    rowsUnder,
     setButton,
     sortRows,
-    stateCounts,
     STATE_BUTTONS,
     type Row,
     type StateButton,
@@ -36,6 +37,8 @@
     setFilter,
     setSort,
     setWidth,
+    MAX_WIDTH,
+    MIN_WIDTH,
     type ColumnId,
   } from '../explorer.svelte'
   import ContextMenu, { type ContextMenuItem } from './ContextMenu.svelte'
@@ -70,17 +73,20 @@
   const template = $derived(widths ? columns.map((c) => `${widths[c]}px`).join(' ') : '')
   const total = $derived(widths ? columns.reduce((n, c) => n + widths[c], 0) : 0)
 
-  const filtered = $derived(st?.entries ? filesUnder(st.entries, st.dir, st.filter, st.remote) : [])
+  // Per keystroke only the filter pass runs: the rows of the folder are built once per snapshot /
+  // folder / remote state, and sorted once per sort or Last Rev change (filtering keeps the order).
+  const base = $derived(st?.entries ? rowsUnder(st.entries, st.dir, st.remote, st.leaves) : [])
   const merged = $derived.by((): Row[] => {
     const last = st?.last
-    if (svn || !last?.size) return filtered
-    return filtered.map((r) => {
+    if (svn || !last?.size) return base
+    return base.map((r) => {
       const c = last.get(r.path)
       return c ? { ...r, lastRev: c.rev, revTime: c.time, author: c.author } : r
     })
   })
-  const rows = $derived(st ? sortRows(merged, st.sort.col, st.sort.dir) : [])
-  const counts = $derived(st?.entries ? stateCounts(st.entries, st.dir, st.filter, st.remote) : null)
+  const sorted = $derived(st ? sortRows(merged, st.sort.col, st.sort.dir) : [])
+  const rows = $derived(st ? applyFilter(sorted, st.filter) : [])
+  const counts = $derived(st ? countStates(base, st.filter) : null)
   const selected = $derived(new Set(st?.selected ?? []))
   const focusIndex = $derived(st?.focus ? rows.findIndex((r) => r.path === st.focus) : -1)
   const rowId = (i: number) => `${uid}-row-${i}`
@@ -146,7 +152,11 @@
     try {
       await api.openPath(repo.id, r.path)
     } catch (e) {
-      toast('error', t('explorer.openFailed'), translateError(errText(e)))
+      // Not an allowlisted type (it could run): show it in the file manager instead, and say why.
+      if (errorCode(errText(e)) === 'open_refused') {
+        toast('info', t('explorer.openRefused'), translateError(errText(e)))
+        await reveal(r)
+      } else toast('error', t('explorer.openFailed'), translateError(errText(e)))
     }
   }
   async function reveal(r: Row) {
@@ -242,7 +252,8 @@
   }
 
   function onKey(e: KeyboardEvent) {
-    if (!rows.length) return
+    // Keys of the header's sort buttons and resize grips are theirs.
+    if (e.target !== grid || !rows.length) return
     const n = rows.length
     const cur = focusIndex
     const page = Math.max(1, Math.floor((grid?.clientHeight ?? 400) / ROW) - 2)
@@ -285,6 +296,24 @@
   }
 
   // ---------------------------------------------------------------- toolbar
+
+  // The name filter is applied 100 ms after the last keystroke.
+  let queryText = $state('')
+  let queryTimer: ReturnType<typeof setTimeout> | null = null
+  $effect(() => {
+    queryText = st?.filter.query ?? ''
+  })
+  function onQuery(v: string) {
+    queryText = v
+    if (queryTimer) clearTimeout(queryTimer)
+    queryTimer = setTimeout(() => {
+      queryTimer = null
+      setFilter(repo.id, (f) => (f.query = v))
+    }, 100)
+  }
+  $effect(() => () => {
+    if (queryTimer) clearTimeout(queryTimer)
+  })
 
   function toggleState(b: StateButton) {
     setFilter(repo.id, (f) => setButton(f, b, !buttonOn(f, b)))
@@ -378,10 +407,13 @@
   function resizeKey(e: KeyboardEvent, c: ColumnId) {
     if (!widths) return
     const step = e.shiftKey ? 40 : 10
-    if (e.key === 'ArrowLeft') setWidth(repo.id, c, widths[c] - step)
-    else if (e.key === 'ArrowRight') setWidth(repo.id, c, widths[c] + step)
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') setWidth(repo.id, c, widths[c] - step)
+    else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') setWidth(repo.id, c, widths[c] + step)
+    else if (e.key === 'Home') setWidth(repo.id, c, MIN_WIDTH)
+    else if (e.key === 'End') setWidth(repo.id, c, MAX_WIDTH)
     else return
     e.preventDefault()
+    e.stopPropagation()
   }
 
   const btn =
@@ -436,11 +468,8 @@
           class="h-[24px] w-full rounded-[6px] border border-line bg-surface-0 pl-7 pr-2 text-[12px] text-fg placeholder:text-muted focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
           placeholder={t('explorer.filterHint')}
           aria-label={t('explorer.filter')}
-          value={st?.filter.query ?? ''}
-          oninput={(e) => {
-            const v = (e.currentTarget as HTMLInputElement).value
-            setFilter(repo.id, (f) => (f.query = v))
-          }}
+          value={queryText}
+          oninput={(e) => onQuery((e.currentTarget as HTMLInputElement).value)}
         />
       </label>
       <div class="flex flex-wrap items-center gap-1" role="group" aria-label={t('explorer.statesAria')}>
@@ -551,7 +580,7 @@
             {#each columns as c (c)}
               {@const sorted = st.sort.col === c}
               <div role="columnheader" class="hcell" aria-sort={sorted ? (st.sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
-                <button type="button" class="hbtn" tabindex="-1" onclick={() => setSort(repo.id, c)}>
+                <button type="button" class="hbtn" onclick={() => setSort(repo.id, c)}>
                   <span class="truncate">{colLabel(c)}</span>
                   {#if sorted}{#if st.sort.dir === 'asc'}<ChevronUp size={12} aria-hidden="true" />{:else}<ChevronDown size={12} aria-hidden="true" />{/if}{/if}
                 </button>
@@ -559,10 +588,12 @@
                 <div
                   class="grip"
                   role="separator"
-                  tabindex="-1"
+                  tabindex="0"
                   aria-orientation="vertical"
                   aria-label={t('explorer.resizeCol', { name: colLabel(c) })}
                   aria-valuenow={widths?.[c]}
+                  aria-valuemin={MIN_WIDTH}
+                  aria-valuemax={MAX_WIDTH}
                   onpointerdown={(e) => resizeDown(e, c)}
                   onpointermove={resizeMove}
                   onpointerup={resizeUp}
@@ -573,7 +604,7 @@
           </div>
           <div class="min-h-0 flex-1">
             {#if rows.length}
-              <VirtualList count={rows.length} rowHeight={ROW} {row} scrollToIndex={focusIndex} onRange={(start, end) => (range = { start, end })} />
+              <VirtualList count={rows.length} rowHeight={ROW} {row} scrollToIndex={focusIndex} scrollKey={st.scrollReq} onRange={(start, end) => (range = { start, end })} />
             {:else}
               <div role="row" class="flex h-full items-center justify-center p-6 text-[12px] text-muted">
                 <div role="gridcell" aria-colspan={columns.length}>{t('explorer.empty')}</div>

@@ -16,7 +16,7 @@
 // Project explorer: ExplorerTree/ExplorerRemote/ExplorerLastCommits answer for every tab (Git tab: all Git states, SVN tab: all SVN states, revisions,
 // authors and a lock); ?bigtree (or ?bigexplorer) adds 10 000 generated files to the SourceHub tab. ExplorerPrefs / SetExplorerPrefs keep the
 // per-repo preferences in memory (?explorerprefs=<json> preloads the SourceHub tab's). Calls are logged in window.__mock.explorerCalls
-// (RevealPath / OpenPath too; OpenPath of a program fails with open_refused like the backend).
+// (RevealPath / OpenPath too; OpenPath of a file outside the backend's allowlist fails with open_refused like the backend).
 // ?browserfail (SVNList of /trunk/docs fails with a network error until window.__mock.browserOk is set), ?graphfail (SVNRevisionGraph fails once).
 // Errors follow the backend contract: known errors are JSON {"code","params","detail"} (internal/apperr).
 import { mockDiffs, mockExplorerRemote, mockExplorerTree } from './dev-mock-data'
@@ -26,6 +26,9 @@ const now = Math.floor(Date.now() / 1000)
 const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false, lineStaging: true, historyEdit: true, interactiveRebase: true, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: false, ignore: true, svnBranch: false, svnMerge: false, locks: false, changelists: false, properties: false, repoBrowser: false, explorer: true, explorerLastCommits: true }
 const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false, historyEdit: false, interactiveRebase: false, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: true, ignore: true, svnBranch: true, svnMerge: true, locks: true, changelists: true, properties: true, repoBrowser: true, explorer: true, explorerLastCommits: false }
 const SVN_ID = 'd:/work/legacy-svn'
+/** OpenPath's allowlist: the same list as internal/app SafeOpenExts (a Go test keeps them in step). */
+const OPEN_SAFE_EXTS = 'png jpg jpeg gif bmp webp svg ico tif tiff pdf txt md markdown log csv tsv rtf doc docx xls xlsx ppt pptx odt ods odp json xml yml yaml toml ini cfg conf properties ts tsx java c h cpp hpp cc cs go rs kt swift css scss less sass svelte vue sql gradle proto'
+const OPEN_SAFE = new Set(OPEN_SAFE_EXTS.split(/\s+/))
 /** ExplorerPrefs per repo id (the backend keeps them in settings.json). */
 const explorerPrefs: Record<string, string> = q.get('explorerprefs') ? { 'd:/mashicode/sourcehub': q.get('explorerprefs')! } : {}
 
@@ -665,7 +668,9 @@ const App = {
   RevealPath: (id: string, path: string) => { mock.explorerCalls.push({ kind: 'reveal', id, path }); return delay(undefined, 0) },
   OpenPath: (id: string, path: string) => {
     mock.explorerCalls.push({ kind: 'open', id, path })
-    if (/\.(exe|bat|cmd|sh|ps1|jar|msi|lnk)$/i.test(path)) return reject('open_refused', { path })
+    const name = path.slice(path.lastIndexOf('/') + 1)
+    const ext = name.lastIndexOf('.') > 0 ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : ''
+    if (!OPEN_SAFE.has(ext)) return reject('open_refused', { path })
     return delay(undefined, 0)
   },
   StartFetch: (id: string) => startOp(id, 'fetch'),

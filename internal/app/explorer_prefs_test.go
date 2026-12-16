@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
+	"sort"
 	"strings"
 	"testing"
 
@@ -89,8 +92,8 @@ func TestRevealAndOpenPath(t *testing.T) {
 	if err := a.OpenPath(info.ID, "a.txt"); err != nil {
 		t.Fatal(err)
 	}
-	want := filepath.Join(root, "a.txt")
-	if len(revealed) != 1 || revealed[0] != want || len(opened) != 1 || opened[0] != want {
+	want, _ := filepath.EvalSymlinks(filepath.Join(root, "a.txt"))
+	if len(revealed) != 1 || revealed[0] != filepath.Join(root, "a.txt") || len(opened) != 1 || opened[0] != want {
 		t.Fatalf("revealed %v opened %v, want %s", revealed, opened, want)
 	}
 	for _, bad := range []string{"../x", "/etc/passwd", "", `..\x`} {
@@ -101,16 +104,108 @@ func TestRevealAndOpenPath(t *testing.T) {
 			t.Errorf("open %q: err = %v", bad, err)
 		}
 	}
-	// Programs and scripts are never started by "open with the default app".
-	for _, exe := range []string{"setup.exe", "run.BAT", "x.cmd", "s.ps1", "a.vbs", "l.lnk", "i.msi", "t.sh", "App.app", "j.jar"} {
-		if err := a.OpenPath(info.ID, exe); apperr.Code(err) != "open_refused" {
-			t.Errorf("open %q: err = %v, want open_refused", exe, err)
-		}
-	}
-	if len(opened) != 1 {
-		t.Fatalf("refused files were opened: %v", opened)
-	}
 	if err := a.RevealPath("nope", "a.txt"); apperr.Code(err) != "repo_not_open" {
 		t.Errorf("unknown repo: %v", err)
+	}
+}
+
+// OpenPath only opens allowlisted, confined, regular, non-executable files.
+func TestOpenPathAllowlist(t *testing.T) {
+	a, _, _, _ := newTestApp(t)
+	root := makeRepoDir(t, ".git")
+	info, err := a.OpenRepo(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(name string, mode os.FileMode) {
+		t.Helper()
+		p := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var opened []string
+	old := launchOpen
+	launchOpen = func(p string) error { opened = append(opened, p); return nil }
+	t.Cleanup(func() { launchOpen = old })
+
+	for _, ok := range []string{"logo.png", "README.md", "Doc.PDF", "src/main.go"} {
+		write(ok, 0o644)
+		if err := a.OpenPath(info.ID, ok); err != nil {
+			t.Errorf("open %q: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"gradlew", "configure", "tool.msc", "run.py", "app.js", "page.html", "setup.exe", "x.sh", "a.AppImage", "b.iqy", "dir"} {
+		if bad == "dir" {
+			if err := os.Mkdir(filepath.Join(root, "dir"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			write(bad, 0o644)
+		}
+		if err := a.OpenPath(info.ID, bad); apperr.Code(err) != "open_refused" {
+			t.Errorf("open %q: err = %v, want open_refused", bad, err)
+		}
+	}
+	if runtime.GOOS != "windows" {
+		write("notes.txt", 0o755) // +x
+		if err := a.OpenPath(info.ID, "notes.txt"); apperr.Code(err) != "open_refused" {
+			t.Errorf("+x file: err = %v", err)
+		}
+	}
+	// Symlinks: to a file outside the root, and a .txt name whose target is an .exe.
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	if err := os.WriteFile(outside, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	write("evil.exe", 0o644)
+	if err := os.Symlink(outside, filepath.Join(root, "link-out.txt")); err != nil {
+		t.Logf("symlinks unavailable (%v): skipping the symlink cases", err)
+	} else {
+		if err := a.OpenPath(info.ID, "link-out.txt"); apperr.Code(err) != "open_refused" {
+			t.Errorf("symlink outside: err = %v", err)
+		}
+		if err := os.Symlink(filepath.Join(root, "evil.exe"), filepath.Join(root, "innocent.txt")); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.OpenPath(info.ID, "innocent.txt"); apperr.Code(err) != "open_refused" {
+			t.Errorf("symlink .txt -> .exe: err = %v", err)
+		}
+	}
+	if len(opened) != 4 {
+		t.Fatalf("opened %v, want only the 4 allowed files", opened)
+	}
+}
+
+// Explorer's /select argument keeps a comma inside the quoted path.
+func TestRevealCmdLine(t *testing.T) {
+	got := revealCmdLine(`C:\repo\a,b.txt`)
+	if got != `explorer.exe /select,"C:\repo\a,b.txt"` {
+		t.Fatalf("cmdline = %s", got)
+	}
+	if got := revealCmdLine(`C:\r\/x`); !strings.HasSuffix(got, `"C:\r\/x"`) {
+		t.Fatalf("cmdline = %s", got)
+	}
+}
+
+// The dev mock's OpenPath refusal uses the same allowlist as the backend.
+func TestDevMockOpenListInStep(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "frontend", "src", "dev-mock.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`const OPEN_SAFE_EXTS = '([^']*)'`).FindSubmatch(b)
+	if m == nil {
+		t.Fatal("OPEN_SAFE_EXTS not found in dev-mock.ts")
+	}
+	mock := strings.Fields(string(m[1]))
+	want := append([]string(nil), SafeOpenExts...)
+	sort.Strings(mock)
+	sort.Strings(want)
+	if strings.Join(mock, " ") != strings.Join(want, " ") {
+		t.Fatalf("dev-mock OPEN_SAFE_EXTS = %v\nbackend SafeOpenExts = %v", mock, want)
 	}
 }

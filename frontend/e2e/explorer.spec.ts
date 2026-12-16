@@ -124,6 +124,33 @@ test.describe('project explorer', () => {
     expect(errors).toEqual([])
   })
 
+  test('header: sort and resize columns with the keyboard', async ({ page }) => {
+    const errors = await openExplorer(page)
+    await files(page).focus()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('columnheader', { name: 'Name' }).getByRole('button')).toBeFocused()
+    await page.keyboard.press('Tab')
+    const grip = page.getByRole('separator', { name: 'Resize column Name' })
+    await expect(grip).toBeFocused()
+    const w0 = Number(await grip.getAttribute('aria-valuenow'))
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowRight')
+    await expect(grip).toHaveAttribute('aria-valuenow', String(w0 + 20))
+    await expect(grip).toHaveAttribute('aria-valuemin', '48')
+    // The arrows resized only: the row selection did not move.
+    await expect(files(page).locator('[role="row"][aria-selected="true"]')).toHaveCount(0)
+    await page.keyboard.press('Tab')
+    const local = files(page).getByRole('columnheader', { name: 'Local State' })
+    await expect(local.getByRole('button')).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(local).toHaveAttribute('aria-sort', 'ascending')
+    await page.keyboard.press('Enter')
+    await expect(local).toHaveAttribute('aria-sort', 'descending')
+    // The new width is saved with the preferences.
+    await expect.poll(async () => (await explorerCalls(page, 'setPrefs')).at(-1)?.json ?? '').toContain(`"name":${w0 + 20}`)
+    expect(errors).toEqual([])
+  })
+
   test('remote refresh marks server-changed files', async ({ page }) => {
     const errors = await openExplorer(page, '', /legacy-svn/)
     // SVN asks the server only on request.
@@ -156,6 +183,11 @@ test.describe('project explorer', () => {
     await page.getByRole('searchbox', { name: 'Filter by name' }).fill('readme')
     await fileRow(page, /^README\.md/).dblclick()
     await expect.poll(async () => (await explorerCalls(page, 'open')).map((c) => c.path)).toEqual(['README.md'])
+    // A file outside the allowlist (here an extensionless Makefile) is never opened: it is shown in its folder.
+    await page.getByRole('searchbox', { name: 'Filter by name' }).fill('makefile')
+    await fileRow(page, /^Makefile/).dblclick()
+    await expect.poll(async () => (await explorerCalls(page, 'reveal')).map((c) => c.path)).toEqual(['Makefile'])
+    await expect(page.getByText('Showed the file in its folder instead of opening it')).toBeVisible()
     expect(errors).toEqual([])
   })
 

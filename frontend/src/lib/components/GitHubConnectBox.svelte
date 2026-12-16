@@ -14,7 +14,7 @@
 
   const reconnecting = $derived(!gh.status.connected && gh.status.savedLogin !== '')
   // A failed sign-in via helper (no cached credential) points at the PAT form.
-  const hint = $derived(errorCode(gh.error) === 'github_no_credential' || errorCode(gh.error) === 'github_auth')
+  const hint = $derived(['github_no_credential', 'github_credential_store_error', 'github_auth'].includes(errorCode(gh.error) ?? ''))
 
   async function doConnect() {
     if (await connect()) onconnected?.()

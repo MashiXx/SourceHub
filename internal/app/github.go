@@ -121,24 +121,31 @@ func (a *App) GitHubCancelConnect() {
 	}
 }
 
+// beginConnect returns a cancellable context registered as the pending
+// sign-in (GitHubCancelConnect aborts it); a newer attempt replaces the old one.
+func (a *App) beginConnect() (context.Context, func()) {
+	ctx, cancel := context.WithCancel(a.root)
+	a.mu.Lock()
+	if a.gh.cancel != nil {
+		a.gh.cancel()
+	}
+	a.gh.cancel = cancel
+	a.mu.Unlock()
+	return ctx, func() {
+		cancel()
+		a.mu.Lock()
+		a.gh.cancel = nil
+		a.mu.Unlock()
+	}
+}
+
 func (a *App) githubFill(silent bool) (github.Account, error) {
 	runner, err := a.credRunner(silent)
 	if err != nil {
 		return github.Account{}, err
 	}
-	ctx, cancel := context.WithCancel(a.root)
-	defer cancel()
-	a.mu.Lock()
-	if a.gh.cancel != nil {
-		a.gh.cancel() // a newer attempt replaces the old one
-	}
-	a.gh.cancel = cancel
-	a.mu.Unlock()
-	defer func() {
-		a.mu.Lock()
-		a.gh.cancel = nil
-		a.mu.Unlock()
-	}()
+	ctx, done := a.beginConnect()
+	defer done()
 	var token string
 	err = callSafe(func() (e error) { token, e = github.Fill(ctx, runner); return })
 	if err != nil {
@@ -150,8 +157,8 @@ func (a *App) githubFill(silent bool) (github.Account, error) {
 
 // GitHubPATConnect signs in with a personal access token, verified with GitHub
 // first. It is then stored through the credential helper (`git credential
-// approve`) ONLY when a silent `credential fill` finds no GitHub credential yet;
-// otherwise it is kept in memory for this session so the user's own git
+// approve`) ONLY when a silent `credential fill` clearly reports that no GitHub
+// credential exists (not on helper errors); otherwise it is kept in memory for this session so the user's own git
 // credentials are never overwritten. It is never written to settings or logged.
 func (a *App) GitHubPATConnect(token string) (github.Account, error) {
 	token = strings.TrimSpace(token)
@@ -162,14 +169,18 @@ func (a *App) GitHubPATConnect(token string) (github.Account, error) {
 	if err != nil {
 		return github.Account{}, apperr.Public(err)
 	}
-	acc, err := a.githubSignIn(a.root, token)
+	ctx, done := a.beginConnect() // cancellable from the UI like GitHubConnect
+	defer done()
+	acc, err := a.githubSignIn(ctx, token)
 	if err != nil {
 		return github.Account{}, apperr.Public(err)
 	}
+	// Store the PAT only when git plainly says no GitHub credential exists. Any
+	// other outcome (existing credential, helper failure, username without
+	// password, cancel) keeps it session-only so nothing of the user's is overwritten.
 	_ = callSafe(func() error {
-		if _, ferr := github.Fill(a.root, runner); apperr.Code(ferr) == "github_no_credential" {
-			// Best effort: the session works even if the helper cannot store it.
-			_ = github.Approve(a.root, runner, acc.Login, token)
+		if _, ferr := github.Fill(ctx, runner); apperr.Code(ferr) == "github_no_credential" {
+			_ = github.Approve(ctx, runner, acc.Login, token) // best effort
 		}
 		return nil
 	})

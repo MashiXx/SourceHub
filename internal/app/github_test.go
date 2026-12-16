@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"sourcehub/internal/apperr"
+	"sourcehub/internal/execx"
 	"sourcehub/internal/github"
 )
 
@@ -74,7 +75,7 @@ func TestGitHubConnectFillsApprovesAndSavesLoginOnly(t *testing.T) {
 
 func TestGitHubConnectWithoutCredentialDoesNotApprove(t *testing.T) {
 	a, cred, _, _ := ghApp(t)
-	cred.err = apperr.New("command_failed")
+	cred.err = &execx.CmdError{ExitCode: 128, Stderr: "fatal: could not read Username for 'https://github.com': terminal prompts disabled"}
 	if _, err := a.GitHubConnect(); err == nil || !strings.Contains(err.Error(), "github_no_credential") {
 		t.Fatalf("err = %v", err)
 	}
@@ -123,7 +124,7 @@ func TestDisconnectDoesNotReject(t *testing.T) {
 
 func TestPATNeverWrittenToSettings(t *testing.T) {
 	a, cred, _, settingsPath := ghApp(t)
-	cred.err = apperr.New("command_failed") // no existing GitHub credential
+	cred.err = &execx.CmdError{ExitCode: 128, Stderr: "fatal: could not read Username for 'https://github.com': terminal prompts disabled"} // no existing credential
 	acc, err := a.GitHubPATConnect("  ghp_PATSECRET  ")
 	if err != nil || acc.Login != "octo" {
 		t.Fatalf("%+v %v", acc, err)
@@ -256,3 +257,50 @@ func TestRateLimitedKeepsSession(t *testing.T) {
 		t.Fatal("a rate limit disconnected the user")
 	}
 }
+
+func TestPATNotApprovedWhenFillIsInconclusive(t *testing.T) {
+	cases := map[string]func(c *fakeCred){
+		"helper failure": func(c *fakeCred) {
+			c.err = &execx.CmdError{ExitCode: 128, Stderr: "fatal: network down\nfatal: could not read Username for 'https://github.com': terminal prompts disabled"}
+		},
+		"plain command error": func(c *fakeCred) { c.err = apperr.New("command_failed") },
+		"username only":       func(c *fakeCred) { c.out = "username=octo\n" },
+	}
+	for name, setup := range cases {
+		a, cred, _, _ := ghApp(t)
+		setup(cred)
+		if _, err := a.GitHubPATConnect("ghp_PAT"); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for _, c := range cred.calls {
+			if c == "credential approve" {
+				t.Errorf("%s: PAT approved after an inconclusive fill: %v", name, cred.calls)
+			}
+		}
+		if !a.GitHubStatus().Connected {
+			t.Errorf("%s: session not kept", name)
+		}
+	}
+}
+
+func TestPATConnectIsCancellable(t *testing.T) {
+	a, _, _, _ := ghApp(t)
+	started := make(chan struct{})
+	a.newGitHub = func(token string) githubAPI { return blockingGH{started} }
+	done := make(chan error, 1)
+	go func() { _, err := a.GitHubPATConnect("ghp_PAT"); done <- err }()
+	<-started
+	a.GitHubCancelConnect()
+	if err := <-done; err == nil {
+		t.Fatal("cancel did not stop the PAT sign-in")
+	}
+}
+
+type blockingGH struct{ started chan struct{} }
+
+func (b blockingGH) User(ctx context.Context) (github.Account, error) {
+	close(b.started)
+	<-ctx.Done()
+	return github.Account{}, apperr.New("canceled")
+}
+func (b blockingGH) Repos(ctx context.Context) ([]github.Repo, bool, error) { return nil, false, nil }

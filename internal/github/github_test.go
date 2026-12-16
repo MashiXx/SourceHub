@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"sourcehub/internal/apperr"
+	"sourcehub/internal/execx"
 )
 
 func repoJSON(i int) string {
@@ -167,15 +168,27 @@ func TestCredentialFillParsesToken(t *testing.T) {
 	}
 }
 
-func TestCredentialFillNoTokenCases(t *testing.T) {
-	for name, f := range map[string]*fakeGit{
-		"empty password": {out: "username=octo\npassword=\n"},
-		"user only":      {out: "username=octo\n"},
-		"nothing":        {out: ""},
-		"git failed":     {err: errors.New("fatal: could not read Username")},
-	} {
-		if _, err := Fill(context.Background(), f); apperr.Code(err) != "github_no_credential" {
-			t.Errorf("%s: err = %v", name, err)
+func cmdErr(stderr string) error { return &execx.CmdError{ExitCode: 128, Stderr: stderr} }
+
+func TestCredentialFillClassifiesFailures(t *testing.T) {
+	cleanUser := "warning: failed to probe 'https://github.com/' to detect provider\nfatal: could not read Username for 'https://github.com': terminal prompts disabled"
+	cases := map[string]struct {
+		f    *fakeGit
+		want string
+	}{
+		"clean no credential (username)": {&fakeGit{err: cmdErr(cleanUser)}, "github_no_credential"},
+		"clean no credential (password)": {&fakeGit{err: cmdErr("fatal: could not read Password for 'https://octo@github.com': terminal prompts disabled")}, "github_no_credential"},
+		"empty output, exit 0":           {&fakeGit{out: ""}, "github_no_credential"},
+		"helper failure first":           {&fakeGit{err: cmdErr("fatal: unable to reach host\n" + cleanUser)}, "github_credential_store_error"},
+		"helper error line":              {&fakeGit{err: cmdErr("error: keychain locked\n" + cleanUser)}, "github_credential_store_error"},
+		"other fatal only":               {&fakeGit{err: cmdErr("fatal: credential helper failed")}, "github_credential_store_error"},
+		"plain error":                    {&fakeGit{err: errors.New("boom")}, "github_credential_store_error"},
+		"username without password":      {&fakeGit{out: "username=octo\n"}, "github_credential_store_error"},
+		"username and empty password":    {&fakeGit{out: "username=octo\npassword=\n"}, "github_credential_store_error"},
+	}
+	for name, c := range cases {
+		if _, err := Fill(context.Background(), c.f); apperr.Code(err) != c.want {
+			t.Errorf("%s: err = %v, want %s", name, err, c.want)
 		}
 	}
 }

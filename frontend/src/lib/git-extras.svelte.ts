@@ -44,11 +44,18 @@ export async function reloadExtras(repo: RepoInfo): Promise<void> {
   seqs.set(id, my)
   const gen = tabGeneration(id)
   const ok = () => seqs.get(id) === my && isCurrent(id, gen)
+  // Statement assignments (not `ok() && (x[id] = v)`): an assignment used as a value on a $state
+  // proxy triggers Svelte's assignment_value_stale warning.
   const jobs: Promise<unknown>[] = []
-  if (caps.submodules) jobs.push(api.submodules(id).then((l) => ok() && (extras.submodules[id] = l ?? [])).catch(() => {}))
-  if (caps.worktrees) jobs.push(api.worktrees(id).then((l) => ok() && (extras.worktrees[id] = l ?? [])).catch(() => {}))
-  if (caps.remotes) jobs.push(api.remotes(id).then((l) => ok() && (extras.remotes[id] = l ?? [])).catch(() => {}))
-  if (caps.lfs) jobs.push(api.lfsInfo(id).then((i) => ok() && (extras.lfs[id] = i?.installed ? i : null)).catch(() => ok() && (extras.lfs[id] = null)))
+  if (caps.submodules) jobs.push(api.submodules(id).then((l) => { if (ok()) extras.submodules[id] = l ?? [] }).catch(() => {}))
+  if (caps.worktrees) jobs.push(api.worktrees(id).then((l) => { if (ok()) extras.worktrees[id] = l ?? [] }).catch(() => {}))
+  if (caps.remotes) jobs.push(api.remotes(id).then((l) => { if (ok()) extras.remotes[id] = l ?? [] }).catch(() => {}))
+  if (caps.lfs) jobs.push(
+      api
+        .lfsInfo(id)
+        .then((i) => { if (ok()) extras.lfs[id] = i?.installed ? i : null })
+        .catch(() => { if (ok()) extras.lfs[id] = null }),
+    )
   await Promise.all(jobs)
   if (ok()) extras.loaded[id] = true
 }

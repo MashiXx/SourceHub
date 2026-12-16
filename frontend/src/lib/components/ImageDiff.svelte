@@ -132,37 +132,7 @@
     border-bottom: 1px solid var(--border);
     background: var(--diff-gutter);
   }
-  .seg-track {
-    display: flex;
-    align-items: center;
-    height: 30px;
-    padding: 2px;
-    border-radius: 7px;
-    background: var(--surface-3);
-  }
-  .seg {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 26px;
-    padding: 0 10px;
-    border-radius: 5px;
-    font-size: var(--fs-meta);
-    color: var(--text-muted);
-  }
-  .seg:hover:not(:disabled) {
-    color: var(--text);
-  }
-  .seg:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-  .seg.on {
-    background: var(--surface-1);
-    color: var(--text);
-    box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgb(16 24 40 / 0.08);
-  }
-  .seg:focus-visible,
+  /* .seg-track / .seg: shared segmented control in app.css. */
   input[type='range']:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 1px;
@@ -228,12 +198,19 @@
     overflow: auto;
     padding: 16px;
   }
+  /* Transparency checkerboard, kept quiet: painted only behind the image itself (not the whole
+   * stage) and at half the surface-2 step, so the Before/After content stays the focus. */
   .checker {
+    --check: color-mix(in srgb, var(--surface-3) 45%, var(--surface-1));
     background-color: var(--surface-1);
-    background-image: linear-gradient(45deg, var(--surface-2) 25%, transparent 25%, transparent 75%, var(--surface-2) 75%),
-      linear-gradient(45deg, var(--surface-2) 25%, transparent 25%, transparent 75%, var(--surface-2) 75%);
-    background-size: 16px 16px;
-    background-position: 0 0, 8px 8px;
+  }
+  .checker > .img,
+  .checker > .overlay {
+    background-color: var(--surface-1);
+    background-image: linear-gradient(45deg, var(--check) 25%, transparent 25%, transparent 75%, var(--check) 75%),
+      linear-gradient(45deg, var(--check) 25%, transparent 25%, transparent 75%, var(--check) 75%);
+    background-size: 12px 12px;
+    background-position: 0 0, 6px 6px;
   }
   .img {
     display: block;
@@ -241,7 +218,6 @@
     max-height: 100%;
     object-fit: contain;
     box-shadow: 0 0 0 1px var(--border);
-    background: transparent;
   }
   .absent {
     color: var(--text-muted);

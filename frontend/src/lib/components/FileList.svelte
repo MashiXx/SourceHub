@@ -323,7 +323,7 @@
       <!-- svelte-ignore a11y_click_events_have_key_events -->
       <div
         id={optId(i)}
-        class="row group flex h-7 cursor-default items-center gap-2 pl-3 pr-1.5 {on
+        class="row group mx-1 flex h-7 cursor-default items-center gap-2 rounded-[6px] pl-2.5 pr-1 {on
           ? 'sel bg-selection text-selection-fg'
           : 'hover:bg-hover'} {f.path === selected ? 'focused' : ''}"
         role="option"
@@ -453,8 +453,11 @@
     outline: 2px solid var(--focus-ring, var(--accent));
     outline-offset: -2px;
   }
+  /* Selection is a fill; keyboard focus is the single 2px accent bar (only while the list has focus). */
   .file-list:focus-within .row.focused {
     box-shadow: inset 2px 0 0 var(--focus-ring, var(--accent));
+    border-top-left-radius: 2px;
+    border-bottom-left-radius: 2px;
   }
   .ctx:focus {
     outline: none; /* the menu container only holds focus for mouse-opened menus; items show focus below */

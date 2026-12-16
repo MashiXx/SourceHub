@@ -129,7 +129,7 @@
       <ul bind:this={listEl} class="min-h-0 flex-1 overflow-auto rounded-md border border-line" aria-label={t('rebase.list')}>
         {#each rows as r, i (r.hash)}
           <li
-            class="row flex flex-col gap-1.5 border-b border-line px-2 py-1.5 last:border-b-0"
+            class="row flex flex-col gap-2 border-b border-line px-2.5 py-2 last:border-b-0"
             class:dropping={dragOver === i && dragFrom !== null && dragFrom !== i}
             class:dragging={dragFrom === i}
             class:dropped={r.action === 'drop'}
@@ -221,17 +221,17 @@
   .mv {
     display: grid;
     place-items: center;
-    border-radius: 4px;
+    border-radius: 6px;
     color: var(--text-muted);
   }
   .grip {
-    width: 22px;
-    height: 26px;
+    width: 24px;
+    height: 28px;
     cursor: grab;
   }
   .mv {
-    width: 22px;
-    height: 22px;
+    width: 26px;
+    height: 26px;
   }
   .grip:hover,
   .mv:hover:not(:disabled) {

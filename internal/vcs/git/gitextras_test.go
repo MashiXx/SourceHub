@@ -108,6 +108,36 @@ func TestSubmoduleUpdateRefusesFileTransportByDefault(t *testing.T) {
 	}
 }
 
+// A user's own config (a common post-CVE workaround) must not re-enable the
+// file transport for submodule update.
+func TestSubmoduleUpdateIgnoresUserConfigAllowingFile(t *testing.T) {
+	for _, mode := range []string{"global", "params"} {
+		t.Run(mode, func(t *testing.T) {
+			allowFileSubmodules(t)
+			superDir, _, run := superWithSubmodule(t)
+			run("submodule", "deinit", "-q", "-f", "libs/sub")
+			if err := os.RemoveAll(filepath.Join(superDir, ".git", "modules")); err != nil {
+				t.Fatal(err)
+			}
+			submoduleAllowFile = false
+			if mode == "global" {
+				cfg := filepath.Join(t.TempDir(), "gitconfig")
+				if err := os.WriteFile(cfg, []byte("[protocol \"file\"]\n\tallow = always\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("GIT_CONFIG_GLOBAL", cfg)
+			} else {
+				t.Setenv("GIT_CONFIG_PARAMETERS", "'protocol.file.allow'='always'")
+			}
+			r := openTest(t, superDir)
+			_ = r.SubmoduleUpdate(bg, nil, true, nil)
+			if _, err := os.Stat(filepath.Join(superDir, "libs", "sub", "a.txt")); err == nil {
+				t.Fatal("submodule populated over file: despite the allowlist")
+			}
+		})
+	}
+}
+
 func TestParseSubmoduleStatus(t *testing.T) {
 	out := " 1111111111111111111111111111111111111111 a/b (v1.0)\n" +
 		"-2222222222222222222222222222222222222222 with space/x\n" +

@@ -376,8 +376,11 @@ func TestCloneRecursiveRefusesFileSubmodules(t *testing.T) {
 func TestProtocolArgsRefuseExt(t *testing.T) {
 	for _, allowFile := range []bool{true, false} {
 		j := strings.Join(protocolArgs(allowFile), " ")
-		if !strings.Contains(j, "protocol.allow=never") || strings.Contains(j, "ext") {
+		if !strings.Contains(j, "protocol.allow=never") || !strings.Contains(j, "protocol.ext.allow=never") || strings.Contains(j, "ext.allow=always") {
 			t.Fatalf("args %q", j)
+		}
+		if !allowFile && !strings.Contains(j, "protocol.file.allow=never") {
+			t.Fatalf("submodule args must pin file off: %q", j)
 		}
 		if got := strings.Contains(j, "protocol.file.allow=user"); got != allowFile {
 			t.Fatalf("allowFile=%v args %q", allowFile, j)

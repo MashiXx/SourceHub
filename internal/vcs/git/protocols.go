@@ -15,7 +15,8 @@ import "sourcehub/internal/execx"
 var fileProtocolOverride = ""
 
 func protocolArgs(allowFile bool) []string {
-	args := []string{"-c", "protocol.allow=never"}
+	// ext is pinned off explicitly: user config must not re-enable it.
+	args := []string{"-c", "protocol.allow=never", "-c", "protocol.ext.allow=never"}
 	for _, p := range []string{"https", "http", "ssh", "git"} {
 		args = append(args, "-c", "protocol."+p+".allow=always")
 	}
@@ -23,6 +24,10 @@ func protocolArgs(allowFile bool) []string {
 		args = append(args, "-c", "protocol.file.allow="+fileProtocolOverride)
 	} else if allowFile {
 		args = append(args, "-c", "protocol.file.allow=user")
+	} else {
+		// Pinned off explicitly: protocol.allow=never alone would fall back to
+		// the user's own protocol.file.allow (global config, GIT_CONFIG_PARAMETERS).
+		args = append(args, "-c", "protocol.file.allow=never")
 	}
 	return args
 }

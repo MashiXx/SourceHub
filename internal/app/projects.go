@@ -133,6 +133,11 @@ func (a *App) SaveProjects(projects []settings.Project, groups []settings.Projec
 		if p.Kind != "" && p.Kind != vcs.KindGit && p.Kind != vcs.KindSVN {
 			return errInvalidRequest
 		}
+		// A project is a folder: an existing file is refused (RevealProject must never be able
+		// to "open" an executable). A missing path is fine: it is listed as missing.
+		if fi, err := os.Stat(p.Path); err == nil && !fi.IsDir() {
+			return errInvalidRequest
+		}
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -197,7 +202,9 @@ func (a *App) RelocateProject(oldPath, newPath string) (ProjectsState, error) {
 }
 
 // RevealProject shows a listed project's folder in the file manager (the
-// project need not be open). Paths that are not in the list are refused.
+// project need not be open). Paths that are not in the list, or that are not
+// an existing directory, are refused with invalid_request: the file manager
+// launchers (explorer, open, xdg-open) would run a file instead of showing it.
 func (a *App) RevealProject(path string) error {
 	a.mu.Lock()
 	a.set.EnsureProjects()
@@ -210,6 +217,9 @@ func (a *App) RevealProject(path string) error {
 	}
 	a.mu.Unlock()
 	if listed == "" {
+		return errInvalidRequest
+	}
+	if fi, err := os.Stat(listed); err != nil || !fi.IsDir() {
 		return errInvalidRequest
 	}
 	if err := launchExplorer(listed); err != nil {

@@ -1,5 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { api } from './api'
+import { ui } from './state.svelte'
+import { mergeEditor } from './merge-editor.svelte'
 import {
+  addOpened,
+  evictionBusy,
+  flush,
+  persist,
+  projects,
   createGroup,
   deleteGroup,
   groupTree,
@@ -134,5 +142,70 @@ describe('pickEvictions', () => {
     expect(pickEvictions(open, ['d'], 'd', busy([]), 4)).toEqual([])
     // Everything else busy: the limit is exceeded rather than closing a running repo.
     expect(pickEvictions(open, [], 'd', busy(['a', 'b', 'c']), 3)).toEqual([])
+  })
+})
+
+describe('evictionBusy (open limit)', () => {
+  afterEach(() => {
+    delete ui.ops['r']
+    delete ui.mutation['r']
+    delete mergeEditor.dirty['r']
+  })
+  it('keeps repos with a running op, a mutation or unsaved merge-editor edits', () => {
+    expect(evictionBusy('r')).toBe(false)
+    mergeEditor.dirty['r'] = true
+    expect(evictionBusy('r')).toBe(true)
+    expect(pickEvictions(['r', 'a', 'k'], ['k'], 'k', evictionBusy, 2)).toEqual(['a'])
+    mergeEditor.dirty['r'] = false
+    ui.mutation['r'] = 'staging' as any
+    expect(evictionBusy('r')).toBe(true)
+    delete ui.mutation['r']
+    ui.ops['r'] = { kind: 'fetch' } as any
+    expect(evictionBusy('r')).toBe(true)
+  })
+})
+
+describe('addOpened', () => {
+  it('adds an unknown repo to unsorted and fills in the kind of a listed one', () => {
+    const s0: ProjectsData = { nav: 'list', groups: [], projects: [{ ...row('Seed', '', 0), kind: '' }] }
+    const s1 = addOpened(s0, { id: 'd:/w/seed', root: 'D:\\w\\Seed', name: 'Seed', kind: 'svn' })
+    expect(s1.projects).toHaveLength(1)
+    expect(s1.projects[0].kind).toBe('svn')
+    // A known kind is not overwritten; nothing to change returns the same state.
+    expect(addOpened(s1, { id: 'd:/w/seed', root: 'D:\\w\\Seed', name: 'Seed', kind: 'git' })).toBe(s1)
+    const s2 = addOpened(s1, { id: 'd:/w/new', root: 'D:\\w\\New', name: 'New', kind: 'git' })
+    expect(s2.projects.map((p) => [p.name, p.group, p.order])).toEqual([['Seed', '', 0], ['New', '', 1]])
+  })
+})
+
+describe('flush', () => {
+  afterEach(() => vi.restoreAllMocks())
+  it('chains saves: a newer arrangement never lands before an older in-flight one', async () => {
+    const events: string[] = []
+    const releases: (() => void)[] = []
+    vi.spyOn(api, 'saveProjects').mockImplementation((ps: any[]) => {
+      const tag = ps.map((p) => p.name).join(',')
+      events.push('start ' + tag)
+      return new Promise<void>((res) => releases.push(() => (events.push('end ' + tag), res())))
+    })
+    projects.projects = [row('One')]
+    persist()
+    const first = flush()
+    projects.projects = [row('Two')]
+    persist()
+    const second = flush()
+    await Promise.resolve()
+    await Promise.resolve()
+    // Only the first save has started; the second waits for it.
+    expect(events).toEqual(['start One'])
+    releases[0]()
+    await first
+    await vi.waitFor(() => expect(events).toEqual(['start One', 'end One', 'start Two']))
+    releases[1]()
+    await second
+    expect(events).toEqual(['start One', 'end One', 'start Two', 'end Two'])
+    // Nothing pending: flush still waits for (already finished) saves and sends nothing new.
+    await flush()
+    expect(api.saveProjects).toHaveBeenCalledTimes(2)
   })
 })

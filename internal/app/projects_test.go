@@ -283,3 +283,32 @@ func TestRevealProjectOnlyListed(t *testing.T) {
 		t.Fatalf("unlisted path: %v", err)
 	}
 }
+
+// A project path must never name a file: the file manager launchers would run it
+// (an .exe/.bat on Windows, a .desktop file on Linux) instead of showing a folder.
+func TestProjectsRefuseFiles(t *testing.T) {
+	a, _, _, _ := newTestApp(t)
+	dir := t.TempDir()
+	file := filepath.Join(dir, "evil.bat")
+	if err := os.WriteFile(file, []byte("echo pwned"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SaveProjects([]settings.Project{{Path: file, Name: "evil"}}, nil); apperr.Code(err) != "invalid_request" {
+		t.Fatalf("SaveProjects(file) = %v, want invalid_request", err)
+	}
+	// A missing path is still accepted (shown greyed as missing).
+	gone := filepath.Join(dir, "gone")
+	if err := a.SaveProjects([]settings.Project{{Path: gone, Name: "gone"}}, nil); err != nil {
+		t.Fatalf("SaveProjects(missing) = %v", err)
+	}
+	// Listed but not a directory (missing, or a file that took the folder's place): Reveal refuses.
+	if err := a.RevealProject(gone); apperr.Code(err) != "invalid_request" {
+		t.Fatalf("RevealProject(missing) = %v", err)
+	}
+	if err := os.WriteFile(gone, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.RevealProject(gone); apperr.Code(err) != "invalid_request" {
+		t.Fatalf("RevealProject(file) = %v", err)
+	}
+}

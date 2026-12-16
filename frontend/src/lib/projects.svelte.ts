@@ -6,6 +6,7 @@
 import { api, errText, onEvent, type RepoInfo } from './api'
 import { closeTab, onTabAdded, openPath, ui } from './state.svelte'
 import { mruTouch } from './tabs'
+import { mergeEditor } from './merge-editor.svelte'
 import { toast } from './toast.svelte'
 import { t } from './i18n/index.svelte'
 
@@ -162,7 +163,10 @@ export function removeProject(state: ProjectsData, path: string): ProjectsData {
 
 /** Adds an opened repo at the end of the unsorted projects unless its id is listed already. */
 export function addOpened(state: ProjectsData, info: Pick<RepoInfo, 'id' | 'root' | 'name' | 'kind'>): ProjectsData {
-  if (state.projects.some((p) => p.id === info.id)) return state
+  const known = state.projects.find((p) => p.id === info.id)
+  // A listed project of unknown kind (seeded from an open tab) learns it, like the backend does,
+  // so a later save does not wipe the kind again.
+  if (known) return known.kind || !info.kind ? state : { ...state, projects: state.projects.map((p) => (p === known ? { ...p, kind: info.kind } : p)) }
   const order = members(state.projects, '').length
   return { ...state, projects: [...state.projects, { id: info.id, path: info.root, name: info.name, kind: info.kind, group: '', order, missing: false }] }
 }
@@ -209,18 +213,34 @@ export function persist() {
 }
 
 /** Saves a pending arrangement now (no-op when nothing is pending). */
-export async function flush() {
-  if (!saveTimer) return
-  clearTimeout(saveTimer)
-  saveTimer = null
-  const ps = projects.projects.map(({ path, name, kind, group, order }) => ({ path, name, kind, group, order }))
-  const gs = projects.groups.map(({ id, name, order, collapsed }) => ({ id, name, order, collapsed }))
-  try {
-    await api.saveProjects(ps, gs)
-  } catch (e) {
-    if (!saveFailedShown) toast('error', t('projects.saveFailed'), errText(e))
-    saveFailedShown = true
+/** Saves in flight, chained: each SaveProjects starts after the previous one finished. */
+let saving: Promise<void> = Promise.resolve()
+let inFlight = 0
+
+/**
+ * Saves a pending arrangement now and resolves when every save so far has landed (also when
+ * nothing was pending). Saves are chained so an older arrangement can never land after a newer one.
+ */
+export function flush(): Promise<void> {
+  if (saveTimer) {
+    clearTimeout(saveTimer)
+    saveTimer = null
+    // Snapshot now: this is the newest arrangement, and it is sent after every earlier one.
+    const ps = projects.projects.map(({ path, name, kind, group, order }) => ({ path, name, kind, group, order }))
+    const gs = projects.groups.map(({ id, name, order, collapsed }) => ({ id, name, order, collapsed }))
+    inFlight++
+    saving = saving.then(async () => {
+      try {
+        await api.saveProjects(ps, gs)
+      } catch (e) {
+        if (!saveFailedShown) toast('error', t('projects.saveFailed'), errText(e))
+        saveFailedShown = true
+      } finally {
+        inFlight--
+      }
+    })
   }
+  return saving
 }
 
 /** Applies a new arrangement (from a pure helper) and schedules its save. */
@@ -239,7 +259,7 @@ export async function loadProjects(): Promise<void> {
     // A backend change (an open added a project): reload unless our own save is pending,
     // whose arrangement already has every project this window opened (see onTabAdded below).
     onEvent('projects:changed', () => {
-      if (!saveTimer) void loadProjects()
+      if (!saveTimer && !inFlight) void loadProjects()
     })
     // Closing the window right after an edit: send the pending arrangement now.
     addEventListener('beforeunload', () => void flush())
@@ -288,9 +308,17 @@ export async function openProject(p: ProjectRow): Promise<void> {
 }
 
 /** List mode keeps at most MAX_OPEN repos open: closes the least recently used idle ones. */
+/**
+ * An open repo the open limit must not close: a running remote op or local mutation, or a merge
+ * editor with unsaved edits (closing the repo would silently drop them).
+ */
+export function evictionBusy(id: string): boolean {
+  return !!ui.ops[id] || !!ui.mutation[id] || !!mergeEditor.dirty[id]
+}
+
 export function enforceOpenLimit(keep: string) {
   if (projects.nav !== 'list') return
-  const busy = (id: string) => !!ui.ops[id] || !!ui.mutation[id]
+  const busy = evictionBusy
   for (const id of pickEvictions(ui.tabs.map((x) => x.id), mru, keep, busy, MAX_OPEN)) closeTab(id)
 }
 

@@ -200,3 +200,34 @@ type FileOps interface {
 type Ignorer interface {
 	Ignore(ctx context.Context, paths []string) error
 }
+
+// RebaseItem is one commit of an interactive rebase todo list. Action is
+// pick, reword, squash, fixup, drop or edit. Message is the full commit
+// message: RebaseTodo fills it with the current one (reword starts from it);
+// RunInteractiveRebase uses it for reword (required, non-blank) and for squash
+// (optional: the final message of the combined commit; blank keeps git's
+// concatenation of both messages). It is ignored for the other actions.
+type RebaseItem struct {
+	Hash    string `json:"hash"`
+	Subject string `json:"subject"`
+	Action  string `json:"action"`
+	Message string `json:"message"`
+}
+
+// InteractiveRebaser is implemented by backends that can edit the commits
+// base..HEAD (Git; Capabilities.InteractiveRebase). Like HistoryEditor, a stop
+// on conflicts or at an `edit` item is not an error: the call returns nil and
+// Status reports Operation, which Continue/Skip/Abort then drive.
+type InteractiveRebaser interface {
+	// RebaseTodo lists the commits base..HEAD, oldest first, all "pick". It
+	// fails with rebase_detached (detached HEAD), rebase_has_merges (a merge
+	// commit in the range), rebase_nothing (empty range) or
+	// rebase_base_not_ancestor.
+	RebaseTodo(ctx context.Context, base string) ([]RebaseItem, error)
+	// RunInteractiveRebase rewrites base..HEAD to items (oldest first; must be
+	// exactly the commits RebaseTodo lists, else rebase_changed). Beyond
+	// RebaseTodo's errors: rebase_dirty with uncommitted changes (nothing is
+	// autostashed), rebase_bad_action, rebase_squash_first (squash/fixup with
+	// no earlier kept commit) and rebase_empty_message.
+	RunInteractiveRebase(ctx context.Context, base string, items []RebaseItem) error
+}

@@ -158,6 +158,10 @@ export function InitRepo(arg1) {
   return window['go']['app']['App']['InitRepo'](arg1);
 }
 
+export function InteractiveRebase(arg1, arg2, arg3) {
+  return window['go']['app']['App']['InteractiveRebase'](arg1, arg2, arg3);
+}
+
 export function Log(arg1, arg2) {
   return window['go']['app']['App']['Log'](arg1, arg2);
 }
@@ -196,6 +200,10 @@ export function PushTag(arg1, arg2, arg3, arg4) {
 
 export function Rebase(arg1, arg2) {
   return window['go']['app']['App']['Rebase'](arg1, arg2);
+}
+
+export function RebaseTodo(arg1, arg2) {
+  return window['go']['app']['App']['RebaseTodo'](arg1, arg2);
 }
 
 export function RecentRepos() {

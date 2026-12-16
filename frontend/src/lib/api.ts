@@ -109,6 +109,9 @@ export const api = {
   // error): the next status reports `operation` and the conflicted files.
   merge: (id: string, ref: string, o: { noFF?: boolean; squash?: boolean } = {}) => App.Merge(id, ref, { noFF: !!o.noFF, squash: !!o.squash } as any),
   rebase: (id: string, onto: string) => App.Rebase(id, onto),
+  /** Interactive rebase (caps.interactiveRebase): the commits base..HEAD (oldest first), then run an edited list. */
+  rebaseTodo: (id: string, base: string) => App.RebaseTodo(id, base),
+  interactiveRebase: (id: string, base: string, items: { hash: string; subject: string; action: string; message: string }[]) => App.InteractiveRebase(id, base, items as any),
   cherryPick: (id: string, hashes: string[]) => App.CherryPick(id, hashes),
   revert: (id: string, hashes: string[]) => App.Revert(id, hashes),
   reset: (id: string, target: string, mode: ResetMode) => App.Reset(id, target, mode),

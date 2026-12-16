@@ -58,7 +58,7 @@ func (r *Repo) Root() string   { return r.root }
 func (r *Repo) Capabilities() vcs.Capabilities {
 	return vcs.Capabilities{Staging: true, Stash: true, Rebase: true,
 		Amend: true, Push: true, Fetch: true, Branches: true, BranchOps: true, Tags: true, LineStaging: true,
-		HistoryEdit: true, Conflicts3: true, Blame: true, FileHistory: true,
+		HistoryEdit: true, InteractiveRebase: true, Conflicts3: true, Blame: true, FileHistory: true,
 		FileOps: true, Ignore: true}
 }
 

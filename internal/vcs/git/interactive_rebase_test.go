@@ -1,0 +1,356 @@
+package git
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"sourcehub/internal/vcs"
+)
+
+// irRepo: base, then c1..c3 each adding a file (f1..f3) on main.
+func irRepo(t *testing.T) (string, func(args ...string) string, *Repo) {
+	t.Helper()
+	dir, run := newTestRepo(t)
+	writeFile(t, dir, "base.txt", "base\n")
+	run("add", "-A")
+	run("commit", "-q", "-m", "base")
+	for _, n := range []string{"1", "2", "3"} {
+		writeFile(t, dir, "f"+n+".txt", n+"\n")
+		run("add", "-A")
+		run("commit", "-q", "-m", "c"+n)
+	}
+	return dir, run, openTest(t, dir)
+}
+
+func rangeSubjects(run func(args ...string) string, rng string) []string {
+	out := strings.TrimSpace(run("log", "--reverse", "--format=%s", rng))
+	if out == "" {
+		return nil
+	}
+	return strings.Split(out, "\n")
+}
+
+func eq(a, b []string) bool { return strings.Join(a, "|") == strings.Join(b, "|") }
+
+func todoItems(t *testing.T, r *Repo, base string) []vcs.RebaseItem {
+	t.Helper()
+	items, err := r.RebaseTodo(bg, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return items
+}
+
+func setActions(items []vcs.RebaseItem, actions ...string) []vcs.RebaseItem {
+	for i, a := range actions {
+		items[i].Action = a
+		if a != "reword" {
+			items[i].Message = "" // RebaseTodo prefilled it; only reword (and a custom squash) sends one
+		}
+	}
+	return items
+}
+
+func noRebaseDir(t *testing.T, dir string) {
+	t.Helper()
+	if _, err := os.Stat(filepath.Join(dir, ".git", "sourcehub-rebase")); err == nil {
+		t.Fatal("temporary rebase files were not cleaned up")
+	}
+}
+
+func TestInteractiveRebaseTodo(t *testing.T) {
+	_, run, r := irRepo(t)
+	if !r.Capabilities().InteractiveRebase {
+		t.Fatal("capability missing")
+	}
+	items := todoItems(t, r, "HEAD~3")
+	if len(items) != 3 || items[0].Subject != "c1" || items[2].Subject != "c3" || items[0].Hash != head(run, "HEAD~2") {
+		t.Fatalf("todo %+v", items)
+	}
+	if items[0].Action != "pick" || items[0].Message != "c1" {
+		t.Fatalf("defaults %+v", items[0])
+	}
+}
+
+func TestInteractiveRebaseReorder(t *testing.T) {
+	dir, run, r := irRepo(t)
+	items := todoItems(t, r, "HEAD~3")
+	items[0], items[2] = items[2], items[0]
+	if err := r.RunInteractiveRebase(bg, "HEAD~3", items); err != nil {
+		t.Fatal(err)
+	}
+	if got := rangeSubjects(run, "HEAD~3..HEAD"); !eq(got, []string{"c3", "c2", "c1"}) {
+		t.Fatalf("order %v", got)
+	}
+	if st := mustStatus(t, r); st.Operation != "" {
+		t.Fatalf("op %q", st.Operation)
+	}
+	noRebaseDir(t, dir)
+}
+
+func TestInteractiveRebaseSquashFixup(t *testing.T) {
+	dir, run, r := irRepo(t)
+	base := head(run, "HEAD~3")
+	items := setActions(todoItems(t, r, "HEAD~3"), "pick", "squash", "fixup")
+	if err := r.RunInteractiveRebase(bg, "HEAD~3", items); err != nil {
+		t.Fatal(err)
+	}
+	if got := rangeSubjects(run, base+"..HEAD"); !eq(got, []string{"c1"}) {
+		t.Fatalf("subjects %v", got)
+	}
+	body := run("log", "-1", "--format=%B")
+	if !strings.Contains(body, "c2") || strings.Contains(body, "c3") {
+		t.Fatalf("squash keeps its message, fixup drops it: %q", body)
+	}
+	for _, f := range []string{"f1.txt", "f2.txt", "f3.txt"} {
+		readFile(t, dir, f)
+	}
+	noRebaseDir(t, dir)
+}
+
+func TestInteractiveRebaseSquashCustomMessage(t *testing.T) {
+	_, run, r := irRepo(t)
+	base := head(run, "HEAD~3")
+	items := setActions(todoItems(t, r, "HEAD~3"), "pick", "squash", "pick")
+	items[1].Message = "combined 'title'\n\nbody"
+	if err := r.RunInteractiveRebase(bg, "HEAD~3", items); err != nil {
+		t.Fatal(err)
+	}
+	if got := rangeSubjects(run, base+"..HEAD"); !eq(got, []string{"combined 'title'", "c3"}) {
+		t.Fatalf("subjects %v", got)
+	}
+}
+
+func TestInteractiveRebaseReword(t *testing.T) {
+	dir, run, r := irRepo(t)
+	items := setActions(todoItems(t, r, "HEAD~3"), "pick", "reword", "pick")
+	msg := "new \"quoted\" it's $HOME `x` ünïcode — ok\n\nsecond paragraph"
+	items[1].Message = msg
+	if err := r.RunInteractiveRebase(bg, "HEAD~3", items); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(run("log", "-1", "--format=%B", "HEAD~1")); got != msg {
+		t.Fatalf("message %q", got)
+	}
+	if got := rangeSubjects(run, "HEAD~3..HEAD"); !eq(got, []string{"c1", "new \"quoted\" it's $HOME `x` ünïcode — ok", "c3"}) {
+		t.Fatalf("subjects %v", got)
+	}
+	noRebaseDir(t, dir)
+}
+
+func TestInteractiveRebaseRewordRepoPathWithQuote(t *testing.T) {
+	// A repo path with a space and an apostrophe must survive the sh quoting.
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "my repo it's ünï")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run := gitIn(t, dir)
+	run("init", "-q", "-b", "main")
+	run("config", "user.name", "Test")
+	run("config", "user.email", "t@example.com")
+	run("config", "commit.gpgsign", "false")
+	for _, n := range []string{"a", "b"} {
+		writeFile(t, dir, n+".txt", n)
+		run("add", "-A")
+		run("commit", "-q", "-m", n)
+	}
+	r := openTest(t, dir)
+	items := todoItems(t, r, "HEAD~1")
+	items[0].Action = "reword"
+	items[0].Message = "renamed"
+	if err := r.RunInteractiveRebase(bg, "HEAD~1", items); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(run("log", "-1", "--format=%s")); got != "renamed" {
+		t.Fatalf("subject %q", got)
+	}
+}
+
+func TestInteractiveRebaseDrop(t *testing.T) {
+	dir, run, r := irRepo(t)
+	base := head(run, "HEAD~3")
+	items := setActions(todoItems(t, r, "HEAD~3"), "pick", "drop", "pick")
+	if err := r.RunInteractiveRebase(bg, "HEAD~3", items); err != nil {
+		t.Fatal(err)
+	}
+	if got := rangeSubjects(run, base+"..HEAD"); !eq(got, []string{"c1", "c3"}) {
+		t.Fatalf("subjects %v", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "f2.txt")); err == nil {
+		t.Fatal("dropped commit's file still present")
+	}
+}
+
+func TestInteractiveRebaseEditStops(t *testing.T) {
+	_, run, r := irRepo(t)
+	items := setActions(todoItems(t, r, "HEAD~3"), "pick", "edit", "pick")
+	if err := r.RunInteractiveRebase(bg, "HEAD~3", items); err != nil {
+		t.Fatal(err)
+	}
+	if st := mustStatus(t, r); st.Operation != "rebase" {
+		t.Fatalf("op %q", st.Operation)
+	}
+	if err := r.ContinueOp(bg); err != nil {
+		t.Fatal(err)
+	}
+	if st := mustStatus(t, r); st.Operation != "" {
+		t.Fatalf("op %q", st.Operation)
+	}
+	if got := rangeSubjects(run, "HEAD~3..HEAD"); !eq(got, []string{"c1", "c2", "c3"}) {
+		t.Fatalf("subjects %v", got)
+	}
+}
+
+func TestInteractiveRebaseConflictStops(t *testing.T) {
+	dir, run := newTestRepo(t)
+	writeFile(t, dir, "a.txt", "base\n")
+	run("add", "-A")
+	run("commit", "-q", "-m", "base")
+	writeFile(t, dir, "a.txt", "one\n")
+	run("commit", "-q", "-am", "c1")
+	writeFile(t, dir, "a.txt", "two\n")
+	run("commit", "-q", "-am", "c2")
+	run("tag", "orig")
+	r := openTest(t, dir)
+	items := todoItems(t, r, "HEAD~2")
+	items[0], items[1] = items[1], items[0] // c2 first: conflicts
+	items[1].Action = "reword"
+	items[1].Message = "c1 reworded"
+	if err := r.RunInteractiveRebase(bg, "HEAD~2", items); err != nil {
+		t.Fatal(err)
+	}
+	st := mustStatus(t, r)
+	if st.Operation != "rebase" || conflicts(st) != 1 {
+		t.Fatalf("want stopped rebase with 1 conflict: %+v", st)
+	}
+	// Resolve and continue: the next conflict (c1) stops again.
+	writeFile(t, dir, "a.txt", "resolved\n")
+	run("add", "a.txt")
+	if err := r.ContinueOp(bg); err != nil {
+		t.Fatal(err)
+	}
+	st = mustStatus(t, r)
+	if st.Operation != "rebase" || conflicts(st) != 1 {
+		t.Fatalf("second stop: %+v", st)
+	}
+	writeFile(t, dir, "a.txt", "resolved2\n")
+	run("add", "a.txt")
+	if err := r.ContinueOp(bg); err != nil {
+		t.Fatal(err)
+	}
+	if st := mustStatus(t, r); st.Operation != "" {
+		t.Fatalf("op %q", st.Operation)
+	}
+	// The reword must still apply after two conflict stops.
+	if got := strings.TrimSpace(run("log", "-1", "--format=%s")); got != "c1 reworded" {
+		t.Fatalf("subject %q", got)
+	}
+	noRebaseDir(t, dir)
+}
+
+func TestInteractiveRebaseAbortCleansUp(t *testing.T) {
+	dir, run := newTestRepo(t)
+	writeFile(t, dir, "a.txt", "base\n")
+	run("add", "-A")
+	run("commit", "-q", "-m", "base")
+	writeFile(t, dir, "a.txt", "one\n")
+	run("commit", "-q", "-am", "c1")
+	writeFile(t, dir, "a.txt", "two\n")
+	run("commit", "-q", "-am", "c2")
+	before := head(run, "HEAD")
+	r := openTest(t, dir)
+	items := todoItems(t, r, "HEAD~2")
+	items[0], items[1] = items[1], items[0]
+	items[1].Action = "reword"
+	items[1].Message = "x"
+	if err := r.RunInteractiveRebase(bg, "HEAD~2", items); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.AbortOp(bg); err != nil {
+		t.Fatal(err)
+	}
+	if head(run, "HEAD") != before {
+		t.Fatal("abort must restore HEAD")
+	}
+	noRebaseDir(t, dir)
+}
+
+func TestInteractiveRebaseRejectsMerges(t *testing.T) {
+	dir, run := newTestRepo(t)
+	writeFile(t, dir, "a.txt", "base\n")
+	run("add", "-A")
+	run("commit", "-q", "-m", "base")
+	run("checkout", "-q", "-b", "side")
+	writeFile(t, dir, "s.txt", "s\n")
+	run("add", "-A")
+	run("commit", "-q", "-m", "side")
+	run("checkout", "-q", "main")
+	writeFile(t, dir, "m.txt", "m\n")
+	run("add", "-A")
+	run("commit", "-q", "-m", "main")
+	run("merge", "-q", "--no-ff", "-m", "merge side", "side")
+	r := openTest(t, dir)
+	_, err := r.RebaseTodo(bg, "HEAD~2")
+	wantCode(t, err, "rebase_has_merges")
+	wantCode(t, r.RunInteractiveRebase(bg, "HEAD~2", nil), "rebase_has_merges")
+}
+
+func TestInteractiveRebaseRejectsDetachedAndDirty(t *testing.T) {
+	dir, run, r := irRepo(t)
+	items := todoItems(t, r, "HEAD~3")
+	writeFile(t, dir, "f1.txt", "dirty\n")
+	before := head(run, "HEAD")
+	wantCode(t, r.RunInteractiveRebase(bg, "HEAD~3", items), "rebase_dirty")
+	if head(run, "HEAD") != before || readFile(t, dir, "f1.txt") != "dirty\n" {
+		t.Fatal("refused rebase changed the repo")
+	}
+	run("checkout", "-q", "--", "f1.txt")
+	run("checkout", "-q", "--detach", "HEAD")
+	_, err := r.RebaseTodo(bg, "HEAD~3")
+	wantCode(t, err, "rebase_detached")
+	wantCode(t, r.RunInteractiveRebase(bg, "HEAD~3", items), "rebase_detached")
+}
+
+func TestInteractiveRebaseValidation(t *testing.T) {
+	_, run, r := irRepo(t)
+	before := head(run, "HEAD")
+	mk := func() []vcs.RebaseItem { return todoItems(t, r, "HEAD~3") }
+
+	items := setActions(mk(), "squash", "pick", "pick")
+	wantCode(t, r.RunInteractiveRebase(bg, "HEAD~3", items), "rebase_squash_first")
+	items = setActions(mk(), "fixup", "pick", "pick")
+	wantCode(t, r.RunInteractiveRebase(bg, "HEAD~3", items), "rebase_squash_first")
+	items = setActions(mk(), "drop", "squash", "pick")
+	wantCode(t, r.RunInteractiveRebase(bg, "HEAD~3", items), "rebase_squash_first")
+	items = setActions(mk(), "pick", "bogus", "pick")
+	wantCode(t, r.RunInteractiveRebase(bg, "HEAD~3", items), "rebase_bad_action")
+	items = setActions(mk(), "pick", "reword", "pick")
+	items[1].Message = "  \n"
+	wantCode(t, r.RunInteractiveRebase(bg, "HEAD~3", items), "rebase_empty_message")
+	// Stale list: a commit is missing / unknown.
+	wantCode(t, r.RunInteractiveRebase(bg, "HEAD~3", mk()[:2]), "rebase_changed")
+	items = mk()
+	items[0].Hash = "0123456789012345678901234567890123456789"
+	wantCode(t, r.RunInteractiveRebase(bg, "HEAD~3", items), "rebase_changed")
+	items = mk()
+	items[1].Hash = items[0].Hash
+	wantCode(t, r.RunInteractiveRebase(bg, "HEAD~3", items), "rebase_changed")
+	// Bad bases.
+	wantCode(t, r.RunInteractiveRebase(bg, "-x", mk()), "ref_not_found")
+	_, err := r.RebaseTodo(bg, "HEAD")
+	wantCode(t, err, "rebase_nothing")
+	if head(run, "HEAD") != before {
+		t.Fatal("validation failures changed HEAD")
+	}
+}
+
+func TestInteractiveRebaseDuringOperation(t *testing.T) {
+	_, _, r := divergedRepo(t)
+	if err := r.Rebase(bg, "other"); err != nil { // stops on a.txt
+		t.Fatal(err)
+	}
+	wantCode(t, r.RunInteractiveRebase(bg, "HEAD", nil), "operation_in_progress")
+}

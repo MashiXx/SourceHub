@@ -349,6 +349,9 @@ func (r *Repo) opCommand(ctx context.Context, action, noneCode string) error {
 			}
 		}
 		_, err = r.runEdit(ctx, op, "--"+action)
+		if op == opRebase {
+			defer r.cleanRebaseTmp(ctx) // an interactive rebase's temp files (no-op while still stopped)
+		}
 		if err == nil || action == "abort" {
 			return err
 		}

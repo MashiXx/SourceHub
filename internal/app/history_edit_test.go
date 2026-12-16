@@ -95,3 +95,58 @@ func TestHistoryEditCallsRepoAndEmitsRefsChanged(t *testing.T) {
 		t.Fatalf("calls = %s", got)
 	}
 }
+
+type rebaseFake struct {
+	historyFake
+}
+
+func (f *rebaseFake) Capabilities() vcs.Capabilities {
+	return vcs.Capabilities{Staging: true, HistoryEdit: true, InteractiveRebase: true}
+}
+func (f *rebaseFake) RebaseTodo(_ context.Context, base string) ([]vcs.RebaseItem, error) {
+	f.calls = append(f.calls, "todo:"+base)
+	return []vcs.RebaseItem{{Hash: "h1", Subject: "s", Action: "pick"}}, nil
+}
+func (f *rebaseFake) RunInteractiveRebase(_ context.Context, base string, items []vcs.RebaseItem) error {
+	return f.rec(fmt.Sprintf("irebase:%s:%d", base, len(items)))
+}
+
+func TestInteractiveRebaseBindings(t *testing.T) {
+	a, rec, _, _ := newTestApp(t)
+	// Backend without the interface: unsupported.
+	info, err := a.OpenRepo(makeRepoDir(t, ".git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.RebaseTodo(info.ID, "x"); apperr.Code(err) != "unsupported" {
+		t.Fatalf("todo err = %v", err)
+	}
+	if err := a.InteractiveRebase(info.ID, "x", nil); apperr.Code(err) != "unsupported" {
+		t.Fatalf("run err = %v", err)
+	}
+
+	a2, rec2, _, _ := newTestApp(t)
+	_ = rec
+	f := &rebaseFake{}
+	a2.openRepo = func(root string, _ vcs.Kind) (vcs.Repository, error) {
+		f.root = root
+		return f, nil
+	}
+	info2, err := a2.OpenRepo(makeRepoDir(t, ".git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := a2.RebaseTodo(info2.ID, "b")
+	if err != nil || len(items) != 1 {
+		t.Fatal(items, err)
+	}
+	if err := a2.InteractiveRebase(info2.ID, "b", items); err != nil {
+		t.Fatal(err)
+	}
+	if e := rec2.next(t); e.name != EventRepoChanged || e.data.(RepoChanged) != (RepoChanged{RepoID: info2.ID, Refs: true}) {
+		t.Fatalf("event = %+v", e)
+	}
+	if got := strings.Join(f.calls, " "); got != "todo:b irebase:b:1" {
+		t.Fatalf("calls = %s", got)
+	}
+}

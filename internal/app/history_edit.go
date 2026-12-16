@@ -62,3 +62,29 @@ func (a *App) SkipOp(id string) error {
 func (a *App) AbortOp(id string) error {
 	return a.withHistory(id, func(ctx context.Context, h vcs.HistoryEditor) error { return h.AbortOp(ctx) })
 }
+
+// RebaseTodo lists the commits base..HEAD (oldest first) an interactive rebase
+// from base would edit; see vcs.InteractiveRebaser.
+func (a *App) RebaseTodo(id, base string) (items []vcs.RebaseItem, err error) {
+	err = a.withRepo(id, readOnly, func(ctx context.Context, r vcs.Repository) (e error) {
+		ir, ok := r.(vcs.InteractiveRebaser)
+		if !ok || !r.Capabilities().InteractiveRebase {
+			return errUnsupported
+		}
+		items, e = ir.RebaseTodo(ctx, base)
+		return
+	})
+	return
+}
+
+// InteractiveRebase rewrites base..HEAD to items. A stop on conflicts or at an
+// `edit` item returns nil: the banner (Continue/Skip/Abort) takes over.
+func (a *App) InteractiveRebase(id, base string, items []vcs.RebaseItem) error {
+	return a.withRepo(id, writeRefs, func(ctx context.Context, r vcs.Repository) error {
+		ir, ok := r.(vcs.InteractiveRebaser)
+		if !ok || !r.Capabilities().InteractiveRebase {
+			return errUnsupported
+		}
+		return ir.RunInteractiveRebase(ctx, base, items)
+	})
+}

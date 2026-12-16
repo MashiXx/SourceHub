@@ -14,7 +14,7 @@ import { openRefDialog } from './ref-actions.svelte'
 import { applyStash, openStashDialog, stashState } from './stash.svelte'
 import { lineTargets } from './line-selection.svelte'
 import { copyText } from './clipboard'
-import { abortOp, continueOp, opLabel, skipOp } from './history-edit.svelte'
+import { abortOp, continueOp, historySelection, openInteractiveRebase, opLabel, skipOp } from './history-edit.svelte'
 import { operationBanner } from './operation'
 import { conflictedFiles, openConflict } from './merge-editor.svelte'
 import { activeFocus, canBlameKind, openBlame, openFileHistory } from './file-views.svelte'
@@ -360,6 +360,11 @@ export const commands: Command[] = [
     id: 'repo.stashPop', group: 'repo', labelKey: 'cmd.repo.stashPop', enabled: () => hasRepo() && noMutation() && noOperation() && caps().stash && !!stashState.list[repoId()!]?.length,
     run: () => { const r = activeRepo(); const s = r && stashState.list[r.id]?.[0]; if (r && s) void applyStash(r, s, true) },
   },
+  {
+    id: 'repo.interactiveRebase', group: 'repo', labelKey: 'cmd.repo.interactiveRebase',
+    enabled: () => { const id = repoId(); const c = id ? historySelection[id] : null; return hasRepo() && idle() && noMutation() && noOperation() && caps().interactiveRebase && !!c && c.parents.length > 0 },
+    run: withRepo((r) => { const c = historySelection[r.id]; if (c) void openInteractiveRebase(r, c) }),
+  },
   // A stopped merge / rebase / cherry-pick / revert (also offered by the banner).
   { id: 'repo.continueOp', group: 'repo', labelKey: 'cmd.repo.continueOp', label: opCmdLabel('cmd.repo.continueOp'), enabled: () => !!opState()?.canContinue, run: withRepo(continueOp) },
   { id: 'repo.skipOp', group: 'repo', labelKey: 'cmd.repo.skipOp', label: opCmdLabel('cmd.repo.skipOp'), enabled: () => !!opState()?.canSkip, run: withRepo(skipOp) },
@@ -471,7 +476,7 @@ export const menus: MenuDef[] = [
       c('repo.fetch'), c('repo.pull'), c('repo.updateToRev'), c('repo.push'), sep,
       c('repo.stageAll'), c('repo.unstageAll'), c('repo.commit'), sep,
       c('diff.stageSelection'), c('diff.unstageSelection'), c('diff.discardSelection'), c('diff.nextHunk'), c('diff.prevHunk'), sep,
-      c('repo.newBranch'), c('palette.gotoBranch'), c('repo.newTag'), c('repo.stash'), c('repo.stashPop'), sep,
+      c('repo.newBranch'), c('palette.gotoBranch'), c('repo.newTag'), c('repo.stash'), c('repo.stashPop'), c('repo.interactiveRebase'), sep,
       c('conflict.open'), c('merge.nextConflict'), c('merge.prevConflict'), sep,
       c('file.history'), c('file.blame'), sep,
       c('repo.continueOp'), c('repo.skipOp'), c('repo.abortOp'), sep,

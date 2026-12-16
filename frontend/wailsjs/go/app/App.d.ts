@@ -83,6 +83,8 @@ export function IgnoreFiles(arg1:string,arg2:Array<string>):Promise<void>;
 
 export function InitRepo(arg1:string):Promise<app.RepoInfo>;
 
+export function InteractiveRebase(arg1:string,arg2:string,arg3:Array<vcs.RebaseItem>):Promise<void>;
+
 export function Log(arg1:string,arg2:vcs.LogQuery):Promise<Array<vcs.Commit>>;
 
 export function Merge(arg1:string,arg2:string,arg3:vcs.MergeOptions):Promise<void>;
@@ -102,6 +104,8 @@ export function PickFolder():Promise<string>;
 export function PushTag(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;
 
 export function Rebase(arg1:string,arg2:string):Promise<void>;
+
+export function RebaseTodo(arg1:string,arg2:string):Promise<Array<vcs.RebaseItem>>;
 
 export function RecentRepos():Promise<Array<settings.RecentRepo>>;
 

@@ -253,6 +253,9 @@
   }
   .field:has(input:focus-visible) {
     box-shadow: inset 0 0 0 2px var(--focus-ring);
+    /* box-shadow is dropped in Windows High Contrast; a transparent outline becomes visible there. */
+    outline: 2px solid transparent;
+    outline-offset: -2px;
   }
   .field input:focus-visible {
     outline: none;

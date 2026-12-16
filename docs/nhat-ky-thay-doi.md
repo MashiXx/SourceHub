@@ -600,7 +600,7 @@ Cách đăng nhập (Git Credential Manager qua `git credential fill`, PAT dự 
 - TitleBar: trên Mac chừa 78px cho đèn giao thông, ẩn nút thu nhỏ/phóng to/đóng của app; MenuBar bỏ phím Alt (Option gõ ký tự đặc biệt).
 - Menu "Mở trong File Explorer" đổi thành "Hiện trong Finder" / "Reveal in Finder" trên Mac (vi + en). `open <dir>` / `open -a Terminal <dir>` đã có sẵn trong `launch_other.go`.
 - GitHub: trên Mac form dán Personal Access Token mở sẵn kèm ghi chú (Keychain không có đăng nhập trình duyệt).
-- CI `.github/workflows/macos.yml` (macos-14): chạy khi push/PR/workflow_dispatch, không cần secret, build universal, ad-hoc codesign, tạo `.dmg`, upload artifact; chạy thêm `go test ./...` (informational, `continue-on-error`).
+- CI `.github/workflows/macos.yml` (lúc đầu macos-14; ngày 16/12 đổi sang `macos-latest` vì GitHub không còn hỗ trợ runner macos-14): chạy khi push/PR/workflow_dispatch, không cần secret, build universal, ad-hoc codesign, tạo `.dmg`, upload artifact; chạy thêm `go test ./...` (informational, `continue-on-error`).
 - dev-mock trả `Environment()` theo `?os=darwin` để test giao diện Mac trong trình duyệt.
 
 **Quyết định**
@@ -616,7 +616,7 @@ Cách đăng nhập (Git Credential Manager qua `git credential fill`, PAT dự 
 
 **Kiểm thử**
 - `go build/vet/test ./...` (Windows) pass; `GOOS=darwin GOARCH=arm64|amd64 go vet ./...` pass (vet cũng biên dịch cả file `_test.go`). Chạy test thật cho darwin không thực hiện được trên Windows (`-run XXX` tạo file .test không chạy được) nên kiểm chứng bằng vet.
-- Lưu ý phạm vi: khi cross-compile từ Windows, `CGO_ENABLED=0` nên các file cgo của Wails (`internal/frontend/desktop/darwin`) không được biên dịch; chúng chỉ được biên dịch thật trong CI trên macos-14.
+- Lưu ý phạm vi: khi cross-compile từ Windows, `CGO_ENABLED=0` nên các file cgo của Wails (`internal/frontend/desktop/darwin`) không được biên dịch; chúng chỉ được biên dịch thật trong CI trên runner macOS.
 - `npm run check`, `npm test` (vitest `platform.test.ts` cho ánh xạ ⌘), Playwright `macos.spec.ts` (cổng 5233) và toàn bộ e2e `--grep-invert perf` pass; baseline hình Windows không đổi.
 - Chưa kiểm chứng: toàn bộ chạy thật trên macOS (WKWebView, đèn giao thông, kéo cửa sổ, build universal trong CI, ad-hoc codesign, Keychain). Cú pháp YAML workflow đã parse hợp lệ.
 

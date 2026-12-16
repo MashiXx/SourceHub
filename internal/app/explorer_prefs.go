@@ -65,8 +65,9 @@ func revealCmdLine(path string) string {
 	return `explorer.exe /select,"` + strings.ReplaceAll(path, `"`, "") + `"`
 }
 
-// Test hooks: start the file manager / the default app.
+// Test hooks: resolve symlinks, start the file manager / the default app.
 var (
+	resolvePath  = filepath.EvalSymlinks
 	launchReveal = revealInFileManager
 	launchOpen   = openWithDefaultApp
 )
@@ -104,13 +105,15 @@ func openTarget(root, rel string) (string, error) {
 		return "", err
 	}
 	refused := apperr.New("open_refused", "path", rel)
-	realRoot, err := filepath.EvalSymlinks(root)
+	// Fail closed: a path that can't be resolved (EvalSymlinks fails through
+	// Windows junctions) is never launched; open_refused lets the UI reveal it.
+	realRoot, err := resolvePath(root)
 	if err != nil {
-		return "", apperr.Wrap("open_file_failed", err, "path", rel)
+		return "", refused
 	}
-	target, err := filepath.EvalSymlinks(abs)
+	target, err := resolvePath(abs)
 	if err != nil {
-		return "", apperr.Wrap("open_file_failed", err, "path", rel)
+		return "", refused
 	}
 	r, err := filepath.Rel(realRoot, target)
 	if err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) || filepath.IsAbs(r) {

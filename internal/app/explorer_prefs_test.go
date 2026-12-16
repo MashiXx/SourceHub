@@ -3,7 +3,9 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -208,4 +210,69 @@ func TestDevMockOpenListInStep(t *testing.T) {
 	if strings.Join(mock, " ") != strings.Join(want, " ") {
 		t.Fatalf("dev-mock OPEN_SAFE_EXTS = %v\nbackend SafeOpenExts = %v", mock, want)
 	}
+}
+
+// A path that can't be resolved (EvalSymlinks fails through Windows junctions)
+// is refused, never launched, so the UI reveals it instead.
+func TestOpenPathUnresolvableIsRefused(t *testing.T) {
+	a, _, _, _ := newTestApp(t)
+	root := makeRepoDir(t, ".git")
+	info, err := a.OpenRepo(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "a.png"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var opened []string
+	oldOpen, oldResolve := launchOpen, resolvePath
+	launchOpen = func(p string) error { opened = append(opened, p); return nil }
+	t.Cleanup(func() { launchOpen, resolvePath = oldOpen, oldResolve })
+
+	failOn := ""
+	resolvePath = func(p string) (string, error) {
+		if p == failOn {
+			return "", errors.New("The system cannot find the path specified.")
+		}
+		return filepath.EvalSymlinks(p)
+	}
+	for _, f := range []string{root, filepath.Join(root, "a.png")} {
+		failOn = f
+		if err := a.OpenPath(info.ID, "a.png"); apperr.Code(err) != "open_refused" {
+			t.Errorf("resolve fails on %s: err = %v, want open_refused", f, err)
+		}
+	}
+	if len(opened) != 0 {
+		t.Fatalf("launched without a resolved path: %v", opened)
+	}
+}
+
+// A repo reached through a real junction (Windows) opens or is refused, but
+// never fails with open_file_failed.
+func TestOpenPathThroughJunction(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("junctions are Windows only")
+	}
+	a, _, _, _ := newTestApp(t)
+	real := makeRepoDir(t, ".git")
+	if err := os.WriteFile(filepath.Join(real, "a.png"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "junction")
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, real).CombinedOutput(); err != nil {
+		t.Skipf("mklink /J: %v %s", err, out)
+	}
+	info, err := a.OpenRepo(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var opened []string
+	old := launchOpen
+	launchOpen = func(p string) error { opened = append(opened, p); return nil }
+	t.Cleanup(func() { launchOpen = old })
+	err = a.OpenPath(info.ID, "a.png")
+	if err != nil && apperr.Code(err) != "open_refused" {
+		t.Fatalf("through a junction: err = %v, want nil or open_refused", err)
+	}
+	t.Logf("through a junction: err = %v, opened %v", err, opened)
 }

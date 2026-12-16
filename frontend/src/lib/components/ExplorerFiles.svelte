@@ -44,6 +44,7 @@
   import ContextMenu, { type ContextMenuItem } from './ContextMenu.svelte'
   import VirtualList from './VirtualList.svelte'
   import { portal } from '../a11y/portal'
+  import { DebouncedQuery } from '../debounced-query.svelte'
 
   let { repo, shown = true }: { repo: RepoInfo; /** The panel is on screen (loads the snapshot only then). */ shown?: boolean } = $props()
 
@@ -297,23 +298,14 @@
 
   // ---------------------------------------------------------------- toolbar
 
-  // The name filter is applied 100 ms after the last keystroke.
-  let queryText = $state('')
-  let queryTimer: ReturnType<typeof setTimeout> | null = null
+  // The name filter is applied 100 ms after the last keystroke; the box follows the stored filter
+  // (cleared by explorerSelect, restored preferences) except while the user's edit is pending.
+  const query = new DebouncedQuery((v) => setFilter(repo.id, (f) => (f.query = v)), 100)
   $effect(() => {
-    queryText = st?.filter.query ?? ''
+    const v = st?.filter.query ?? ''
+    untrack(() => query.sync(v))
   })
-  function onQuery(v: string) {
-    queryText = v
-    if (queryTimer) clearTimeout(queryTimer)
-    queryTimer = setTimeout(() => {
-      queryTimer = null
-      setFilter(repo.id, (f) => (f.query = v))
-    }, 100)
-  }
-  $effect(() => () => {
-    if (queryTimer) clearTimeout(queryTimer)
-  })
+  $effect(() => () => query.dispose())
 
   function toggleState(b: StateButton) {
     setFilter(repo.id, (f) => setButton(f, b, !buttonOn(f, b)))
@@ -468,8 +460,8 @@
           class="h-[24px] w-full rounded-[6px] border border-line bg-surface-0 pl-7 pr-2 text-[12px] text-fg placeholder:text-muted focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
           placeholder={t('explorer.filterHint')}
           aria-label={t('explorer.filter')}
-          value={queryText}
-          oninput={(e) => onQuery((e.currentTarget as HTMLInputElement).value)}
+          value={query.text}
+          oninput={(e) => query.input((e.currentTarget as HTMLInputElement).value)}
         />
       </label>
       <div class="flex flex-wrap items-center gap-1" role="group" aria-label={t('explorer.statesAria')}>

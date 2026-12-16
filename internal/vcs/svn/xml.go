@@ -107,6 +107,13 @@ type xWCStatus struct {
 	MovedFrom      string `xml:"moved-from,attr"`
 	MovedTo        string `xml:"moved-to,attr"`
 	Lock           *xLock `xml:"lock"`
+	// Commit: the last change of the item (status -v only).
+	Commit *xCommit `xml:"commit"`
+}
+
+type xCommit struct {
+	Revision int64  `xml:"revision,attr"`
+	Author   string `xml:"author"`
 }
 
 // statusEntry is one changed path of `svn status`.

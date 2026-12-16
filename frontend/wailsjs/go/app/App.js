@@ -110,6 +110,26 @@ export function DiscardLines(arg1, arg2, arg3, arg4) {
   return window['go']['app']['App']['DiscardLines'](arg1, arg2, arg3, arg4);
 }
 
+export function ExplorerLastCommits(arg1, arg2) {
+  return window['go']['app']['App']['ExplorerLastCommits'](arg1, arg2);
+}
+
+export function ExplorerRemote(arg1) {
+  return window['go']['app']['App']['ExplorerRemote'](arg1);
+}
+
+export function ExplorerRemoteCancel(arg1) {
+  return window['go']['app']['App']['ExplorerRemoteCancel'](arg1);
+}
+
+export function ExplorerRemoteCancelable(arg1, arg2) {
+  return window['go']['app']['App']['ExplorerRemoteCancelable'](arg1, arg2);
+}
+
+export function ExplorerTree(arg1) {
+  return window['go']['app']['App']['ExplorerTree'](arg1);
+}
+
 export function FileDiff(arg1, arg2) {
   return window['go']['app']['App']['FileDiff'](arg1, arg2);
 }

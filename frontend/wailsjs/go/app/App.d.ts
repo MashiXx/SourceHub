@@ -59,6 +59,16 @@ export function DiscardChecked(arg1:string,arg2:number,arg3:Array<vcs.FileChange
 
 export function DiscardLines(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
+export function ExplorerLastCommits(arg1:string,arg2:Array<string>):Promise<Record<string, vcs.Commit>>;
+
+export function ExplorerRemote(arg1:string):Promise<Array<vcs.ExplorerRemote>>;
+
+export function ExplorerRemoteCancel(arg1:string):Promise<void>;
+
+export function ExplorerRemoteCancelable(arg1:string,arg2:string):Promise<Array<vcs.ExplorerRemote>>;
+
+export function ExplorerTree(arg1:string):Promise<vcs.ExplorerSnapshot>;
+
 export function FileDiff(arg1:string,arg2:vcs.DiffRequest):Promise<vcs.FileDiff>;
 
 export function FileLog(arg1:string,arg2:string,arg3:vcs.LogQuery):Promise<Array<vcs.Commit>>;

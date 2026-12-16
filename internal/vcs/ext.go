@@ -482,3 +482,73 @@ type InteractiveRebaser interface {
 	// no earlier kept commit) and rebase_empty_message.
 	RunInteractiveRebase(ctx context.Context, base string, items []RebaseItem) error
 }
+
+// Local states of an ExplorerEntry.
+const (
+	LocalUnchanged  = "unchanged"
+	LocalModified   = "modified"
+	LocalAdded      = "added"
+	LocalDeleted    = "deleted" // scheduled for deletion (git: staged delete; svn delete)
+	LocalMissing    = "missing" // tracked but gone from disk, not scheduled
+	LocalRenamed    = "renamed" // the new path of a rename/move
+	LocalUntracked  = "untracked"
+	LocalIgnored    = "ignored"
+	LocalConflicted = "conflicted"
+	LocalReplaced   = "replaced" // SVN: deleted and re-added in one commit
+)
+
+// ExplorerEntry is one file or folder of the project explorer. Path is
+// relative to the root and '/'-separated; Size comes from os.Lstat (0 for
+// folders and missing files). LastRev/Author/LockOwner are SVN only (Git
+// fills the last commit lazily through ExplorerHistorian).
+type ExplorerEntry struct {
+	Path      string `json:"path"`
+	Dir       bool   `json:"dir"`
+	Local     string `json:"local"`
+	LastRev   string `json:"lastRev"`
+	Author    string `json:"author"`
+	LockOwner string `json:"lockOwner"`
+	Size      int64  `json:"size"`
+}
+
+// ExplorerSnapshot is the flat list of every entry of a working tree, sorted
+// by Path (a folder always precedes its contents). Truncated: there were more
+// than ExplorerMaxEntries entries and the rest were dropped.
+type ExplorerSnapshot struct {
+	Entries   []ExplorerEntry `json:"entries"`
+	Truncated bool            `json:"truncated"`
+}
+
+// ExplorerRemote is a path the next update/pull would change. State is
+// "modified", "added" or "deleted"; Rev is the revision (SVN) or upstream
+// commit (Git, short hash) it would come from.
+type ExplorerRemote struct {
+	Path  string `json:"path"`
+	State string `json:"state"`
+	Rev   string `json:"rev"`
+}
+
+// ExplorerMaxEntries caps an ExplorerSnapshot (a variable so tests can lower it).
+var ExplorerMaxEntries = 200000
+
+// ExplorerLastCommitsMax is the most paths one ExplorerLastCommits call takes.
+const ExplorerLastCommitsMax = 500
+
+// Explorer backs the project explorer panels (Capabilities.Explorer). Both
+// calls are read-only.
+type Explorer interface {
+	// ExplorerTree lists every tracked, untracked and ignored entry (ignored
+	// folders as one entry, not expanded) with its local state.
+	ExplorerTree(ctx context.Context) (ExplorerSnapshot, error)
+	// ExplorerRemote lists the paths changed on the server/upstream. Git uses
+	// the last fetch (no network); SVN asks the server (`status -u`).
+	ExplorerRemote(ctx context.Context) ([]ExplorerRemote, error)
+}
+
+// ExplorerHistorian returns the newest commit touching each path (folders:
+// anything inside). Paths with no commit are absent from the map. More than
+// ExplorerLastCommitsMax paths fail with invalid_request. Git only
+// (Capabilities.ExplorerLastCommits); SVN entries already carry LastRev.
+type ExplorerHistorian interface {
+	ExplorerLastCommits(ctx context.Context, paths []string) (map[string]Commit, error)
+}

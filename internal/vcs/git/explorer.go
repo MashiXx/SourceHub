@@ -1,0 +1,315 @@
+package git
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"path"
+	"strconv"
+	"strings"
+
+	"sourcehub/internal/apperr"
+	"sourcehub/internal/execx"
+	"sourcehub/internal/vcs"
+)
+
+// ExplorerTree lists the working tree for the project explorer:
+//
+//   - tracked files: `ls-files --cached --stage` (gitlinks, mode 160000, are
+//     folders; a submodule's own files are not listed);
+//   - untracked files: `ls-files --others --exclude-standard` (each file; a
+//     nested repository is one folder);
+//   - ignored: `ls-files --others --ignored --exclude-standard --directory`
+//     (an ignored folder is one entry, not expanded);
+//
+// then the local states from `status --porcelain=v2` are laid over them
+// (staged deletions are added, since they left the index). Every parent
+// folder gets its own entry (see vcs.BuildExplorerSnapshot). Read-only: none
+// of it goes through the write queue (like Status).
+func (r *Repo) ExplorerTree(ctx context.Context) (vcs.ExplorerSnapshot, error) {
+	m := map[string]*vcs.ExplorerEntry{}
+	put := func(p, local string, dir bool) {
+		p = strings.TrimSuffix(p, "/")
+		if p == "" {
+			return
+		}
+		m[p] = &vcs.ExplorerEntry{Path: p, Local: local, Dir: dir}
+	}
+
+	out, err := r.read(ctx, "ls-files", "-z", "--cached", "--stage")
+	if err != nil {
+		return vcs.ExplorerSnapshot{}, err
+	}
+	for _, rec := range splitNul(out) {
+		// <mode> <object> <stage>\t<path>; a conflicted path has up to 3 stages.
+		meta, p, ok := strings.Cut(rec, "\t")
+		if !ok {
+			return vcs.ExplorerSnapshot{}, apperr.New("status_parse", "record", rec)
+		}
+		put(p, vcs.LocalUnchanged, strings.HasPrefix(meta, "160000 "))
+	}
+
+	out, err = r.read(ctx, "ls-files", "-z", "--others", "--exclude-standard")
+	if err != nil {
+		return vcs.ExplorerSnapshot{}, err
+	}
+	for _, p := range splitNul(out) {
+		put(p, vcs.LocalUntracked, strings.HasSuffix(p, "/"))
+	}
+
+	out, err = r.read(ctx, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
+	if err != nil {
+		return vcs.ExplorerSnapshot{}, err
+	}
+	for _, p := range splitNul(out) {
+		put(p, vcs.LocalIgnored, strings.HasSuffix(p, "/"))
+	}
+
+	out, err = r.read(ctx, "status", "--porcelain=v2", "-z", "--untracked-files=no")
+	if err != nil {
+		return vcs.ExplorerSnapshot{}, err
+	}
+	states, err := parseExplorerStatus(out)
+	if err != nil {
+		return vcs.ExplorerSnapshot{}, err
+	}
+	for p, local := range states {
+		if e, ok := m[p]; ok {
+			e.Local = local
+		} else {
+			put(p, local, false)
+		}
+	}
+	return vcs.BuildExplorerSnapshot(ctx, r.root, m)
+}
+
+// parseExplorerStatus maps each path of `status --porcelain=v2 -z` output to
+// its explorer state (untracked/ignored records are not expected: the caller
+// lists those itself).
+func parseExplorerStatus(out []byte) (map[string]string, error) {
+	res := map[string]string{}
+	recs := bytes.Split(out, []byte{0})
+	for i := 0; i < len(recs); i++ {
+		rec := string(recs[i])
+		if rec == "" {
+			continue
+		}
+		switch rec[0] {
+		case '1':
+			f := strings.SplitN(rec, " ", 9)
+			if len(f) != 9 || len(f[1]) != 2 {
+				return nil, apperr.New("status_parse", "record", rec)
+			}
+			res[f[8]] = explorerLocal(f[1][0], f[1][1])
+		case '2':
+			f := strings.SplitN(rec, " ", 10)
+			if len(f) != 10 || len(f[1]) != 2 || i+1 >= len(recs) {
+				return nil, apperr.New("status_parse", "record", rec)
+			}
+			i++ // the original path: no longer in the index, not listed
+			res[f[9]] = explorerLocal(f[1][0], f[1][1])
+		case 'u':
+			f := strings.SplitN(rec, " ", 11)
+			if len(f) != 11 {
+				return nil, apperr.New("status_parse", "record", rec)
+			}
+			res[f[10]] = vcs.LocalConflicted
+		case '#', '?', '!':
+		default:
+			return nil, apperr.New("status_parse", "record", rec)
+		}
+	}
+	return res, nil
+}
+
+// explorerLocal picks one state for an XY status pair. A file gone from disk
+// is "missing" whatever the index says; then a staged delete, a rename, an
+// addition (a copy or an intent-to-add counts as one), and any other change.
+func explorerLocal(x, y byte) string {
+	switch {
+	case y == 'D':
+		return vcs.LocalMissing
+	case x == 'D':
+		return vcs.LocalDeleted
+	case x == 'R' || y == 'R':
+		return vcs.LocalRenamed
+	case x == 'A' || x == 'C' || y == 'A':
+		return vcs.LocalAdded
+	case x != '.' || y != '.':
+		return vcs.LocalModified
+	}
+	return vcs.LocalUnchanged
+}
+
+func splitNul(out []byte) []string {
+	var res []string
+	for _, b := range bytes.Split(out, []byte{0}) {
+		if len(b) > 0 {
+			res = append(res, string(b))
+		}
+	}
+	return res
+}
+
+// ExplorerRemote lists what a pull would bring: the files the upstream
+// changed since the merge base, `diff --name-status HEAD...@{upstream}`, as
+// of the last fetch (no network). Without commits or an upstream it is empty,
+// not an error. Rev is the upstream commit's short hash.
+func (r *Repo) ExplorerRemote(ctx context.Context) ([]vcs.ExplorerRemote, error) {
+	res := []vcs.ExplorerRemote{}
+	ok, err := r.headCommitExists(ctx)
+	if err != nil || !ok {
+		return res, err
+	}
+	out, err := r.read(ctx, "log", "-1", "--format=%H%x1f%h", "@{upstream}", "--")
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		var ce *execx.CmdError
+		if errors.As(err, &ce) {
+			return res, nil // no upstream configured (or it is gone)
+		}
+		return nil, err
+	}
+	full, short, _ := strings.Cut(strings.TrimSpace(string(out)), "\x1f")
+	if full == "" {
+		return res, nil
+	}
+	out, err = r.read(ctx, "diff", "--name-status", "-z", "--no-renames", "--no-ext-diff", "HEAD..."+full, "--")
+	if err != nil {
+		return nil, err
+	}
+	f := splitNul(out)
+	for i := 0; i+1 < len(f); i += 2 {
+		state := "modified"
+		switch f[i][0] {
+		case 'A':
+			state = "added"
+		case 'D':
+			state = "deleted"
+		}
+		res = append(res, vcs.ExplorerRemote{Path: f[i+1], State: state, Rev: short})
+	}
+	return res, nil
+}
+
+// lastCommitsArgBudget bounds the path bytes of one `git log` call (Windows
+// command lines are limited to 32 767 characters).
+const lastCommitsArgBudget = 16000
+
+// ExplorerLastCommits returns the newest commit reachable from HEAD that
+// touched each path (a folder: anything inside it). One `git log
+// --name-only` walk serves a whole batch of paths; paths without any commit
+// (untracked, ignored) are left out. More than vcs.ExplorerLastCommitsMax
+// paths fail with invalid_request.
+func (r *Repo) ExplorerLastCommits(ctx context.Context, paths []string) (map[string]vcs.Commit, error) {
+	if len(paths) > vcs.ExplorerLastCommitsMax {
+		return nil, apperr.New("invalid_request", "max", vcs.ExplorerLastCommitsMax)
+	}
+	res := map[string]vcs.Commit{}
+	want := map[string][]string{} // cleaned path → the keys asked for
+	for _, p := range paths {
+		c := cleanExplorerPath(p)
+		if c == "" {
+			continue
+		}
+		want[c] = append(want[c], p)
+	}
+	if len(want) == 0 {
+		return res, nil
+	}
+	ok, err := r.headCommitExists(ctx)
+	if err != nil || !ok {
+		return res, err
+	}
+	var batch []string
+	size := 0
+	flush := func() error {
+		if len(batch) == 0 {
+			return nil
+		}
+		err := r.lastCommitsBatch(ctx, batch, want, res)
+		batch, size = batch[:0], 0
+		return err
+	}
+	for c := range want {
+		if size+len(c)+3 > lastCommitsArgBudget {
+			if err := flush(); err != nil {
+				return nil, err
+			}
+		}
+		batch = append(batch, c)
+		size += len(c) + 3
+	}
+	if err := flush(); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+const lastCommitFormat = "--format=%x1e%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%s"
+
+func (r *Repo) lastCommitsBatch(ctx context.Context, batch []string, want map[string][]string, res map[string]vcs.Commit) error {
+	args := append([]string{"--literal-pathspecs", "log", "-z", lastCommitFormat, "--name-only",
+		"--no-renames", "--no-show-signature", "HEAD", "--"}, batch...)
+	out, err := r.read(ctx, args...)
+	if err != nil {
+		return err
+	}
+	left := map[string]bool{}
+	for _, c := range batch {
+		left[c] = true
+	}
+	for _, rec := range bytes.Split(out, []byte{0x1e}) {
+		if len(left) == 0 {
+			break
+		}
+		head, names, _ := bytes.Cut(rec, []byte{0})
+		if len(head) == 0 {
+			continue
+		}
+		f := strings.SplitN(string(head), "\x1f", 7)
+		if len(f) != 7 {
+			return apperr.New("log_parse", "fields", len(f))
+		}
+		t, err := strconv.ParseInt(f[5], 10, 64)
+		if err != nil {
+			return apperr.New("log_bad_time", "value", f[5])
+		}
+		commit := vcs.Commit{Hash: f[0], ShortHash: f[1], Parents: splitLogList(f[2], " "),
+			Author: f[3], Email: f[4], Time: t, Subject: f[6], Refs: []string{}}
+		for _, name := range bytes.Split(names, []byte{0}) {
+			n := strings.TrimLeft(string(name), "\n")
+			for p := n; p != ""; p = parentOf(p) {
+				if left[p] {
+					delete(left, p)
+					for _, k := range want[p] {
+						res[k] = commit
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func cleanExplorerPath(p string) string {
+	p = strings.ReplaceAll(p, "\\", "/")
+	p = strings.Trim(p, "/")
+	if p == "" {
+		return ""
+	}
+	p = path.Clean(p)
+	if p == "." || p == ".." || strings.HasPrefix(p, "../") {
+		return ""
+	}
+	return p
+}
+
+func parentOf(p string) string {
+	if i := strings.LastIndexByte(p, '/'); i >= 0 {
+		return p[:i]
+	}
+	return ""
+}

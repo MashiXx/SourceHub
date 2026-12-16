@@ -98,6 +98,22 @@ func (r *Repo) Cat(ctx context.Context, u, rev string) (vcs.FileDiff, error) {
 		name = d
 	}
 	res := vcs.FileDiff{Path: name}
+	// The kind comes from `svn info` (a folder holding one child of the same name would
+	// otherwise look like the file); the size from `svn list`, before anything is fetched.
+	iout, err := r.run(ctx, true, "info", "--xml", target)
+	if err != nil {
+		if isAbsent(ctx, err) {
+			return res, apperr.Wrap(ErrPathNotFound.Code, err, "url", base)
+		}
+		return res, err
+	}
+	infos, err := parseInfo(iout)
+	if err != nil {
+		return res, err
+	}
+	if len(infos) == 0 || infos[0].Kind != "file" {
+		return res, apperr.New(ErrNotFile.Code, "url", base)
+	}
 	out, err := r.run(ctx, true, "list", "--xml", target)
 	if err != nil {
 		if isAbsent(ctx, err) {
@@ -109,8 +125,7 @@ func (r *Repo) Cat(ctx context.Context, u, rev string) (vcs.FileDiff, error) {
 	if err != nil {
 		return res, err
 	}
-	// A file lists as itself; a folder lists its children (or nothing when empty).
-	if len(entries) != 1 || entries[0].Kind != "file" || entries[0].Name != name {
+	if len(entries) != 1 || entries[0].Kind != "file" {
 		return res, apperr.New(ErrNotFile.Code, "url", base)
 	}
 	imgMIME := vcs.ImageMIME(name)

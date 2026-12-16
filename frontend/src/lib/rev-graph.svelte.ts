@@ -6,6 +6,10 @@ import { errorCode } from './i18n/index.svelte'
 export const GRAPH_LIMITS = [500, 1000, 2500, 5000]
 
 export interface GraphState {
+  /** Refs changed while the view was hidden: reload when it is shown. */
+  stale: boolean
+  /** refsVersion the graph was loaded at (-1 = never). */
+  version: number
   graph: RevGraph | null
   limit: number
   loading: boolean
@@ -16,11 +20,13 @@ export const graphs = $state<Record<string, GraphState | undefined>>({})
 const tokens: Record<string, string | undefined> = {}
 let seq = 0
 
-export async function loadGraph(repo: RepoInfo, limit?: number) {
+export async function loadGraph(repo: RepoInfo, limit?: number, version?: number) {
   const id = repo.id
-  graphs[id] ??= { graph: null, limit: GRAPH_LIMITS[0], loading: false, error: '' }
+  graphs[id] ??= { graph: null, limit: GRAPH_LIMITS[0], loading: false, error: '', stale: false, version: -1 }
   const st = graphs[id]!
   if (limit) st.limit = limit
+  st.stale = false
+  if (version !== undefined) st.version = version
   const token = `graph-${id}-${++seq}`
   if (tokens[id]) void api.svnBrowseCancel(tokens[id]!).catch(() => {})
   tokens[id] = token

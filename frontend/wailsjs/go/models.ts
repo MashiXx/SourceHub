@@ -673,6 +673,7 @@ export namespace vcs {
 	    lanes: GraphLane[];
 	    nodes: GraphNode[];
 	    truncated: boolean;
+	    mergesPartial: boolean;
 	    scanned: number;
 	    oldest: number;
 	
@@ -685,6 +686,7 @@ export namespace vcs {
 	        this.lanes = this.convertValues(source["lanes"], GraphLane);
 	        this.nodes = this.convertValues(source["nodes"], GraphNode);
 	        this.truncated = source["truncated"];
+	        this.mergesPartial = source["mergesPartial"];
 	        this.scanned = source["scanned"];
 	        this.oldest = source["oldest"];
 	    }

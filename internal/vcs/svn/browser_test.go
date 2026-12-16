@@ -120,6 +120,14 @@ func TestSVNCat(t *testing.T) {
 	if _, err = f.repo.Cat(bg, f.url+"/trunk/dir", ""); apperr.Code(err) != "svn_not_file" {
 		t.Errorf("folder: %v", err)
 	}
+	writeFile(t, f.wc, "same/same", "inner\n")
+	commitAll(t, f.wc, "add nested folder")
+	if _, err = f.repo.Cat(bg, f.url+"/trunk/same", ""); apperr.Code(err) != "svn_not_file" {
+		t.Errorf("folder with a same-named child: %v", err)
+	}
+	if d, err = f.repo.Cat(bg, f.url+"/trunk/same/same", ""); err != nil || d.New != "inner\n" {
+		t.Errorf("inner file = %+v, %v", d, err)
+	}
 	if _, err = f.repo.Cat(bg, f.url+"/trunk/nope.txt", ""); apperr.Code(err) != "svn_path_not_found" {
 		t.Errorf("missing: %v", err)
 	}

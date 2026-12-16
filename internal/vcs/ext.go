@@ -319,6 +319,8 @@ type RevGraph struct {
 	Lanes     []GraphLane `json:"lanes"`
 	Nodes     []GraphNode `json:"nodes"`
 	Truncated bool        `json:"truncated"`
+	// MergesPartial: merge detection did not finish (time ran out), so some merges may be missing.
+	MergesPartial bool `json:"mergesPartial"`
 	// Scanned: how many revisions were read; Oldest: the oldest one among them.
 	Scanned int   `json:"scanned"`
 	Oldest  int64 `json:"oldest"`

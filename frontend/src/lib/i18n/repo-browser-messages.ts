@@ -52,6 +52,8 @@ export const repoBrowserVi: Record<string, string> = {
   'graph.lane.branch': 'nhánh',
   'graph.lane.tag': 'tag',
   'graph.from': 'từ {from}{rev}',
+  'graph.mergesPartial': 'Chưa dò hết merge (server chậm): có thể thiếu một số merge.',
+  'graph.mergeNote': 'Merge chỉ được dò trong tối đa 100 revision gần nhất có đổi thuộc tính của thư mục; merge cũ hơn hoặc không ghi mergeinfo sẽ không hiện.',
 }
 
 export const repoBrowserEn: Record<string, string> = {
@@ -106,4 +108,6 @@ export const repoBrowserEn: Record<string, string> = {
   'graph.lane.branch': 'branch',
   'graph.lane.tag': 'tag',
   'graph.from': 'from {from}{rev}',
+  'graph.mergesPartial': 'Merge detection did not finish (slow server): some merges may be missing.',
+  'graph.mergeNote': 'Merges are detected only among the newest 100 revisions that changed a folder property; older merges, or merges without mergeinfo, are not shown.',
 }

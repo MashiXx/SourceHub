@@ -173,4 +173,17 @@ test.describe('revision graph', () => {
     await expect(page.locator('[data-rev-graph]')).not.toContainText('older revisions were not read')
     expect(errors).toEqual([])
   })
+
+  test('a hidden graph does not reload on ref changes; it reloads when shown again', async ({ page }) => {
+    await openGraph(page)
+    await expect(page.locator('g[data-kind="merge"]')).toHaveCount(1)
+    expect(await svnCalls(page, 'graph')).toHaveLength(1)
+    await page.getByRole('button', { name: /^Local Changes/ }).click()
+    await page.getByRole('button', { name: 'Refresh' }).click()
+    await page.waitForTimeout(600)
+    expect(await svnCalls(page, 'graph')).toHaveLength(1)
+    await page.getByRole('button', { name: 'Revision graph' }).click()
+    await expect.poll(async () => (await svnCalls(page, 'graph')).length).toBe(2)
+    await expect(page.locator('[data-graph-note]')).toContainText('newest 100 revisions')
+  })
 })

@@ -42,7 +42,10 @@ function cancel(token: string | undefined) {
 /** Opens (once) the browser of a repo at its root. */
 export async function openBrowser(repo: RepoInfo) {
   const id = repo.id
-  if (browsers[id]?.root) return
+  if (browsers[id]?.root) {
+    ensureDirs(repo)
+    return
+  }
   browsers[id] ??= fresh()
   const s = browsers[id]
   let l = svnLayouts[id]
@@ -57,6 +60,16 @@ export async function openBrowser(repo: RepoInfo) {
   st.root = l.repoRoot.replace(/\/+$/, '')
   st.expanded = [st.root]
   void loadDir(repo, st.root)
+}
+
+/** Lists the expanded folders that have nothing to show (a read cancelled when the view was left). */
+export function ensureDirs(repo: RepoInfo) {
+  const st = browsers[repo.id]
+  if (!st?.root) return
+  for (const url of st.expanded) {
+    const d = st.dirs[url]
+    if (!d || (!d.entries && !d.loading && !d.error)) void loadDir(repo, url)
+  }
 }
 
 /** (Re)lists a folder; a listing already shown stays on screen while the new one loads. */

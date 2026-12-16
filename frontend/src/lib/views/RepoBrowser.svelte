@@ -10,6 +10,7 @@
   import { copyText } from '../clipboard'
   import { toast } from '../toast.svelte'
   import { fullDateTime, relativeTime } from '../format'
+  import { ui } from '../state.svelte'
   import { jumpToCommit } from '../file-views.svelte'
   import { openSvnDialog } from '../svn-ops.svelte'
   import { repoCaps } from '../vcs-ui'
@@ -31,9 +32,13 @@
   const caps = $derived(repoCaps(repo))
   const rootDir = $derived(st?.root ? st.dirs[st.root] : undefined)
 
+  const shown = $derived((ui.view[repo.id] ?? 'changes') === 'repoBrowser')
   $effect(() => {
     const r = repo
-    untrack(() => void openBrowser(r))
+    if (shown) untrack(() => void openBrowser(r)) // also relists folders whose read was cancelled
+  })
+  $effect(() => {
+    const r = repo
     return () => untrack(() => cancelBrowser(r.id))
   })
 

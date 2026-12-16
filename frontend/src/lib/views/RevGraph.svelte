@@ -26,15 +26,24 @@
   })
   const laneIndex = $derived(new Map(layout.lanes.map((l, i) => [l.id, i])))
 
-  let shown = -1
+  // Reload after commits / copies, but only while the view is shown: a hidden view just goes stale.
+  const active = $derived((ui.view[repo.id] ?? 'changes') === 'revGraph')
   $effect(() => {
-    const v = ui.refsVersion[repo.id] ?? 0 // reload after commits / copies
+    const v = ui.refsVersion[repo.id] ?? 0
+    const on = active
     untrack(() => {
-      if (v === shown) return
-      shown = v
-      void loadGraph(repo)
+      const s = graphs[repo.id]
+      if (s && s.version === v && !s.stale) return
+      if (!on) {
+        if (s) s.stale = true
+        return
+      }
+      void loadGraph(repo, undefined, v)
     })
-    return () => untrack(() => cancelGraph(repo.id))
+  })
+  $effect(() => {
+    const id = repo.id
+    return () => untrack(() => cancelGraph(id))
   })
 
   const btn =
@@ -71,6 +80,7 @@
         <div class="truncate text-[12px] text-muted" data-graph-summary>
           {summary}
         </div>
+        {#if st.graph.mergesPartial}<div class="truncate text-[12px] text-modified" role="status" data-graph-partial>{t('graph.mergesPartial')}</div>{/if}
       {/if}
     </div>
     <label class="text-[12px] text-muted" for="graph-limit">{t('graph.limit')}</label>
@@ -151,6 +161,7 @@
       </svg>
     </div>
   {/if}
+  <div class="shrink-0 border-t border-line bg-surface-2 px-3 py-1 text-[11px] text-muted" data-graph-note>{t('graph.mergeNote')}</div>
   <div class="flex h-7 shrink-0 items-center gap-4 border-t border-line bg-surface-2 px-3 text-[12px] text-muted" aria-hidden="true">
     <span>● {t('graph.kind.head')}</span><span>◎ {t('graph.kind.merge')}</span><span>── {t('graph.kind.copy')}</span><span>╌╌ {t('graph.kind.merge')}</span>
   </div>

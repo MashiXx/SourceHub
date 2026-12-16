@@ -1,8 +1,10 @@
 package svn
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"sourcehub/internal/vcs"
 )
@@ -132,5 +134,53 @@ func TestBuildGraphProjectLayoutAndDelete(t *testing.T) {
 		if l.ID == "/proj/branches" || l.ID == "/proj" {
 			t.Errorf("unexpected lane %+v", l)
 		}
+	}
+}
+
+func TestSVNRevisionGraphMergeProbeDeadline(t *testing.T) {
+	f := newFixture(t)
+	writeFile(t, f.wc, "a.txt", "a\n")
+	commitAll(t, f.wc, "add a")
+	sv(t, "", "copy", "-m", "branch b1", f.url+"/trunk", f.url+"/branches/b1")
+	sv(t, f.wc, "update")
+	sv(t, f.wc, "propset", "svn:ignore", "x", ".") // a property change: becomes a probe candidate
+	sv(t, f.wc, "commit", "-m", "prop")
+	old := mergeProbeTimeout
+	mergeProbeTimeout = 100 * time.Millisecond
+	defer func() { mergeProbeTimeout = old }()
+	rec := &recorder{inner: f.repo.exec, hook: func(args []string) {
+		if len(args) > 0 && args[0] == "diff" {
+			time.Sleep(400 * time.Millisecond) // a slow server
+		}
+	}}
+	f.repo.exec = rec
+	g, err := f.repo.RevisionGraph(bg, 0)
+	if err != nil {
+		t.Fatalf("deadline in the probe phase must not drop the graph: %v", err)
+	}
+	if !g.MergesPartial || len(g.Lanes) < 2 {
+		t.Errorf("partial = %v lanes = %d", g.MergesPartial, len(g.Lanes))
+	}
+	// A user cancel still fails.
+	ctx, cancel := context.WithCancel(bg)
+	rec.hook = func(args []string) {
+		if len(args) > 0 && args[0] == "diff" {
+			cancel()
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	mergeProbeTimeout = 5 * time.Second
+	if _, err := f.repo.RevisionGraph(ctx, 0); err == nil {
+		t.Error("cancel should return an error")
+	}
+}
+
+func TestSVNRevisionGraphNoProbesIsNotPartial(t *testing.T) {
+	f := newFixture(t)
+	writeFile(t, f.wc, "a.txt", "a\n")
+	commitAll(t, f.wc, "add a")
+	g, err := f.repo.RevisionGraph(bg, 0)
+	if err != nil || g.MergesPartial {
+		t.Errorf("partial = %v err = %v", g.MergesPartial, err)
 	}
 }

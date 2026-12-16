@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"sourcehub/internal/vcs"
 )
@@ -17,7 +19,13 @@ const (
 	// maxMergeProbes bounds the `svn diff --properties-only` calls that look for svn:mergeinfo
 	// changes (newest candidates first).
 	maxMergeProbes = 100
+	// mergeProbeWorkers probes run at once.
+	mergeProbeWorkers = 4
 )
+
+// mergeProbeTimeout is the time budget of the whole probe phase; when it runs out the graph is
+// built from the probes that finished (MergesPartial). A variable so tests can shorten it.
+var mergeProbeTimeout = 20 * time.Second
 
 // graphLane describes where a repository path sits in the standard layout.
 type graphLane struct {
@@ -198,7 +206,7 @@ func mergeProbes(es []xLogEntry, max int) []probe {
 	for _, e := range es {
 		seen := map[string]bool{}
 		for _, p := range e.Paths {
-			if p.PropMods != "true" || p.Action != "M" {
+			if p.PropMods != "true" || p.Action != "M" || p.Kind == "file" { // svn:mergeinfo sits on folders in practice
 				continue
 			}
 			l, ok := laneOf(p.Path)
@@ -254,23 +262,69 @@ func (r *Repo) RevisionGraph(ctx context.Context, limit int) (vcs.RevGraph, erro
 	if err != nil {
 		return vcs.RevGraph{}, err
 	}
-	var merges []mergeFound
-	for _, p := range mergeProbes(es, maxMergeProbes) {
-		rev := strconv.FormatInt(p.Rev, 10)
-		d, err := r.run(ctx, true, "diff", "-c", rev, "--properties-only", "--depth", "infinity", root+escapePath(p.Lane)+"@"+rev)
-		if err != nil {
-			if ctx.Err() != nil {
-				return vcs.RevGraph{}, err
+	probes := mergeProbes(es, maxMergeProbes)
+	merges, partial := r.probeMerges(ctx, root, probes)
+	if ctx.Err() == context.Canceled {
+		return vcs.RevGraph{}, ctx.Err()
+	}
+	g := buildGraph(es, limit, merges...)
+	g.MergesPartial = partial
+	return g, nil
+}
+
+// probeMerges runs the merge probes on a small worker pool inside its own deadline. It returns
+// what it found and whether some probe did not finish (deadline, or a user cancel which the
+// caller turns into an error).
+func (r *Repo) probeMerges(ctx context.Context, root string, probes []probe) ([]mergeFound, bool) {
+	if len(probes) == 0 {
+		return nil, false
+	}
+	pctx, cancel := context.WithTimeout(ctx, mergeProbeTimeout)
+	defer cancel()
+	found := make([][]mergeFound, len(probes))
+	done := make([]bool, len(probes))
+	next := make(chan int)
+	var wg sync.WaitGroup
+	for w := 0; w < mergeProbeWorkers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range next {
+				if pctx.Err() != nil {
+					continue
+				}
+				p := probes[i]
+				rev := strconv.FormatInt(p.Rev, 10)
+				d, err := r.run(pctx, true, "diff", "-c", rev, "--properties-only", "--depth", "infinity", root+escapePath(p.Lane)+"@"+rev)
+				if err != nil {
+					if pctx.Err() == nil {
+						done[i] = true // a probe that fails for its own reason (path moved, permissions) shows no merge
+					}
+					continue
+				}
+				done[i] = true
+				from, revs := parseMergeinfoDiff(string(d))
+				for k := range from {
+					if src, ok := laneOf(from[k]); ok && src.ID == p.Lane {
+						continue // mergeinfo of the lane onto itself
+					}
+					found[i] = append(found[i], mergeFound{Rev: p.Rev, Lane: p.Lane, From: from[k], Revs: revs[k]})
+				}
 			}
-			continue // best effort: a probe that fails (path moved, permissions) shows no merge
-		}
-		from, revs := parseMergeinfoDiff(string(d))
-		for i := range from {
-			if src, ok := laneOf(from[i]); ok && src.ID == p.Lane {
-				continue // mergeinfo of the lane onto itself (e.g. a rename inside it)
-			}
-			merges = append(merges, mergeFound{Rev: p.Rev, Lane: p.Lane, From: from[i], Revs: revs[i]})
+		}()
+	}
+	for i := range probes {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	var res []mergeFound
+	partial := false
+	for i := range probes {
+		res = append(res, found[i]...)
+		if !done[i] {
+			partial = true
 		}
 	}
-	return buildGraph(es, limit, merges...), nil
+	return res, partial
 }

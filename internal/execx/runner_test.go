@@ -32,6 +32,13 @@ func TestHelperProcess(t *testing.T) {
 			fmt.Fprintln(os.Stdout, "in:"+l)
 		}
 		os.Exit(0)
+	case "two-lines-exit3":
+		fmt.Fprint(os.Stdout, "one\ntwo\n")
+		os.Exit(3)
+	case "read-stdin":
+		b, _ := io.ReadAll(os.Stdin)
+		fmt.Fprintf(os.Stdout, "read %d bytes\n", len(b))
+		os.Exit(0)
 	case "sleep":
 		time.Sleep(10 * time.Second)
 		os.Exit(0)

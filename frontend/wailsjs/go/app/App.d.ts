@@ -39,6 +39,10 @@ export function CommitFiles(arg1:string,arg2:string):Promise<Array<vcs.FileChang
 
 export function ConflictSides(arg1:string,arg2:string):Promise<vcs.ConflictSides>;
 
+export function ConsoleClear():Promise<void>;
+
+export function ConsoleHistory():Promise<Array<app.ConsoleLine>>;
+
 export function ContinueOp(arg1:string):Promise<void>;
 
 export function CreateBranch(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;

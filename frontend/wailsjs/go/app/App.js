@@ -70,6 +70,14 @@ export function ConflictSides(arg1, arg2) {
   return window['go']['app']['App']['ConflictSides'](arg1, arg2);
 }
 
+export function ConsoleClear() {
+  return window['go']['app']['App']['ConsoleClear']();
+}
+
+export function ConsoleHistory() {
+  return window['go']['app']['App']['ConsoleHistory']();
+}
+
 export function ContinueOp(arg1) {
   return window['go']['app']['App']['ContinueOp'](arg1);
 }

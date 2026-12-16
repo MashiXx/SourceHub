@@ -13,6 +13,7 @@ import (
 
 	"sourcehub/internal/apperr"
 	"sourcehub/internal/execx"
+	"sourcehub/internal/redact"
 )
 
 // scpLike matches git's scp-style address: [user@]host:path (host has no slash,
@@ -236,21 +237,7 @@ func isAuthFailure(stderr string) bool {
 // redactURL drops user:password@ from a URL before it is shown. The userinfo
 // ends at the last '@' of the authority (up to the first '/'), so passwords
 // containing '@' are removed whole.
-func redactURL(u string) string {
-	i := strings.Index(u, "://")
-	if i < 0 {
-		return u
-	}
-	rest := u[i+3:]
-	auth := rest
-	if sl := strings.IndexAny(rest, "/?#"); sl >= 0 {
-		auth = rest[:sl]
-	}
-	if at := strings.LastIndex(auth, "@"); at >= 0 {
-		return u[:i+3] + rest[at+1:]
-	}
-	return u
-}
+func redactURL(u string) string { return redact.URL(u) }
 
 // Init runs `git init` in dir (created when missing); git applies the user's
 // init.defaultBranch. A dir that already is a repository root (has .git) is
@@ -271,13 +258,9 @@ func Init(ctx context.Context, r execx.Runner, dir string) error {
 	return err
 }
 
-var urlUserinfoRe = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^\s/?#@'"]*@`)
-
-// redactText removes user:password@ from every URL inside free text such as
-// git's stderr.
-func redactText(s string) string {
-	return urlUserinfoRe.ReplaceAllString(s, "$1")
-}
+// redactText removes credentials (user:password@ in URLs, tokens, header
+// values) from free text such as git's stderr.
+func redactText(s string) string { return redact.Text(s) }
 
 // redactedErr carries a git failure whose text is safe to show: the cause is
 // kept for errors.Is/As but Error() has credentials in URLs removed.

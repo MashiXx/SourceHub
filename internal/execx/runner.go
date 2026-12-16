@@ -119,13 +119,19 @@ func (r Runner) Run(ctx context.Context, dir string, args ...string) ([]byte, er
 // RunInput executes with stdin and returns stdout.
 func (r Runner) RunInput(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error) {
 	cmd, tree := r.command(ctx, dir, args)
+	obs := observeStart(ctx, r.Bin, dir, args)
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := runCmd(cmd, tree); err != nil {
+	var flushOut, flushErr func()
+	cmd.Stdout, flushOut = obs.tee(&stdout, "out")
+	cmd.Stderr, flushErr = obs.tee(&stderr, "err")
+	err := runCmd(cmd, tree)
+	flushOut()
+	flushErr()
+	obs.exit(cmd, err)
+	if err != nil {
 		return stdout.Bytes(), r.wrap(ctx, args, err, stderr.String(), lastLines(stdout.String(), tailLines))
 	}
 	return stdout.Bytes(), nil
@@ -133,18 +139,20 @@ func (r Runner) RunInput(ctx context.Context, dir string, stdin []byte, args ...
 
 // Stream executes and calls onLine for each stderr line (split on \r or \n).
 // The last lines of stdout are kept for the error. Cancelling ctx kills the
-// whole process tree and returns an error matching ctx.Err().
+// whole process tree and returns an error matching ctx.Err(). The observer
+// sees stderr (progress) lines as "out", like stdout.
 func (r Runner) Stream(ctx context.Context, dir string, onLine func(string), args ...string) error {
 	cmd, tree := r.command(ctx, dir, args)
+	obs := observeStart(ctx, r.Bin, dir, args)
 	errTail := &tail{n: tailLines}
 	outTail := &tail{n: tailLines}
-	errW := &lineWriter{onLine: func(line string) {
+	errW := &lineWriter{onLine: combine(func(line string) {
 		errTail.add(line)
 		if onLine != nil {
 			onLine(line)
 		}
-	}}
-	outW := &lineWriter{onLine: outTail.add}
+	}, obs.lineFunc("out"))}
+	outW := &lineWriter{onLine: combine(outTail.add, obs.lineFunc("out"))}
 	// Writers (not StderrPipe) so os/exec copies in its own goroutines and
 	// WaitDelay can stop the copy if a grandchild holds the pipe open.
 	cmd.Stderr = errW
@@ -152,6 +160,7 @@ func (r Runner) Stream(ctx context.Context, dir string, onLine func(string), arg
 	err := runCmd(cmd, tree)
 	errW.flush()
 	outW.flush()
+	obs.exit(cmd, err)
 	if err != nil {
 		return r.wrap(ctx, args, err, errTail.String(), outTail.String())
 	}
@@ -168,23 +177,25 @@ func (r Runner) StreamStdout(ctx context.Context, dir string, onLine func(string
 // so a secret never appears on the command line). nil stdin = no input.
 func (r Runner) StreamStdoutInput(ctx context.Context, dir string, stdin []byte, onLine func(string), args ...string) error {
 	cmd, tree := r.command(ctx, dir, args)
+	obs := observeStart(ctx, r.Bin, dir, args)
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
 	errTail := &tail{n: tailLines}
 	outTail := &tail{n: tailLines}
-	outW := &lineWriter{onLine: func(line string) {
+	outW := &lineWriter{onLine: combine(func(line string) {
 		outTail.add(line)
 		if onLine != nil {
 			onLine(line)
 		}
-	}}
-	errW := &lineWriter{onLine: errTail.add}
+	}, obs.lineFunc("out"))}
+	errW := &lineWriter{onLine: combine(errTail.add, obs.lineFunc("err"))}
 	cmd.Stdout = outW
 	cmd.Stderr = errW
 	err := runCmd(cmd, tree)
 	outW.flush()
 	errW.flush()
+	obs.exit(cmd, err)
 	if err != nil {
 		return r.wrap(ctx, args, err, errTail.String(), outTail.String())
 	}

@@ -665,3 +665,59 @@ Cách đăng nhập (Git Credential Manager qua `git credential fill`, PAT dự 
 - **P2-12 Chọn dòng.** `computeHunks` chuyển sang worker diff sẵn có (`hunksAsync`, ngân sách 1 giây thay vì 200 ms trên luồng UI). Nếu không tính được (quá lớn/không có worker) hiện ghi chú đã dịch "Không thể chọn từng dòng…" thay vì im lặng. **Lý do:** tránh treo UI với tệp lớn.
 - **Kiểm thử:** vitest (labels scope), `e2e/codex4-ux.spec.ts` (7 ca: review tải lại + tên trạng thái, amend, id không trùng với History+File history, ảnh lỗi→hợp lệ/khác kích thước, merge không dấu / dấu không cân / tạo lại) và vitest cho hunksAsync (không worker → null, không tính trên luồng UI). dev-mock thêm `__workingOverride`, `__imgOverride`, `__mockEmit`.
 - **Chưa kiểm chứng:** `go test ./...` của internal/vcs/git và svn bị timeout khi chạy song song với e2e (không đổi mã Go).
+
+### Theme mới (Codex vòng 4)
+
+Người dùng phàn nàn theme "khó nhìn, không đẹp, nhất là theme sáng"; Codex chấm hình ảnh 6.0 (tối 6.5, sáng 5.5): theme sáng là các tấm gần trắng phẳng trong một khung màu be nặng, theme tối thì khung và nội dung quá sát nhau.
+
+**Ý tưởng bảng màu:** một khung yên tĩnh bao quanh MỘT vùng làm việc nổi lên. Ba mặt phẳng theo giá trị: `chrome` (thanh tiêu đề + tab) → `surface-0` (toolbar + sidebar) → `surface-1` (thẻ làm việc: danh sách, diff, ô nhập). Thẻ làm việc có viền mảnh + bóng nhẹ + bo góc trên-trái, nên viền thẻ gánh phân cấp thay cho một dải màu đậm.
+- **Sáng:** "giấy" gần trung tính (hue ~60°, độ bão hòa ~1%): bỏ hẳn màu be của vòng 3 nhưng không quay lại xám-xanh lạnh của vòng 2. Khung chỉ thấp hơn thẻ ~1.08:1, viền nhạt hơn (#e2e1dd), bóng dùng màu trung tính.
+- **Tối:** graphite; theo hướng Codex `chrome` #14171c (trước #0e1014) để khung không còn là một dải đen riêng; thẻ làm việc #1e2228 là mặt sáng nhất.
+- Một màu nhấn (xanh) cho điều hướng/tiêu điểm/chọn; đỏ/xanh lá chỉ dùng cho ý nghĩa thay đổi.
+
+**Bảng token chính** (tỷ lệ tương phản WCAG 2.x; chữ ≥ 4.5, viền điều khiển/tiêu điểm ≥ 3):
+
+| Token | Tối | Sáng | Ghi chú (tối / sáng) |
+|---|---|---|---|
+| chrome | #14171c (trước #0e1014) | #ececea (trước #e6e4de) | text 14.61 / 14.11; muted 7.21 / 5.75 |
+| surface-0 | #171a1f (trước #14171c) | #f4f4f2 (trước #f0efea) | text 14.18 / 15.16; muted 7.01 / 6.18 |
+| surface-1 | #1e2228 (trước #1c2026) | #fdfdfc (trước #fcfcfa) | text 12.99 / 16.40; muted 6.42 / 6.69 |
+| surface-2 | #22272e | #f8f8f6 | text 12.22 / 15.70; muted 6.03 / 6.40 |
+| surface-3 | #2b313a | #e7e7e4 | text 10.65 / 13.47; muted 5.26 / 5.49 |
+| surface-raised | #252a31 | #ffffff | text 11.74 / 16.69; muted 5.80 / 6.81 |
+| hover | #262c34 | #e9e9e6 | text 11.44 / 13.72; muted 5.65 / 5.59 |
+| selection | #243a5e | #e2eafb | selection-text 10.15 / 13.83; muted 4.58 / 5.64 |
+| border | #2f363f | #e2e1dd (trước #dcd9d2) | so với surface-1: 1.31 / 1.29 (phân tách, không phải chữ) |
+| border-strong | #687486 | #7d7b75 | trên surface-1: 3.37 / 4.16; surface-0: 3.68 / 3.84 |
+| focus-ring = accent | #7ba6f7 | #2b5bd0 | thấp nhất (trên selection): 4.69 / 4.96 |
+| text / text-muted | #e4e8ee / #9ba5b4 | #1c1e22 / #5c5b56 | — |
+| diff-add-line / del-line | #1a2c22 / #301f25 | #e6f4ea / #fdeced | text 11.96, 12.66 / 14.70, 14.62 |
+| diff-gutter | #1b1f24 | #f8f8f6 | muted 6.65 / 6.40 |
+| Bậc mặt phẳng | chrome/s1 1.12, s0/s1 1.09 | chrome/s1 1.16, s0/s1 1.08 | mô tả phân cấp, không phải chuẩn chữ |
+
+Ma trận đầy đủ (scratch `contrast2.mjs`) và `e2e/contrast.spec.ts` (cả hai theme, gồm cả màu làn đồ thị commit): **0 cặp dưới ngưỡng**.
+
+**Thay đổi thành phần:**
+- `app.css`: viết lại chú thích hệ token; `.panel-head` 36px (chứa được control 30px); thêm `.seg-track/.seg` dùng chung (track 30px, segment 26px) — xóa hai bản sao trong `DiffView` và `ImageDiff`; thêm `.btn-primary/.btn-secondary` toàn cục (32px).
+- Chữ: CodeMirror (diff, merge, blame) 12px → **13px**; tiêu đề hunk 11px → 12px; nhãn bảng lệnh 11px → 12px.
+- `DiffView`: dải "Trước/Sau" nằm trên mặt nội dung, chỉ còn một đường mờ — bỏ đường viền đôi liền kề với dải tiêu đề.
+- `History`: hàng tìm kiếm + tiêu đề cột thành một khối `surface-2` với MỘT đường phân cách (trước là hai dải hai viền); ô tìm/chọn 28px.
+- `MergeEditor`: control 28px; hàng 1 = tệp + chọn tệp xung đột | nhóm "cả tệp" (Dùng tệp ours/theirs, có `role=group`) | tải lại | Lưu; hàng 2 = điều hướng xung đột + vị trí | các lựa chọn cho xung đột hiện tại (có chấm màu ours/theirs) | cảnh báo; cả hai hàng xuống dòng có trật tự. Tiêu đề ba ô nằm trên mặt nội dung.
+- `FileList`: hàng thụt vào 4px, bo góc 6px (thoáng hơn); lựa chọn = nền, tiêu điểm bàn phím = vạch nhấn 2px duy nhất (chỉ khi danh sách có tiêu điểm); nút hành động của hàng đã chọn luôn hiện.
+- `Sidebar`: mục điều hướng 30px, khoảng cách nhóm 12px; hàng đã chọn (stash) dùng cùng vạch nhấn 2px như mục điều hướng; không thêm nền/viền theo cấp cây.
+- `CommandPalette`: ô tìm là một field bo 8px nằm trong lề 8px, tiêu điểm là vòng 2px **bên trong** field (không còn khung chữ nhật chạm viền hộp thoại); lề danh sách và chân hộp thoại đồng bộ.
+- `AboutDialog` dùng nút `.btn-secondary/.btn-primary` như các hộp thoại khác, lề `p-5`; `InteractiveRebaseDialog`: nút di chuyển 26px, tay nắm 24×28, hàng thoáng hơn.
+- `ImageDiff`: ô bàn cờ chỉ vẽ sau chính ảnh (không phủ cả vùng), ô 6px và độ tương phản bằng ~nửa bậc surface-3; nhãn Trước/Sau giữ nguyên.
+
+**Quyết định:** Không dùng nguyên giá trị be của Codex cho theme sáng (#f0efea/#f6f5f1) mà giữ đúng quan hệ (khung sáng hơn trước, cách thẻ ~1.06–1.08) với sắc độ gần trung tính — **Lý do:** người dùng nói rõ theme sáng "không đẹp", và màu be là thứ chiếm nhiều diện tích nhất; Codex vòng 3 lại chê xám-xanh lạnh, nên chọn trung tính hơi ấm.
+**Quyết định:** Giữ hàng danh sách 28px (không lên 30px), tạo độ thoáng bằng thụt lề + bo góc — **Lý do:** chiều cao hàng gắn với danh sách ảo hóa và các bài đo hiệu năng; đổi nó là rủi ro không cần thiết.
+**Quyết định:** Cập nhật toàn bộ 12 ảnh nền (`--update-snapshots=all`, không chỉ 5 ảnh vượt ngưỡng) sau khi xem ảnh mới — **Lý do:** ảnh nền phải phản ánh theme mới; để ảnh cũ nằm trong dung sai sẽ làm lần so sánh sau lệch.
+
+**Sửa nhỏ kèm theo:**
+- `file-views.svelte.ts`: `fileViews.focus[repoId] ??= {}` thành câu lệnh rồi đọc lại; `git-extras.svelte.ts` cũng có cùng mẫu `ok() && (x[id] = v)` → đổi thành `if`. Console e2e không còn cảnh báo `assignment_value_stale` (kiểm bằng script Playwright: 3 cảnh báo trước → 0).
+- `CommitReview`: số "N tệp sẽ được commit" đếm staged + HEAD (amend), một đường dẫn có ở cả hai nhóm chỉ tính một lần; khi amend, "đã tươi" còn đòi danh sách HEAD được tải cho đúng `generation` hiện tại.
+- `MergeEditor`: `forceGenerated` được tiêu thụ ngay khi bắt đầu một lần tải (truyền vào `build`), nên lần tải kết thúc bằng lỗi/tệp nhị phân/đổi tệp không còn để cờ sót lại cho lần tải sau.
+- Vitest mới `line-diff-worker.test.ts`: nạp module worker thật với `self` giả, so hunks worker trả về với `hunks()` đồng bộ trên 9 mẫu (sửa một dòng, chèn, xóa, tệp mới/xóa, không xuống dòng cuối, giống hệt, nhiều hunk xa nhau, khối di chuyển).
+
+**Kiểm thử:** `go build/vet` + `GOOS=darwin go vet` xanh; `npm run check` 0 lỗi; vitest 47 tệp / 420 test xanh; Playwright (trừ perf) xanh sau khi cập nhật ảnh nền. Ảnh trước/sau, kể cả tiếng Việt ở 125%/150% (deviceScaleFactor, cửa sổ vật lý 1600×1000): xem báo cáo `codex4-c-report.md`.
+**Chưa kiểm chứng:** chưa xem trên WebView2 đóng gói và màn hình DPI thật; độ "đẹp" vẫn cần người dùng duyệt.

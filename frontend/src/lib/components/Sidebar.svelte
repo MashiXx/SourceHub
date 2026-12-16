@@ -327,7 +327,7 @@
 {/snippet}
 
 <aside class="flex h-full flex-col bg-surface-0">
-  <nav class="flex flex-col gap-px p-2">
+  <nav class="flex flex-col gap-0.5 px-2 pt-2.5 pb-1">
     <button class="nav {view === 'changes' ? 'on' : ''}" onclick={() => setView('changes')} title={t('nav.changesTip')}>
       <FileDiff size={15} class="shrink-0" />
       <span class="truncate">{t('nav.changes')}</span>
@@ -533,8 +533,8 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    height: 28px;
-    padding: 0 8px;
+    height: 30px;
+    padding: 0 10px;
     border-radius: 6px;
     color: var(--text);
     text-align: left;
@@ -580,7 +580,7 @@
     gap: 4px;
     width: 100%;
     height: 28px;
-    margin-top: 10px;
+    margin-top: 12px;
     padding: 0 14px 0 10px;
     text-align: left;
   }
@@ -617,6 +617,9 @@
   .row.sel {
     background: var(--selection);
     color: var(--selection-text);
+    box-shadow: inset 2px 0 0 var(--accent);
+    border-top-left-radius: 2px;
+    border-bottom-left-radius: 2px;
   }
   .row.current {
     font-weight: 600;

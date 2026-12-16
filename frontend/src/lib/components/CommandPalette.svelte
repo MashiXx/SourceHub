@@ -172,12 +172,13 @@
     aria-label={t(view === 'commands' ? 'palette.title' : 'palette.branchTitle')}
     use:focusTrap={{ initial: '[data-palette-input]' }}
   >
-    <div class="flex h-11 shrink-0 items-center gap-2 border-b border-line px-3">
+    <div class="shrink-0 border-b border-line p-2">
+     <div class="field flex h-10 items-center gap-2 rounded-lg bg-surface-1 px-3">
       {#if view === 'branches'}<GitBranch size={15} class="shrink-0 text-muted" />{:else}<Search size={15} class="shrink-0 text-muted" />{/if}
       <input
         bind:this={input}
         data-palette-input
-        class="h-full min-w-0 flex-1 bg-transparent text-[14px] text-fg outline-none placeholder:text-muted"
+        class="h-full min-w-0 flex-1 bg-transparent text-[14px] text-fg placeholder:text-muted"
         role="combobox"
         aria-expanded="true"
         aria-controls={listId}
@@ -190,9 +191,10 @@
         bind:value={q}
         onkeydown={inputKey}
       />
+     </div>
     </div>
 
-    <ul bind:this={listEl} id={listId} role="listbox" aria-label={t('palette.results')} class="min-h-0 flex-1 overflow-y-auto p-1.5">
+    <ul bind:this={listEl} id={listId} role="listbox" aria-label={t('palette.results')} class="min-h-0 flex-1 overflow-y-auto p-2">
       {#each entries as en, i (en.key)}
         {#if en.section && (i === 0 || entries[i - 1].section !== en.section) && q.trim() === ''}
           <li role="presentation" class="section-header px-2 pt-2 pb-1">{en.section}</li>
@@ -218,9 +220,9 @@
             {#each highlightSegments(en.label, en.positions) as seg, k (k)}{#if seg.hit}<mark>{seg.text}</mark>{:else}{seg.text}{/if}{/each}
           </span>
           {#if en.current}
-            <span class="shrink-0 rounded bg-surface-3 px-1.5 text-[11px] text-muted">{t('palette.current')}</span>
+            <span class="shrink-0 rounded bg-surface-3 px-1.5 text-[12px] text-muted">{t('palette.current')}</span>
           {:else if q.trim() !== '' && en.section}
-            <span class="shrink-0 text-[11px] text-muted">{en.section}</span>
+            <span class="shrink-0 text-[12px] text-muted">{en.section}</span>
           {/if}
           {#if en.keys.length}
             <span class="flex shrink-0 items-center gap-1" aria-hidden="true">
@@ -239,11 +241,22 @@
       <div class="py-8 text-center text-muted" role="status">{t(view === 'commands' ? 'palette.empty' : 'palette.branchEmpty')}</div>
     {/if}
 
-    <div class="flex h-7 shrink-0 items-center border-t border-line px-3 text-[11px] text-muted" aria-hidden="true">{t('palette.hint')}</div>
+    <div class="flex h-8 shrink-0 items-center border-t border-line px-3.5 text-[12px] text-muted" aria-hidden="true">{t('palette.hint')}</div>
   </div>
 </div>
 
 <style>
+  /* Search field: an inset 2px focus ring on the field (inside the dialog's padding), never a
+   * rectangle on the bare input touching the dialog border. */
+  .field {
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .field:has(input:focus-visible) {
+    box-shadow: inset 0 0 0 2px var(--focus-ring);
+  }
+  .field input:focus-visible {
+    outline: none;
+  }
   mark {
     background: transparent;
     color: var(--accent);

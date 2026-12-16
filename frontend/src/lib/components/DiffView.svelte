@@ -53,7 +53,7 @@
       height: '100%',
       backgroundColor: 'var(--surface-1)',
       color: 'var(--text)',
-      fontSize: '12px',
+      fontSize: '13px',
     },
     '&.cm-focused': { outline: 'none' },
     '&.cm-focused:has(:focus-visible)': { outline: '2px solid var(--focus-ring)', outlineOffset: '-2px' },
@@ -134,7 +134,7 @@
       background: 'var(--diff-gutter)',
       color: 'var(--text-muted)',
       fontFamily: 'var(--font-sans, system-ui)',
-      fontSize: '11px',
+      fontSize: '12px',
     },
     '.cm-hunkInner': {
       position: 'sticky',
@@ -654,33 +654,7 @@
 </div>
 
 <style>
-  /* Segmented control: 30px surface-3 track, 26px segments; the active one is a raised surface-1 chip. */
-  .seg-track {
-    display: flex;
-    align-items: center;
-    height: 30px;
-    padding: 2px;
-    border-radius: 7px;
-    background: var(--surface-3);
-  }
-  .seg {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 26px;
-    padding: 0 10px;
-    border-radius: 5px;
-    font-size: var(--fs-meta);
-    color: var(--text-muted);
-  }
-  .seg:hover {
-    color: var(--text);
-  }
-  .seg.on {
-    background: var(--surface-1);
-    color: var(--text);
-    box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgb(16 24 40 / 0.08);
-  }
+  /* .seg-track / .seg: shared segmented control in app.css. */
   .diff-host :global(.cm-mergeView),
   .diff-host :global(> .cm-editor) {
     height: 100%;
@@ -698,9 +672,10 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
     flex-shrink: 0;
-    height: 26px;
-    border-bottom: 1px solid var(--border);
-    background: var(--diff-gutter);
+    height: 28px;
+    /* Column captions sit on the content surface: the header strip above keeps the only border. */
+    background: var(--surface-1);
+    box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--border) 60%, transparent);
     font-size: var(--fs-meta);
     color: var(--text-muted);
   }

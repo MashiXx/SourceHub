@@ -246,7 +246,7 @@
 
 {#snippet listPane()}
   <div class="flex h-full flex-col bg-surface-1">
-    <div class="flex h-9 shrink-0 items-center gap-2 border-b border-line bg-surface-1 px-3" role="search">
+    <div class="flex h-10 shrink-0 items-center gap-2 bg-surface-2 px-3" role="search">
       <div class="relative flex min-w-0 max-w-[420px] flex-1 items-center">
         <Search size={14} class="pointer-events-none absolute left-2 text-muted" aria-hidden="true" />
         <input
@@ -255,7 +255,7 @@
           type="text"
           spellcheck="false"
           autocomplete="off"
-          class="h-[26px] w-full rounded-[6px] border border-line bg-surface-0 pr-7 pl-7 text-[12px] text-fg placeholder:text-muted focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-focus"
+          class="h-7 w-full rounded-[6px] border border-line bg-surface-1 pr-7 pl-7 text-[12px] text-fg placeholder:text-muted focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-focus"
           placeholder={t('history.search.placeholder')}
           aria-label={t('history.search.label')}
           oninput={onSearchInput}
@@ -273,7 +273,7 @@
       </div>
       <select
         bind:value={kind}
-        class="h-[26px] rounded-[6px] border border-line bg-surface-0 px-1.5 text-[12px] text-fg focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-focus"
+        class="h-7 rounded-[6px] border border-line bg-surface-1 px-1.5 text-[12px] text-fg focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-focus"
         aria-label={t('history.search.kind')}
         title={t('history.search.kind')}
         onchange={() => term.trim() && applySearch()}

@@ -49,14 +49,17 @@
   // Amend: the commit's own changes (HEAD) are part of the result as well as what is staged now.
   let headFiles = $state<FileChange[] | null>(null)
   let headError = $state<string | null>(null)
+  /** Generation the HEAD list was loaded for (amend: Commit waits until it matches the current one). */
+  let headGen = $state(-1)
   let headSeq = 0
   $effect(() => {
     if (!amend) {
       headFiles = null
       headError = null
+      headGen = -1
       return
     }
-    void generation
+    const gen = generation
     const my = ++headSeq
     api
       .commitFiles(repo.id, 'HEAD')
@@ -64,6 +67,7 @@
         if (my === headSeq) {
           headFiles = r ?? []
           headError = null
+          headGen = gen
         }
       })
       .catch((e) => {
@@ -74,6 +78,9 @@
     ...files.map((f) => ({ key: `staged:${f.path}`, group: 'staged' as const, f })),
     ...(amend ? (headFiles ?? []).map((f) => ({ key: `head:${f.path}`, group: 'head' as const, f })) : []),
   ])
+
+  /** Files in the resulting commit: staged + (amend) the commit's own, a path in both counted once. */
+  const commitCount = $derived(new Set(items.map((i) => i.f.path)).size)
 
   let selected = $state<string | null>(untrack(() => files[0] && `staged:${files[0].path}`))
   // The selected file may leave the list (status refresh while open): fall back to the first.
@@ -124,7 +131,7 @@
       })
   })
   /** The review shows the current index: Commit waits until it does. */
-  const fresh = $derived(!stale && !loading && !error && !headError && diffGen === generation && (!amend || headFiles !== null))
+  const fresh = $derived(!stale && !loading && !error && !headError && diffGen === generation && (!amend || (headFiles !== null && headGen === generation)))
 
   function key(e: KeyboardEvent) {
     if (e.key === 'Escape') {
@@ -221,7 +228,7 @@
     </div>
 
     <div class="flex h-12 shrink-0 items-center gap-2 border-t border-line px-4">
-      <span class="min-w-0 flex-1 truncate text-[12px] text-muted">{tn('review.count', files.length)}{#if !fresh && !error} · {t('review.refreshing')}{/if}{#if !canCommit && !message.trim()} · {t('review.needMessage')}{/if}</span>
+      <span class="min-w-0 flex-1 truncate text-[12px] text-muted">{tn('review.count', commitCount)}{#if !fresh && !error} · {t('review.refreshing')}{/if}{#if !canCommit && !message.trim()} · {t('review.needMessage')}{/if}</span>
       {#if loading}<LoaderCircle size={14} class="animate-spin text-muted" aria-hidden="true" />{/if}
       <button type="button" class="h-8 rounded-md border border-line bg-surface-2 px-3 font-medium hover:bg-hover" onclick={onclose}>{t('review.cancel')}</button>
       <button

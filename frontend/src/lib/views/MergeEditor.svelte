@@ -95,6 +95,10 @@
     const p = path
     void reloadSeq
     const my = ++seq
+    // One-shot: consumed by this load whatever its outcome (error, binary, file switch), so a later
+    // reload never inherits "rebuild from the sides".
+    const force = forceGenerated
+    forceGenerated = false
     untrack(() => {
       destroyEditors()
       sides = null
@@ -113,7 +117,7 @@
         const lang = big ? null : await loadLanguage(p)
         if (my !== seq) return
         await tick()
-        build(s, lang)
+        build(s, lang, force)
       })
       .catch((e) => {
         if (my === seq) loadError = errText(e)
@@ -123,7 +127,7 @@
       })
   })
 
-  function build(s: ConflictSides, lang: LanguageSupport | null) {
+  function build(s: ConflictSides, lang: LanguageSupport | null, force = false) {
     if (!oursEl || !resultEl || !theirsEl) return
     eol = eolOf(s.working || s.ours || s.theirs)
     // Side panes mark what each side changed against the base (three-way diff of the stages).
@@ -154,7 +158,7 @@
     // the generated merge stays one click away.
     diskDiffers = false
     fromDisk = false
-    if (!parsed && s.hasWorking && s.working !== text && !forceGenerated) {
+    if (!parsed && s.hasWorking && s.working !== text && !force) {
       text = s.working
       ranges = []
       chunks = []
@@ -162,7 +166,6 @@
     } else if (s.hasWorking && s.working !== text) {
       diskDiffers = true
     }
-    forceGenerated = false
     initialText = text
     oursView = createSide(oursEl, s.ours, sideMarks(sideChunks, 'ours'), oursTitle, lang, eol)
     theirsView = createSide(theirsEl, s.theirs, sideMarks(sideChunks, 'theirs'), theirsTitle, lang, eol)
@@ -336,28 +339,33 @@
 
   onDestroy(destroyEditors)
 
-  const btn =
-    'inline-flex h-[24px] shrink-0 items-center gap-1 rounded-[6px] border border-line bg-surface-1 px-2 text-[12px] font-medium text-fg hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]'
+  // 28px controls; `grp` joins related buttons into one bordered cluster (whole-file vs per-conflict).
+  const base =
+    'inline-flex h-7 shrink-0 items-center rounded-[6px] border border-line bg-surface-1 text-[12px] font-medium text-fg hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]'
+  const btn = `${base} gap-1.5 px-2.5`
+  const iconBtn = `${base} w-7 justify-center`
   const loadCode = $derived(loadError ? errorCode(loadError) : '')
   /** SVN: the text conflict comes with a tree/property conflict: only the terminal can split them. */
   const loadMixed = $derived(loadError ? !!errorParams(loadError).mixed : false)
 </script>
 
 <section class="merge flex h-full min-h-0 flex-col bg-surface-1" aria-label={t('merge.aria', { path })} data-merge-editor>
-  <!-- Header: file, conflicted files, whole-file choices, save. -->
-  <div class="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b border-line px-2 py-1.5">
-    <button type="button" class={btn} onclick={() => closeMergeEditor(repo.id)} aria-label={t('merge.back')} title={t('merge.back')}>
-      <ArrowLeft size={14} aria-hidden="true" />
-    </button>
-    <div class="min-w-0 flex-1">
-      <div class="truncate text-[13px] font-semibold text-fg" title={path}>{baseName(path) || t('merge.title')}</div>
-      <div class="truncate text-[12px] text-muted">{path}</div>
+  <!-- Header: file + conflicted-file picker on the left; whole-file choices and save on the right. -->
+  <div class="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-3 py-2">
+    <div class="flex min-w-[200px] flex-1 items-center gap-2.5">
+      <button type="button" class={iconBtn} onclick={() => closeMergeEditor(repo.id)} aria-label={t('merge.back')} title={t('merge.back')}>
+        <ArrowLeft size={14} aria-hidden="true" />
+      </button>
+      <div class="min-w-0 flex-1">
+        <div class="truncate text-[13px] font-semibold text-fg" title={path}>{baseName(path) || t('merge.title')}</div>
+        <div class="truncate text-[12px] text-muted">{path}</div>
+      </div>
     </div>
     {#if files.length > 1}
-      <label class="flex items-center gap-1 text-[12px] text-muted">
+      <label class="flex shrink-0 items-center gap-2 text-[12px] text-muted">
         <span class="sr-only">{t('merge.fileList')}</span>
         <select
-          class="h-[24px] max-w-[220px] rounded-[6px] border border-line bg-surface-1 px-1 text-[12px] text-fg"
+          class="h-7 max-w-[220px] rounded-[6px] border border-line bg-surface-1 px-1.5 text-[12px] text-fg"
           aria-label={t('merge.fileList')}
           value={path}
           onchange={(e) => void openConflict(repo, (e.currentTarget as HTMLSelectElement).value).then((ok) => {
@@ -366,51 +374,60 @@
         >
           {#each files as f (f.path)}<option value={f.path}>{f.path}</option>{/each}
         </select>
-        <span class="tabular-nums">{tn('merge.filesLeft', files.length)}</span>
+        <span class="whitespace-nowrap tabular-nums">{tn('merge.filesLeft', files.length)}</span>
       </label>
     {/if}
-    {#if sides}
-      <button type="button" class={btn} disabled={busy} onclick={() => useSide('ours')} aria-label={t('merge.useOursFileAria', { side: oursTitle })}>{t('merge.useOursFile')}</button>
-      <button type="button" class={btn} disabled={busy} onclick={() => useSide('theirs')} aria-label={t('merge.useTheirsFileAria', { side: theirsTitle })}>{t('merge.useTheirsFile')}</button>
-    {/if}
-    <button type="button" class={btn} disabled={loading} onclick={reload} aria-label={t('merge.reload')} title={t('merge.reload')}>
-      <RotateCw size={13} aria-hidden="true" />
-    </button>
-    {#if textMode}
-      <button type="button" class="{btn} primary" disabled={busy || !hasResult} onclick={save}>{t('merge.save')}</button>
-    {/if}
+    <div class="flex shrink-0 flex-wrap items-center gap-2">
+      {#if sides}
+        <div class="flex items-center gap-1.5" role="group" aria-label={t('merge.wholeFile')}>
+          <button type="button" class={btn} disabled={busy} onclick={() => useSide('ours')} aria-label={t('merge.useOursFileAria', { side: oursTitle })}>{t('merge.useOursFile')}</button>
+          <button type="button" class={btn} disabled={busy} onclick={() => useSide('theirs')} aria-label={t('merge.useTheirsFileAria', { side: theirsTitle })}>{t('merge.useTheirsFile')}</button>
+        </div>
+        <span class="h-5 w-px bg-[var(--border)]" aria-hidden="true"></span>
+      {/if}
+      <button type="button" class={iconBtn} disabled={loading} onclick={reload} aria-label={t('merge.reload')} title={t('merge.reload')}>
+        <RotateCw size={13} aria-hidden="true" />
+      </button>
+      {#if textMode}
+        <button type="button" class="{btn} primary" disabled={busy || !hasResult} onclick={save}>{t('merge.save')}</button>
+      {/if}
+    </div>
   </div>
 
   {#if textMode}
-    <!-- Current conflict: navigation and choices. -->
-    <div class="flex min-h-9 shrink-0 flex-wrap items-center gap-1.5 border-b border-line bg-surface-2 px-2 py-1 text-[12px]" role="toolbar" aria-label={t('merge.toolbar')}>
-      <span class="mr-1 text-fg tabular-nums" role="status">
-        {#if regionCount === 0}
-          {t('merge.noConflictChunks')}
-        {:else}
-          {t('merge.conflictOf', { i: cur + 1, n: regionCount })} · {tn('merge.left', left)}
-        {/if}
-      </span>
-      <button type="button" class={btn} disabled={!regionCount} onclick={() => step(-1)} aria-label={t('merge.prev')} title={`${t('merge.prev')} (Shift+F7)`} aria-keyshortcuts="Shift+F7">
-        <ChevronUp size={14} aria-hidden="true" />
-      </button>
-      <button type="button" class={btn} disabled={!regionCount} onclick={() => step(1)} aria-label={t('merge.next')} title={`${t('merge.next')} (F7)`} aria-keyshortcuts="F7">
-        <ChevronDown size={14} aria-hidden="true" />
-      </button>
-      <span class="mx-1 h-4 w-px bg-[var(--border)]" aria-hidden="true"></span>
-      <button type="button" class={btn} disabled={!regionCount} onclick={() => take('ours')} aria-label={`${t('merge.takeOurs')}: ${oursTitle}`}>{t('merge.takeOurs')}</button>
-      <button type="button" class={btn} disabled={!regionCount} onclick={() => take('theirs')} aria-label={`${t('merge.takeTheirs')}: ${theirsTitle}`}>{t('merge.takeTheirs')}</button>
-      <button type="button" class={btn} disabled={!regionCount} onclick={() => take('ours-theirs')}>{t('merge.bothOursFirst')}</button>
-      <button type="button" class={btn} disabled={!regionCount} onclick={() => take('theirs-ours')}>{t('merge.bothTheirsFirst')}</button>
+    <!-- Current conflict: position + navigation, then the per-conflict choices; notices wrap to the right. -->
+    <div class="flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line bg-surface-2 px-3 py-1.5 text-[12px]" role="toolbar" aria-label={t('merge.toolbar')}>
+      <div class="flex shrink-0 items-center gap-1.5">
+        <button type="button" class={iconBtn} disabled={!regionCount} onclick={() => step(-1)} aria-label={t('merge.prev')} title={`${t('merge.prev')} (Shift+F7)`} aria-keyshortcuts="Shift+F7">
+          <ChevronUp size={14} aria-hidden="true" />
+        </button>
+        <button type="button" class={iconBtn} disabled={!regionCount} onclick={() => step(1)} aria-label={t('merge.next')} title={`${t('merge.next')} (F7)`} aria-keyshortcuts="F7">
+          <ChevronDown size={14} aria-hidden="true" />
+        </button>
+        <span class="ml-1 font-medium text-fg tabular-nums" role="status">
+          {#if regionCount === 0}
+            {t('merge.noConflictChunks')}
+          {:else}
+            {t('merge.conflictOf', { i: cur + 1, n: regionCount })} <span class="font-normal text-muted">· {tn('merge.left', left)}</span>
+          {/if}
+        </span>
+      </div>
+      <span class="h-5 w-px bg-[var(--border)]" aria-hidden="true"></span>
+      <div class="flex flex-wrap items-center gap-1.5">
+        <button type="button" class={btn} disabled={!regionCount} onclick={() => take('ours')} aria-label={`${t('merge.takeOurs')}: ${oursTitle}`}><span class="dot ours" aria-hidden="true"></span>{t('merge.takeOurs')}</button>
+        <button type="button" class={btn} disabled={!regionCount} onclick={() => take('theirs')} aria-label={`${t('merge.takeTheirs')}: ${theirsTitle}`}><span class="dot theirs" aria-hidden="true"></span>{t('merge.takeTheirs')}</button>
+        <button type="button" class={btn} disabled={!regionCount} onclick={() => take('ours-theirs')}>{t('merge.bothOursFirst')}</button>
+        <button type="button" class={btn} disabled={!regionCount} onclick={() => take('theirs-ours')}>{t('merge.bothTheirsFirst')}</button>
+      </div>
       {#if fromDisk}
-        <span class="ml-auto flex items-center gap-1 text-muted" data-merge-from-disk>
-          <TriangleAlert size={13} class="text-modified" aria-hidden="true" />{t('merge.fromDisk')}
+        <span class="ml-auto flex items-center gap-1.5 text-muted" data-merge-from-disk>
+          <TriangleAlert size={13} class="shrink-0 text-modified" aria-hidden="true" />{t('merge.fromDisk')}
           <button type="button" class={btn} onclick={useGenerated}>{t('merge.useGenerated')}</button>
         </span>
       {/if}
       {#if diskDiffers}
-        <span class="ml-auto flex items-center gap-1 text-muted">
-          <TriangleAlert size={13} class="text-modified" aria-hidden="true" />{t('merge.diskDiffers')}
+        <span class="ml-auto flex items-center gap-1.5 text-muted">
+          <TriangleAlert size={13} class="shrink-0 text-modified" aria-hidden="true" />{t('merge.diskDiffers')}
           <button type="button" class={btn} onclick={useDisk}>{t('merge.useDisk')}</button>
         </span>
       {/if}
@@ -497,14 +514,14 @@
   }
   .pane-head {
     display: flex;
-    height: 28px;
+    height: 30px;
     flex-shrink: 0;
     align-items: center;
     gap: 6px;
     overflow: hidden;
     border-bottom: 1px solid var(--border);
-    background: var(--surface-2);
-    padding: 0 10px;
+    background: var(--surface-1);
+    padding: 0 12px;
     font-size: 12px;
     font-weight: 600;
     white-space: nowrap;

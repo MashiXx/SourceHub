@@ -98,7 +98,10 @@ export function activeFocus(repoId: string): FocusedFile | undefined {
 }
 
 export function setFocus(repoId: string, view: View, f: FocusedFile | null, owner: string) {
-  const m = (fileViews.focus[repoId] ??= {})
+  // Assign as a statement, then read back: `const m = (proxy[k] ??= {})` would keep the raw object,
+  // not the $state proxy (Svelte's assignment_value_stale warning).
+  fileViews.focus[repoId] ??= {}
+  const m = fileViews.focus[repoId]!
   if (f) m[view] = f
   else if (m[view]?.owner === owner) delete m[view]
 }

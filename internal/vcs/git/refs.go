@@ -92,7 +92,12 @@ func (r *Repo) CheckoutBranch(ctx context.Context, name string) error {
 		case has("refs/heads/" + name):
 			args = []string{"switch", name}
 		case has("refs/remotes/" + name):
-			args = []string{"switch", "--track", name}
+			// A local namesake (common after a fetch) is switched to as is: never reset or re-pointed.
+			if local := name[strings.Index(name, "/")+1:]; strings.Contains(name, "/") && has("refs/heads/"+local) {
+				args = []string{"switch", local}
+			} else {
+				args = []string{"switch", "--track", name}
+			}
 		default:
 			args = []string{"switch", "--detach", name}
 		}

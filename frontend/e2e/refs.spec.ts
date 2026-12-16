@@ -84,4 +84,10 @@ test.describe('branches & tags', () => {
     await page.getByRole('button', { name: 'develop', exact: true }).first().dblclick()
     await expect(page.getByText(/uncommitted changes would be overwritten/).first()).toBeVisible()
   })
+
+  test('remote branch with an existing local namesake offers "Check out local branch"', async ({ page }) => {
+    await open(page)
+    await page.getByRole('button', { name: 'app-shell', exact: true }).last().click({ button: 'right' })
+    await expect(page.getByRole('menuitem', { name: 'Check out local branch "feature/app-shell"' })).toBeVisible()
+  })
 })

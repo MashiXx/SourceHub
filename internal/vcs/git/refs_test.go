@@ -183,3 +183,22 @@ func TestCheckoutWithDirtyTreeConflictReportsError(t *testing.T) {
 		t.Fatal("must stay on main")
 	}
 }
+
+func TestCheckoutRemoteBranchWithExistingLocal(t *testing.T) {
+	bare := seededRemote(t)
+	dir, run := cloneOf(t, bare)
+	run("push", "-q", "origin", "main:refs/heads/topic")
+	run("branch", "topic", "main") // local namesake, not tracking origin/topic
+	run("fetch", "-q")
+	before := strings.TrimSpace(run("rev-parse", "refs/heads/topic"))
+	r := openTest(t, dir)
+	if err := r.CheckoutBranch(bg, "origin/topic"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(run("symbolic-ref", "HEAD")); got != "refs/heads/topic" {
+		t.Fatalf("HEAD = %s", got)
+	}
+	if got := strings.TrimSpace(run("rev-parse", "refs/heads/topic")); got != before {
+		t.Fatalf("local branch moved: %s -> %s", before, got)
+	}
+}

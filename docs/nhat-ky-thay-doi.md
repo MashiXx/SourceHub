@@ -53,6 +53,8 @@ Lý do: theo thỏa thuận trước đó (tối đa 5 vòng, mục tiêu ≥ 8/
 
 **Quyết định:** `CheckoutBranch` quyết định "local / remote / detached" và chạy `git switch` trong cùng một job của hàng đợi ghi — **Lý do:** tránh tình huống trạng thái ref đổi giữa lúc kiểm tra và lúc chạy. Dùng `git switch --track origin/x` cho nhánh remote; tên khác (tag, commit) thì `--detach`.
 
+**Quyết định:** Khi checkout nhánh remote mà đã có nhánh local trùng tên (thường gặp sau fetch), chuyển sang nhánh local đó nguyên trạng (không reset, không đổi upstream) và menu ghi "Checkout nhánh local …" — **Lý do:** trước đó git báo lỗi "branch already exists" và UI hiển thị sai thành `"origin/x" đã tồn tại`; reset nhánh local có thể làm mất commit.
+
 **Quyết định:** Nhận diện lỗi từ stderr của git (`would be overwritten` → `checkout_would_overwrite`, `not fully merged` → `branch_not_merged`, `already exists` → `ref_exists`); locale đã ép `LC_ALL=C` ở `NewRunner` nên chuỗi này ổn định — **Lý do:** git không có mã lỗi riêng cho các trường hợp này. Lỗi gốc vẫn được giữ trong `detail`.
 
 **Quyết định:** Xoá nhánh luôn thử `-d` trước; nếu `branch_not_merged` thì hiện hộp thoại thứ hai "Xoá cưỡng bức" — **Lý do:** không bao giờ dùng `-D` mà người dùng chưa thấy cảnh báo mất commit. Xoá tag trên remote và xoá nhánh đều có hộp xác nhận kiểu nguy hiểm.

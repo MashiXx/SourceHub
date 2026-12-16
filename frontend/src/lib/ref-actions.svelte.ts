@@ -107,7 +107,8 @@ export interface RefMenuItem {
 }
 
 /** Context-menu entries for a sidebar ref (local branch, remote-tracking branch or tag). */
-export function refMenuItems(repo: RepoInfo, b: Branch, allRemote: string[]): RefMenuItem[] {
+export function refMenuItems(repo: RepoInfo, b: Branch, all: Branch[]): RefMenuItem[] {
+  const allRemote = all.filter((x) => x.remote).map((x) => x.name)
   const caps = repoCaps(repo)
   if (b.tag) {
     if (!caps.tags) return []
@@ -121,7 +122,13 @@ export function refMenuItems(repo: RepoInfo, b: Branch, allRemote: string[]): Re
   if (!caps.branchOps) return []
   if (b.remote) {
     return [
-      { label: t('refs.checkoutRemote', { name: localNameOf(b.name) }), run: () => void checkoutBranch(repo, b) },
+      {
+        // A local namesake exists (common after a fetch): the backend switches to it as is.
+        label: all.some((x) => !x.remote && !x.tag && x.name === localNameOf(b.name))
+          ? t('refs.checkoutLocal', { name: localNameOf(b.name) })
+          : t('refs.checkoutRemote', { name: localNameOf(b.name) }),
+        run: () => void checkoutBranch(repo, b),
+      },
       { label: t('refs.newBranchHere'), run: () => openRefDialog({ repoId: repo.id, mode: 'branch', target: b.name }) },
     ]
   }

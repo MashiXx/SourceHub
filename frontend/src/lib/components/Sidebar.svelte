@@ -103,7 +103,7 @@
   let ctx = $state<{ x: number; y: number; items: ContextMenuItem[]; label: string; from: HTMLElement } | null>(null)
 
   function openRefMenu(e: MouseEvent | KeyboardEvent, b: Branch, el: HTMLElement) {
-    const items = refMenuItems(repo, b, remote.map((r) => r.name))
+    const items = refMenuItems(repo, b, branches)
     if (!items.length) return
     e.preventDefault()
     e.stopPropagation()

@@ -222,3 +222,9 @@ Toàn bộ cổng kiểm tra qua: `go build/vet/test`, `svelte-check` 0 lỗi/0 
 - Cổng kiểm tra: `go build/vet/test ./...` qua; `svelte-check` 0 lỗi; 294 unit test; e2e 84/84 (không tính perf). Ảnh mẫu thị giác không đổi (vẫn qua với mục Stashes mới trong sidebar, nằm trong ngưỡng so sánh).
 
 **Chưa kiểm chứng:** chưa chạy trong cửa sổ Wails thật (chỉ dev-mock + test Go với git thật); chưa có test vitest riêng cho `stash.svelte.ts` (logic được phủ bởi e2e).
+
+**Sửa sau review (vòng 1) — Task 4:**
+- **Danh sách cũ không tự tải lại sau `stash_changed`:** backend chỉ phát `repo:changed` khi thành công. **Quyết định:** khi apply/pop/drop trả `stash_changed`, giao diện tăng `ui.refsVersion` để sidebar tải lại danh sách — **Lý do:** nếu không người dùng cứ gặp "danh sách đã thay đổi" mãi. Có e2e (`?stashstale`).
+- **"would be overwritten" bị báo nhầm là `checkout_would_overwrite`:** **Quyết định:** mã riêng `stash_dirty` ("Thay đổi cục bộ sẽ bị stash ghi đè — hãy commit hoặc hủy chúng trước", stash được giữ) — **Lý do:** thông báo cũ bảo "hãy stash" là vòng lặp vô nghĩa. Test git thật `TestStashApplyDirtyFileReportsStashDirty`.
+- Phụ: so khớp stderr của git không phân biệt hoa thường; sửa chú thích `ext.go` (`stash_changed`); `TestStashKeepIndex` kiểm tra stash đã được tạo; dọn dòng thừa trong test.
+- **Kiểm tra:** Go stash tests qua; build/vet/test qua; svelte-check 0 lỗi; 294 unit test; e2e 85/85 (không tính perf). Không làm mục tùy chọn (diff theo hash commit của stash).

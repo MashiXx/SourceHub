@@ -122,6 +122,9 @@ func TestStashKeepIndex(t *testing.T) {
 	if out := run("diff", "--cached", "--name-only"); !strings.Contains(out, "a.txt") {
 		t.Fatalf("index not kept: %q", out)
 	}
+	if l, _ := r.StashList(bg); len(l) != 1 {
+		t.Fatalf("stash entry not created: %v", l)
+	}
 }
 
 func TestStashPopConflictKeepsStash(t *testing.T) {
@@ -130,7 +133,7 @@ func TestStashPopConflictKeepsStash(t *testing.T) {
 	if err := r.StashSave(bg, "c", false, false); err != nil {
 		t.Fatal(err)
 	}
-	_, run := dir, gitIn(t, dir)
+	run := gitIn(t, dir)
 	writeFile(t, dir, "a.txt", "other\n")
 	run("commit", "-q", "-am", "other")
 	l, _ := r.StashList(bg)
@@ -198,4 +201,18 @@ func TestStashStaleRefRefusedByHash(t *testing.T) {
 		t.Fatal("no stash may be lost")
 	}
 	wantCode(t, r.StashDrop(bg, "stash@{0};rm", first.Hash), "invalid_ref_name")
+}
+
+func TestStashApplyDirtyFileReportsStashDirty(t *testing.T) {
+	dir, _, r := stashRepo(t)
+	writeFile(t, dir, "a.txt", "stashed\n")
+	if err := r.StashSave(bg, "d", false, false); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "a.txt", "local edit\n")
+	l, _ := r.StashList(bg)
+	wantCode(t, r.StashApply(bg, l[0].Ref, l[0].Hash, true), "stash_dirty")
+	if l2, _ := r.StashList(bg); len(l2) != 1 {
+		t.Fatal("stash must be kept")
+	}
 }

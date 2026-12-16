@@ -79,7 +79,7 @@ const stashes: Record<string, any[]> = {
 }
 const stashRefs = (id: string) => (stashes[id] ??= []).forEach((s, i) => { s.index = i; s.ref = `stash@{${i}}` })
 for (const id of Object.keys(stashes)) stashRefs(id)
-const mock = { tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[] }
+const mock = { stashStaleDone: false, tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[] }
 ;(window as any).__mock = mock
 
 let theme = q.get('theme') || 'system'
@@ -209,6 +209,7 @@ const App = {
   },
   StashApply: (id: string, ref: string, hash: string, pop: boolean) => {
     const list = stashes[id] ?? []
+    if (q.has('stashstale') && !mock.stashStaleDone) { mock.stashStaleDone = true; list.shift(); stashRefs(id) }
     if (list.find((s) => s.ref === ref)?.hash !== hash) return reject('stash_changed')
     if (q.has('stashconflict')) return reject('stash_conflict', {}, 'CONFLICT (content): Merge conflict in a.txt')
     if (pop) { list.splice(list.findIndex((s) => s.ref === ref), 1); stashRefs(id) }

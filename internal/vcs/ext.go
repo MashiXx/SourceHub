@@ -53,7 +53,7 @@ type Stash struct {
 
 // Stasher is implemented by backends with a stash (Git; Capabilities.Stash).
 // StashApply/StashDrop take the entry's Hash as seen by the UI and, inside the
-// write queue job, refuse with code content_changed when ref no longer points
+// write queue job, refuse with code stash_changed when ref no longer points
 // at it, so a stale list never acts on a different stash.
 type Stasher interface {
 	StashList(ctx context.Context) ([]Stash, error)

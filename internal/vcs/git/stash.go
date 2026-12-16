@@ -74,7 +74,7 @@ func (r *Repo) StashSave(ctx context.Context, message string, includeUntracked, 
 		if err != nil {
 			return err
 		}
-		if strings.Contains(string(out), "No local changes to save") {
+		if strings.Contains(strings.ToLower(string(out)), "no local changes to save") {
 			return apperr.New("stash_nothing")
 		}
 		return nil
@@ -113,13 +113,13 @@ func (r *Repo) StashApply(ctx context.Context, ref, hash string, pop bool) error
 		if !errors.As(err, &ce) || ctx.Err() != nil {
 			return err
 		}
-		msg := err.Error()
+		msg := strings.ToLower(err.Error())
 		switch {
-		case strings.Contains(msg, "CONFLICT"), strings.Contains(msg, "already exists, no checkout"),
-			strings.Contains(msg, "Could not restore untracked files"):
+		case strings.Contains(msg, "conflict"), strings.Contains(msg, "already exists, no checkout"),
+			strings.Contains(msg, "could not restore untracked files"):
 			return apperr.Wrap("stash_conflict", err)
 		case strings.Contains(msg, "would be overwritten"):
-			return apperr.Wrap("checkout_would_overwrite", err, "name", ref)
+			return apperr.Wrap("stash_dirty", err)
 		}
 		return err
 	})

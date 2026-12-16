@@ -24,6 +24,11 @@ export function stashTitle(s: Stash): string {
   return s.message.trim() || s.ref
 }
 
+/** The list the UI acted on was stale (stash_changed): the backend emits no event on failure, so reload it. */
+function reloadIfStale(repoId: string, msg: string) {
+  if (errorCode(msg) === 'stash_changed') ui.refsVersion[repoId] = (ui.refsVersion[repoId] ?? 0) + 1
+}
+
 export function selectedStash(repoId: string): Stash | null {
   const h = stashState.selected[repoId]
   return (h && stashState.list[repoId]?.find((s) => s.hash === h)) || null
@@ -57,6 +62,7 @@ async function mutate(repo: RepoInfo, fn: () => Promise<unknown>, failTitle: str
     if (ran && ok && okMsg) toast('success', okMsg)
   } catch (e) {
     const msg = errText(e)
+    reloadIfStale(repo.id, msg)
     toast('error', failTitle, translateError(msg))
   }
   return ok
@@ -81,6 +87,7 @@ export async function applyStash(repo: RepoInfo, s: Stash, pop: boolean): Promis
     return ok
   } catch (e) {
     const msg = errText(e)
+    reloadIfStale(repo.id, msg)
     if (errorCode(msg) === 'stash_conflict') toast('error', t('stash.err.apply', { name }), t('stash.conflictKept', { name }))
     else toast('error', t('stash.err.apply', { name }), translateError(msg))
     return false

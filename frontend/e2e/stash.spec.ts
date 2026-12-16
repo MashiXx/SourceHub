@@ -51,6 +51,16 @@ test.describe('stash', () => {
     await expect(page.getByRole('button', { name: 'WIP: stash dialog', exact: true })).toBeVisible()
   })
 
+  test('a stale stash list is refused and reloaded', async ({ page }) => {
+    await open(page, 'stashstale')
+    await page.getByRole('button', { name: 'experiment with graph colors', exact: true }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: /^Pop/ }).click()
+    await expect(page.getByText(/stash list changed/i).first()).toBeVisible()
+    // the list was reloaded: the entry that was removed behind our back is gone
+    await expect(page.getByRole('button', { name: 'WIP: stash dialog', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'experiment with graph colors', exact: true })).toBeVisible()
+  })
+
   test('SVN repos have no Stashes section', async ({ page }) => {
     await open(page)
     await page.getByRole('tab', { name: /legacy-svn/ }).click()

@@ -354,3 +354,135 @@ func TestInteractiveRebaseDuringOperation(t *testing.T) {
 	}
 	wantCode(t, r.RunInteractiveRebase(bg, "HEAD", nil), "operation_in_progress")
 }
+
+// skipRepo: c1 changes a.txt, c2 adds b.txt, c3 changes a.txt again. Dropping c1
+// makes c3 conflict while c2 still applies cleanly before it.
+func skipRepo(t *testing.T) (string, func(args ...string) string, *Repo) {
+	t.Helper()
+	dir, run := newTestRepo(t)
+	writeFile(t, dir, "a.txt", "base\n")
+	run("add", "-A")
+	run("commit", "-q", "-m", "base")
+	writeFile(t, dir, "a.txt", "one\n")
+	run("commit", "-q", "-am", "c1")
+	writeFile(t, dir, "b.txt", "b\n")
+	run("add", "-A")
+	run("commit", "-q", "-m", "c2")
+	writeFile(t, dir, "a.txt", "three\n")
+	run("commit", "-q", "-am", "c3")
+	return dir, run, openTest(t, dir)
+}
+
+// conflictedLast returns a todo where c1 is dropped, c2 picked and c3 gets action/message (conflicts).
+func conflictedLast(t *testing.T, r *Repo, action, msg string) []vcs.RebaseItem {
+	items := setActions(todoItems(t, r, "HEAD~3"), "drop", "pick", action)
+	items[2].Message = msg
+	return items
+}
+
+func TestInteractiveRebaseSkipConflictedRewordKeepsPreviousMessage(t *testing.T) {
+	dir, run, r := skipRepo(t)
+	if err := r.RunInteractiveRebase(bg, "HEAD~3", conflictedLast(t, r, "reword", "new msg for c3")); err != nil {
+		t.Fatal(err)
+	}
+	if st := mustStatus(t, r); st.Operation != "rebase" || conflicts(st) != 1 {
+		t.Fatalf("want conflict stop: %+v", st)
+	}
+	if err := r.SkipOp(bg); err != nil {
+		t.Fatal(err)
+	}
+	if st := mustStatus(t, r); st.Operation != "" {
+		t.Fatalf("op %q", st.Operation)
+	}
+	if got := strings.TrimSpace(run("log", "-1", "--format=%s")); got != "c2" {
+		t.Fatalf("skipped reword leaked onto the previous commit: %q", got)
+	}
+	noRebaseDir(t, dir)
+}
+
+func TestInteractiveRebaseSkipConflictedSquashKeepsPreviousMessage(t *testing.T) {
+	dir, run, r := skipRepo(t)
+	if err := r.RunInteractiveRebase(bg, "HEAD~3", conflictedLast(t, r, "squash", "custom combined")); err != nil {
+		t.Fatal(err)
+	}
+	if st := mustStatus(t, r); st.Operation != "rebase" || conflicts(st) != 1 {
+		t.Fatalf("want conflict stop: %+v", st)
+	}
+	if err := r.SkipOp(bg); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(run("log", "-1", "--format=%s")); got != "c2" {
+		t.Fatalf("skipped squash leaked onto the previous commit: %q", got)
+	}
+	noRebaseDir(t, dir)
+}
+
+func TestInteractiveRebaseContinueConflictedRewordAndSquashApplyMessage(t *testing.T) {
+	for _, tc := range []struct{ action, want string }{{"reword", "reworded c3"}, {"squash", "custom combined"}} {
+		_, run, r := skipRepo(t)
+		if err := r.RunInteractiveRebase(bg, "HEAD~3", conflictedLast(t, r, tc.action, tc.want)); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, r.root, "a.txt", "merged\n")
+		run("add", "a.txt")
+		if err := r.ContinueOp(bg); err != nil {
+			t.Fatalf("%s: %v", tc.action, err)
+		}
+		if got := strings.TrimSpace(run("log", "-1", "--format=%s")); got != tc.want {
+			t.Fatalf("%s: subject %q", tc.action, got)
+		}
+	}
+}
+
+func TestInteractiveRebaseRewordSquashChainHeadMessage(t *testing.T) {
+	_, run, r := irRepo(t)
+	base := head(run, "HEAD~3")
+	items := setActions(todoItems(t, r, "HEAD~3"), "reword", "squash", "fixup")
+	items[0].Message = "head reworded"
+	if err := r.RunInteractiveRebase(bg, "HEAD~3", items); err != nil {
+		t.Fatal(err)
+	}
+	if got := rangeSubjects(run, base+"..HEAD"); !eq(got, []string{"head reworded"}) {
+		t.Fatalf("subjects %v", got)
+	}
+}
+
+func TestInteractiveRebaseDropDoesNotSplitSquashChain(t *testing.T) {
+	_, run, r := irRepo(t)
+	base := head(run, "HEAD~3")
+	items := setActions(todoItems(t, r, "HEAD~3"), "pick", "drop", "squash")
+	items[2].Message = "joined"
+	if err := r.RunInteractiveRebase(bg, "HEAD~3", items); err != nil {
+		t.Fatal(err)
+	}
+	if got := rangeSubjects(run, base+"..HEAD"); !eq(got, []string{"joined"}) {
+		t.Fatalf("subjects %v", got)
+	}
+}
+
+func TestInteractiveRebaseRefusesDirtyWithAutoStashConfig(t *testing.T) {
+	dir, run, r := irRepo(t)
+	run("config", "rebase.autoStash", "true")
+	run("config", "rebase.updateRefs", "true")
+	items := todoItems(t, r, "HEAD~3")
+	before := head(run, "HEAD")
+	writeFile(t, dir, "f1.txt", "dirty\n")
+	wantCode(t, r.RunInteractiveRebase(bg, "HEAD~3", items), "rebase_dirty")
+	if head(run, "HEAD") != before || readFile(t, dir, "f1.txt") != "dirty\n" || strings.TrimSpace(run("stash", "list")) != "" {
+		t.Fatal("dirty tree was stashed or the repo changed")
+	}
+}
+
+func TestInteractiveRebaseIgnoresUpdateRefsConfig(t *testing.T) {
+	_, run, r := irRepo(t)
+	run("config", "rebase.updateRefs", "true")
+	run("branch", "mid", "HEAD~1")
+	items := todoItems(t, r, "HEAD~3")
+	items[0].Action = "drop"
+	if err := r.RunInteractiveRebase(bg, "HEAD~3", items); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(run("log", "-1", "--format=%s", "HEAD")); got != "c3" {
+		t.Fatalf("head %q", got)
+	}
+}

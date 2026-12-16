@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"sourcehub/internal/apperr"
@@ -45,9 +44,6 @@ func (r *Repo) cleanRebaseTmp(ctx context.Context) {
 		_ = os.RemoveAll(d)
 	}
 }
-
-// shQuote single-quotes s for sh (a ' becomes '\'').
-func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // rebaseRange validates base and returns the commits base..HEAD, oldest first.
 // Caller holds the queue (or only reads).
@@ -154,6 +150,15 @@ func (r *Repo) RunInteractiveRebase(ctx context.Context, base string, items []vc
 		if err := validateRebase(current, items); err != nil {
 			return err
 		}
+		// Refuse a dirty tree ourselves: rebase.autoStash=true in the user's config
+		// would otherwise stash and re-apply silently (see the decision in the log).
+		out, err := r.runNow(ctx, nil, "status", "--porcelain", "--untracked-files=no")
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(string(out)) != "" {
+			return apperr.New("rebase_dirty")
+		}
 		dir, err := r.rebaseTmpDir(ctx)
 		if err != nil {
 			return err
@@ -162,20 +167,22 @@ func (r *Repo) RunInteractiveRebase(ctx context.Context, base string, items []vc
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
-		todo, err := r.writeRebaseFiles(dir, items)
+		todo, err := writeRebaseFiles(dir, items)
 		if err != nil {
 			_ = os.RemoveAll(dir)
 			return err
 		}
 
 		rr := r.runner
-		rr.Env = append(append([]string{}, rr.Env...),
-			"GIT_EDITOR=:", "GIT_MERGE_AUTOEDIT=no",
+		rr.Env = append(append([]string{}, rr.Env...), "GIT_MERGE_AUTOEDIT=no",
 			// The environment beats `sequence.editor` / the user's own setting.
 			// sh expands "$todoEnv"; git appends its todo file as "$@".
 			"GIT_SEQUENCE_EDITOR=cp \"$"+todoEnv+"\"",
 			todoEnv+"="+filepath.ToSlash(todo))
-		_, err = rr.RunInput(ctx, r.root, nil, withBase([]string{"rebase", "-i", "--no-autosquash", b})...)
+		rr.Env = append(rr.Env, rebaseEditorEnv(dir)...)
+		_, err = rr.RunInput(ctx, r.root, nil, withBase([]string{
+			"-c", "rebase.autoStash=false", "-c", "rebase.updateRefs=false",
+			"rebase", "-i", "--no-autosquash", b})...)
 		if err != nil {
 			err = r.stopped(ctx, err, "rebase_dirty")
 		}
@@ -184,37 +191,89 @@ func (r *Repo) RunInteractiveRebase(ctx context.Context, base string, items []vc
 	})
 }
 
-// writeRebaseFiles writes the todo list and one message file per reword/squash
-// message into dir (messages go through files, never argv) and returns the
-// todo path. Reword is `pick` + an amend of the picked commit; a squash with a
-// custom message is `fixup` + an amend with the final message.
-func (r *Repo) writeRebaseFiles(dir string, items []vcs.RebaseItem) (string, error) {
-	var sb strings.Builder
-	n := 0
-	amend := func(msg string) error {
-		n++
-		p := filepath.Join(dir, "msg"+strconv.Itoa(n)+".txt")
-		if err := os.WriteFile(p, []byte(strings.TrimRight(msg, "\r\n")+"\n"), 0o600); err != nil {
-			return err
-		}
-		sb.WriteString("exec git commit --amend --allow-empty -q -F " + shQuote(filepath.ToSlash(p)) + "\n")
-		return nil
+// editorEnv names the variables the message editor reads.
+const (
+	editorScriptEnv = "SOURCEHUB_REBASE_EDITOR"
+	editorDirEnv    = "SOURCEHUB_REBASE_DIR"
+)
+
+// editorScript is the GIT_EDITOR of an interactive rebase. git passes the message
+// file; the script finds the commit being processed (the last line of the
+// rebase's `done` list: reword, or the last squash/fixup of a chain) and, when
+// the dialog gave that commit a message (<full hash>.msg), copies it over. Any
+// other message stays git's default. Because it is keyed on the commit, a Skip
+// of a conflicted commit can never put its message on another commit.
+const editorScript = `#!/bin/sh
+f="$1"
+dn=$(git rev-parse --git-path rebase-merge/done 2>/dev/null) || exit 0
+[ -f "$dn" ] || exit 0
+h=$(tail -n 1 "$dn" | cut -d' ' -f2 | tr -d '\r')
+[ -n "$h" ] || exit 0
+for m in "$` + editorDirEnv + `"/*.msg; do
+  [ -f "$m" ] || continue
+  b=$(basename "$m" .msg)
+  case "$b" in
+    "$h"*) cat "$m" > "$f"; exit 0 ;;
+  esac
+done
+exit 0
+`
+
+// rebaseEditorEnv is the environment that makes git use the message editor.
+func rebaseEditorEnv(dir string) []string {
+	return []string{
+		"GIT_EDITOR=sh \"$" + editorScriptEnv + "\"",
+		editorScriptEnv + "=" + filepath.ToSlash(filepath.Join(dir, "editor.sh")),
+		editorDirEnv + "=" + filepath.ToSlash(dir),
 	}
+}
+
+// writeRebaseFiles writes the todo list, the message editor script and one
+// <full hash>.msg per commit whose message the editor must set (messages go
+// through files, never argv); it returns the todo path. reword/squash/fixup are
+// git's own actions, so hooks and skip/continue behave as in plain git. A
+// message is keyed on the commit at which git opens the editor: the reworded
+// commit, or the last squash/fixup of a chain (a custom squash message wins over
+// the chain head's reword message). Dropped commits are listed last so they
+// cannot split a squash chain.
+func writeRebaseFiles(dir string, items []vcs.RebaseItem) (string, error) {
+	var sb, drops strings.Builder
+	var kept []vcs.RebaseItem
 	for _, it := range items {
-		switch {
-		case it.Action == "reword":
-			sb.WriteString("pick " + it.Hash + "\n")
-			if err := amend(it.Message); err != nil {
-				return "", err
-			}
-		case it.Action == "squash" && strings.TrimSpace(it.Message) != "":
-			sb.WriteString("fixup " + it.Hash + "\n")
-			if err := amend(it.Message); err != nil {
-				return "", err
-			}
-		default:
-			sb.WriteString(it.Action + " " + it.Hash + "\n")
+		if it.Action == "drop" {
+			drops.WriteString("drop " + it.Hash + "\n")
+			continue
 		}
+		kept = append(kept, it)
+		sb.WriteString(it.Action + " " + it.Hash + "\n")
+	}
+	sb.WriteString(drops.String())
+	write := func(hash, msg string) error {
+		return os.WriteFile(filepath.Join(dir, hash+".msg"), []byte(strings.TrimRight(msg, "\r\n")+"\n"), 0o600)
+	}
+	chain := ""
+	for i, it := range kept {
+		chainItem := it.Action == "squash" || it.Action == "fixup"
+		if !chainItem {
+			chain = ""
+			if it.Action == "reword" {
+				chain = it.Message
+			}
+		} else if it.Action == "squash" && strings.TrimSpace(it.Message) != "" {
+			chain = it.Message
+		}
+		endsChain := i+1 >= len(kept) || (kept[i+1].Action != "squash" && kept[i+1].Action != "fixup")
+		if endsChain && strings.TrimSpace(chain) != "" {
+			if err := write(it.Hash, chain); err != nil {
+				return "", err
+			}
+		}
+		if endsChain {
+			chain = ""
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "editor.sh"), []byte(editorScript), 0o700); err != nil {
+		return "", err
 	}
 	todo := filepath.Join(dir, "todo.txt")
 	return todo, os.WriteFile(todo, []byte(sb.String()), 0o600)

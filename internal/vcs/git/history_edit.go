@@ -128,8 +128,14 @@ func (r *Repo) opState(ctx context.Context) (op, stepStr string, err error) {
 // edit a commit message or todo list: ":" is git's documented no-op editor,
 // so the default message is kept and nothing interactive ever opens.
 func (r *Repo) runEdit(ctx context.Context, args ...string) ([]byte, error) {
+	return r.runEditEnv(ctx, nil, args...)
+}
+
+// runEditEnv is runEdit with extra environment entries (later entries win).
+func (r *Repo) runEditEnv(ctx context.Context, extra []string, args ...string) ([]byte, error) {
 	rr := r.runner
 	rr.Env = append(append([]string{}, rr.Env...), "GIT_EDITOR=:", "GIT_SEQUENCE_EDITOR=:", "GIT_MERGE_AUTOEDIT=no")
+	rr.Env = append(rr.Env, extra...)
 	return rr.RunInput(ctx, r.root, nil, withBase(args)...)
 }
 
@@ -348,10 +354,16 @@ func (r *Repo) opCommand(ctx context.Context, action, noneCode string) error {
 				return apperr.New("conflicts_remaining", "count", n)
 			}
 		}
-		_, err = r.runEdit(ctx, op, "--"+action)
+		var extra []string
 		if op == opRebase {
 			defer r.cleanRebaseTmp(ctx) // an interactive rebase's temp files (no-op while still stopped)
+			// Same message editor as the start, so a reword that stopped on conflicts
+			// still gets its message on Continue (and a Skip simply never uses it).
+			if d, derr := r.rebaseTmpDir(ctx); derr == nil && exists(filepath.Join(d, "editor.sh")) {
+				extra = rebaseEditorEnv(d)
+			}
 		}
+		_, err = r.runEditEnv(ctx, extra, op, "--"+action)
 		if err == nil || action == "abort" {
 			return err
 		}

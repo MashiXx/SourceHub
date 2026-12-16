@@ -846,3 +846,25 @@ Ma trận đầy đủ (scratch `contrast2.mjs`) và `e2e/contrast.spec.ts` (c�
 **Quyết định:** vẫn sửa 2 lỗi nhỏ sau vòng 5.
 **Lý do:** đây là lỗi thật, mỗi lỗi chỉ vài dòng và có test, nên không tính là một vòng sửa mới. Lỗi panic có thể làm sập cả app nên không nên để lại.
 
+
+### Lần đầu chạy trên máy Mac thật (CI GitHub Actions)
+
+Sau khi merge vào `main`, workflow macOS chạy lần đầu trên máy Mac thật của GitHub. Có ba trục trặc của CI cần sửa trước:
+- Runner `macos-14` không còn được hỗ trợ, nên mình đổi sang `macos-latest`.
+- `hdiutil` thỉnh thoảng báo "Resource busy". Mình thêm bước thử lại tối đa 5 lần. Nhân tiện, file `.dmg` giờ có sẵn lối tắt Applications để kéo thả cài đặt.
+- Có lần GitHub hết máy macOS, nên mình chạy lại job.
+
+Bản build universal và file `.dmg` đều tạo thành công. Bộ test Go chạy trên Mac (bước này chỉ để tham khảo, không chặn `.dmg`) tìm ra **2 lỗi thật** chỉ xảy ra trên macOS, cộng vài test viết sẵn theo kiểu Windows:
+
+**Lỗi 1 — SVN hỏng với tên tệp có dấu.**
+- **Nguyên nhân:** app chạy svn với `LC_ALL=C`. Trên macOS/Linux, svn khi đó coi mọi đường dẫn là ASCII, nên tên như `tệp mới.txt` báo lỗi `E000022 Can't convert string from native encoding to 'UTF-8'`. App mở từ Finder cũng không có biến `LANG`, nên người dùng thật sẽ gặp lỗi này.
+- **Sửa:** trên macOS/Linux, bỏ `LC_ALL` và đặt `LC_CTYPE` sang UTF-8 (`en_US.UTF-8` trên macOS, `C.UTF-8` trên Linux). `LC_MESSAGES=C` được giữ để thông báo lỗi vẫn là tiếng Anh, vì app phân tích các thông báo này. Windows giữ nguyên như cũ.
+- **Quyết định:** chọn `en_US.UTF-8` cho macOS. **Lý do:** macOS không có `C.UTF-8`, còn `en_US.UTF-8` luôn có sẵn.
+
+**Lỗi 2 — Trình gộp xung đột SVN từ chối tệp khi working copy nằm sau symlink.**
+- **Nguyên nhân:** svn trả về đường dẫn thật. Trên macOS, `/var` và `/tmp` thực chất là `/private/...`, nên các tệp `.mine` / `.rN` bị coi là "nằm ngoài repo".
+- **Sửa:** chấp nhận thêm đường dẫn nằm dưới đường dẫn thật của thư mục gốc (sau khi giải symlink).
+
+**Test viết theo kiểu Windows:** `C:\x` trên macOS là một tên tệp hợp lệ, không phải đường dẫn tuyệt đối. Các test này giờ chỉ kiểm tra trường hợp đó trên Windows.
+
+Phần Git, theo dõi tệp, hàng đợi và GitHub đều qua hết test trên Mac ngay từ lần đầu.

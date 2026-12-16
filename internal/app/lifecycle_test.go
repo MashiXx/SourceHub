@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"sourcehub/internal/apperr"
 	"sourcehub/internal/vcs"
@@ -36,6 +37,13 @@ func (s *statusRepo) Discard(_ context.Context, cs []vcs.FileChange) error {
 	defer s.mu.Unlock()
 	s.discarded = append(s.discarded, cs)
 	return nil
+}
+
+func (s *statusRepo) DiscardChecked(ctx context.Context, cs []vcs.FileChange, verify func(context.Context) error) error {
+	if err := verify(ctx); err != nil {
+		return err
+	}
+	return s.Discard(ctx, cs)
 }
 
 func (s *statusRepo) SetCredentials(user, _ string) { s.user = user }
@@ -401,5 +409,168 @@ func TestBackgroundSettingsSaveFailureEmitted(t *testing.T) {
 	}
 	if err := a.SetTheme("dark"); apperr.Code(err) != "settings_save_failed" {
 		t.Fatalf("SetTheme err = %v", err)
+	}
+}
+
+func TestFingerprintDetectsSameSizeEditWithRestoredMtime(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "big.bin")
+	writeFile(t, p, strings.Repeat("a", 9<<20))
+	fi, _ := os.Stat(p)
+	before, err := fingerprint(context.Background(), dir, "big.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(p)
+	b[len(b)-5] = 'Z'
+	if err := os.WriteFile(p, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(p, fi.ModTime(), fi.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := fingerprint(context.Background(), dir, "big.bin")
+	if before == after {
+		t.Fatal("same-size edit with restored mtime not detected on a >8MB file")
+	}
+	// Same for a file inside a directory.
+	writeFile(t, filepath.Join(dir, "d", "x.txt"), "one")
+	d1, _ := fingerprint(context.Background(), dir, "d")
+	st, _ := os.Stat(filepath.Join(dir, "d", "x.txt"))
+	writeFile(t, filepath.Join(dir, "d", "x.txt"), "two")
+	os.Chtimes(filepath.Join(dir, "d", "x.txt"), st.ModTime(), st.ModTime())
+	if d2, _ := fingerprint(context.Background(), dir, "d"); d1 == d2 {
+		t.Fatal("directory content change not detected")
+	}
+}
+
+func TestFingerprintFailsClosedBeyondDirLimit(t *testing.T) {
+	old := fingerprintDirMax
+	fingerprintDirMax = 5
+	t.Cleanup(func() { fingerprintDirMax = old })
+	dir := t.TempDir()
+	for i := 0; i < 10; i++ {
+		writeFile(t, filepath.Join(dir, "d", string(rune('a'+i))+".txt"), "x")
+	}
+	if _, err := fingerprint(context.Background(), dir, "d"); apperr.Code(err) != "fingerprint_limit" {
+		t.Fatalf("err = %v", err)
+	}
+	fingerprintDirMax = 100
+	fp1, err := fingerprint(context.Background(), dir, "d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "d", "j.txt"), "changed beyond the old limit")
+	if fp2, _ := fingerprint(context.Background(), dir, "d"); fp1 == fp2 {
+		t.Fatal("change not detected")
+	}
+}
+
+func TestFingerprintCanceled(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "d", "a.txt"), "x")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := fingerprint(ctx, dir, "d"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// checkedRepo records that the app hands its verification to the repository
+// (so it runs inside the repository's write queue).
+type checkedRepo struct {
+	statusRepo
+	verifyInside bool
+}
+
+func (c *checkedRepo) DiscardChecked(ctx context.Context, cs []vcs.FileChange, verify func(context.Context) error) error {
+	if err := verify(ctx); err != nil {
+		return err
+	}
+	c.verifyInside = true
+	return c.Discard(ctx, cs)
+}
+
+func TestDiscardCheckedUsesRepositoryQueueHook(t *testing.T) {
+	a, _, _, _ := newTestApp(t)
+	var c *checkedRepo
+	a.openRepo = func(root string, kind vcs.Kind) (vcs.Repository, error) {
+		c = &checkedRepo{statusRepo: statusRepo{fakeRepo: fakeRepo{root: root}}}
+		return c, nil
+	}
+	dir := makeRepoDir(t, ".git")
+	writeFile(t, filepath.Join(dir, "a.txt"), "x")
+	info, err := a.OpenRepo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch := []vcs.FileChange{{Path: "a.txt", Kind: vcs.Modified}}
+	c.unstaged = ch
+	fps, _ := a.Fingerprints(info.ID, []string{"a.txt"})
+	if err := a.DiscardChecked(info.ID, info.Generation, ch, fps); err != nil {
+		t.Fatal(err)
+	}
+	if !c.verifyInside {
+		t.Fatal("verification did not go through the repository hook")
+	}
+}
+
+func TestFingerprintDeadlineIsClearError(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "d", "a.txt"), "x")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Nanosecond)
+	defer cancel()
+	time.Sleep(5 * time.Millisecond)
+	_, err := fingerprint(ctx, dir, "d")
+	if apperr.Code(fpErr(err)) != "fingerprint_timeout" {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestDiscardCheckedRefusesRepoWithoutCheckedHook(t *testing.T) {
+	a, _, _, _ := newTestApp(t)
+	a.openRepo = func(root string, kind vcs.Kind) (vcs.Repository, error) { return &fakeRepo{root: root}, nil }
+	dir := makeRepoDir(t, ".git")
+	info, err := a.OpenRepo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.DiscardChecked(info.ID, info.Generation, nil, map[string]string{}); apperr.Code(err) != "unsupported" {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// A submodule row is fingerprinted by gitlink/HEAD/status, not by hashing its worktree.
+func TestFingerprintGitlinkIgnoresWorktreeSize(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+	old := fingerprintDirMax
+	fingerprintDirMax = 3 // a tree walk of the submodule would fail with fingerprint_limit
+	t.Cleanup(func() { fingerprintDirMax = old })
+	git := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@e", "-c", "commit.gpgsign=false", "-c", "protocol.file.allow=always"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	sub, parent := t.TempDir(), t.TempDir()
+	git(sub, "init", "-q")
+	for i := 0; i < 8; i++ {
+		writeFile(t, filepath.Join(sub, string(rune('a'+i))+".txt"), "x")
+	}
+	git(sub, "add", "-A")
+	git(sub, "commit", "-q", "-m", "init")
+	git(parent, "init", "-q")
+	git(parent, "submodule", "add", "-q", sub, "mod")
+	fp1, err := fingerprint(context.Background(), parent, "mod")
+	if err != nil || !strings.HasPrefix(fp1, "gitlink:") {
+		t.Fatalf("fp = %q err = %v", fp1, err)
+	}
+	writeFile(t, filepath.Join(parent, "mod", "a.txt"), "changed")
+	fp2, _ := fingerprint(context.Background(), parent, "mod")
+	if fp1 == fp2 {
+		t.Fatal("submodule change not detected")
 	}
 }

@@ -223,6 +223,14 @@ type PushOptions struct {
 	ForceWithLease bool `json:"forceWithLease"`
 }
 
+// CheckedDiscarder is implemented by repositories that can run a
+// pre-discard verification inside the same write-queue job as the discard
+// itself, so no queued mutation can change the target in between.
+// verify runs first; its error aborts the discard untouched.
+type CheckedDiscarder interface {
+	DiscardChecked(ctx context.Context, changes []FileChange, verify func(context.Context) error) error
+}
+
 // Repository is the common interface the app uses for any VCS.
 type Repository interface {
 	Kind() Kind

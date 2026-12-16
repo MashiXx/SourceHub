@@ -34,6 +34,10 @@ export const errorMessages: { vi: Record<string, string>; en: Record<string, str
     'err.stale_repo': 'Repo đã được đóng hoặc mở lại — thao tác này thuộc phiên trước nên đã bị bỏ qua',
     'err.changed_since_confirm': 'Tệp đã thay đổi kể từ lúc bạn xác nhận — hãy xem lại',
     'err.fingerprint_failed': 'Không đọc được tệp để kiểm tra: {path}',
+    'err.fingerprint_limit': 'Thư mục quá lớn để kiểm tra an toàn trước khi bỏ thay đổi (hơn {limit} mục): {path} — hãy xóa thư mục này thủ công trong trình quản lý tệp (lệnh "Mở trong File Explorer" của repo), rồi làm mới',
+    'err.fingerprint_timeout': 'Kiểm tra nội dung mất quá lâu nên đã dừng — không có gì bị bỏ; hãy thử lại với ít tệp hơn',
+    'err.svn_rev_not_in_history': 'r{rev} không nằm trong lịch sử của bản làm việc này (có thể thuộc nhánh khác hoặc chưa tồn tại)',
+    'err.svn_revision_not_found': 'Không tìm thấy revision r{rev} trong repository',
     'err.content_changed': "'{path}' đã thay đổi kể từ lúc bạn chọn dòng — hãy xem lại",
     'err.line_staging_unsupported': "Không thể chọn từng dòng của '{path}' (tệp xung đột, liên kết hoặc không phải UTF-8) — hãy thao tác cả tệp",
 
@@ -197,6 +201,10 @@ export const errorMessages: { vi: Record<string, string>; en: Record<string, str
     'err.stale_repo': 'The repository was closed or reopened — this action belonged to the earlier session and was ignored',
     'err.changed_since_confirm': 'Files changed since you confirmed — review again',
     'err.fingerprint_failed': "Couldn't read a file to check it: {path}",
+    'err.fingerprint_limit': 'Folder is too large to verify safely before discarding (more than {limit} entries): {path} — delete it manually in your file manager (repo command "Open in File Explorer"), then refresh',
+    'err.fingerprint_timeout': 'Checking the contents took too long and was stopped — nothing was discarded; try again with fewer files',
+    'err.svn_rev_not_in_history': "r{rev} is not in this working copy's history (it may belong to another branch or not exist)",
+    'err.svn_revision_not_found': 'Revision r{rev} was not found in the repository',
     'err.content_changed': "'{path}' changed since you selected lines — review again",
     'err.line_staging_unsupported': "Can't pick single lines of '{path}' (conflicted, a link, or not UTF-8) — act on the whole file",
 

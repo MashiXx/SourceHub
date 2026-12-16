@@ -26,6 +26,10 @@ func (b *browseRepo) List(ctx context.Context, url, rev string) ([]vcs.RemoteEnt
 func (b *browseRepo) Cat(context.Context, string, string) (vcs.FileDiff, error) {
 	return vcs.FileDiff{Path: "a.txt", New: "x"}, nil
 }
+func (b *browseRepo) RevisionInfo(context.Context, string, string) (vcs.RevisionInfo, error) {
+	return vcs.RevisionInfo{}, nil
+}
+
 func (b *browseRepo) RevisionGraph(context.Context, int) (vcs.RevGraph, error) {
 	return vcs.RevGraph{Scanned: 1}, nil
 }

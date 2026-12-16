@@ -31,6 +31,14 @@ import (
 // process could still swap a directory for a link between that last check
 // and the delete; the window is only kept as small as path-based calls allow.
 func (r *Repo) Discard(ctx context.Context, cs []vcs.FileChange) error {
+	return r.DiscardChecked(ctx, cs, nil)
+}
+
+var _ vcs.CheckedDiscarder = (*Repo)(nil)
+
+// DiscardChecked is Discard with verify run first inside the queue job (see
+// vcs.CheckedDiscarder).
+func (r *Repo) DiscardChecked(ctx context.Context, cs []vcs.FileChange, verify func(context.Context) error) error {
 	type target struct{ rel, key, abs string }
 	var remove []target
 	var tracked []vcs.FileChange
@@ -51,6 +59,11 @@ func (r *Repo) Discard(ctx context.Context, cs []vcs.FileChange) error {
 		}
 	}
 	return r.write(ctx, func() error {
+		if verify != nil {
+			if err := verify(ctx); err != nil {
+				return err
+			}
+		}
 		entries, err := r.localStatus(ctx)
 		if err != nil {
 			return err

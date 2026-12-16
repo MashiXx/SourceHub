@@ -65,6 +65,10 @@ export function FileLog(arg1:string,arg2:string,arg3:vcs.LogQuery):Promise<Array
 
 export function Fingerprints(arg1:string,arg2:Array<string>):Promise<Record<string, string>>;
 
+export function FingerprintsCancel(arg1:string):Promise<void>;
+
+export function FingerprintsCancelable(arg1:string,arg2:Array<string>,arg3:string):Promise<Record<string, string>>;
+
 export function GetSettings():Promise<settings.Settings>;
 
 export function GitHubCancelConnect():Promise<void>;
@@ -164,6 +168,8 @@ export function SVNList(arg1:string,arg2:string,arg3:string,arg4:string):Promise
 export function SVNMergePreview(arg1:string,arg2:string,arg3:string,arg4:string):Promise<Array<vcs.MergeEntry>>;
 
 export function SVNRevisionGraph(arg1:string,arg2:number,arg3:string):Promise<vcs.RevGraph>;
+
+export function SVNRevisionInfo(arg1:string,arg2:string,arg3:string,arg4:string):Promise<vcs.RevisionInfo>;
 
 export function SetCredentials(arg1:string,arg2:number,arg3:string,arg4:string):Promise<void>;
 

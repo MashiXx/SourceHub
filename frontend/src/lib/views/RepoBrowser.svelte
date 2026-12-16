@@ -11,7 +11,7 @@
   import { toast } from '../toast.svelte'
   import { fullDateTime, relativeTime } from '../format'
   import { ui } from '../state.svelte'
-  import { jumpToCommit } from '../file-views.svelte'
+  import { showRevisionInfo } from '../rev-info.svelte'
   import { openSvnDialog } from '../svn-ops.svelte'
   import { repoCaps } from '../vcs-ui'
   import { formatBytes } from '../components/image-diff'
@@ -91,10 +91,11 @@
     }
   }
 
-  /** History shows the working copy's log: jump to the revision that last changed the entry. */
+  /** Opens the revision that last changed the entry, read for the entry's own URL (not through the working copy's history, which may not contain it). */
   function showLog(entry: RemoteEntry | null) {
     const rev = entry?.rev || st?.rev
-    if (rev) jumpToCommit(repo.id, rev)
+    const url = entry?.url || st?.root
+    if (rev && url) showRevisionInfo(repo.id, url, rev)
     else toast('info', t('browser.noRevision'))
   }
 

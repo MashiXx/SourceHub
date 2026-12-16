@@ -122,6 +122,14 @@ export function Fingerprints(arg1, arg2) {
   return window['go']['app']['App']['Fingerprints'](arg1, arg2);
 }
 
+export function FingerprintsCancel(arg1) {
+  return window['go']['app']['App']['FingerprintsCancel'](arg1);
+}
+
+export function FingerprintsCancelable(arg1, arg2, arg3) {
+  return window['go']['app']['App']['FingerprintsCancelable'](arg1, arg2, arg3);
+}
+
 export function GetSettings() {
   return window['go']['app']['App']['GetSettings']();
 }
@@ -320,6 +328,10 @@ export function SVNMergePreview(arg1, arg2, arg3, arg4) {
 
 export function SVNRevisionGraph(arg1, arg2, arg3) {
   return window['go']['app']['App']['SVNRevisionGraph'](arg1, arg2, arg3);
+}
+
+export function SVNRevisionInfo(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['SVNRevisionInfo'](arg1, arg2, arg3, arg4);
 }
 
 export function SetCredentials(arg1, arg2, arg3, arg4) {

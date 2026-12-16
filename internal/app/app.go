@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 
 	"sourcehub/internal/apperr"
 	"sourcehub/internal/detect"
+	"sourcehub/internal/fsx"
 	"sourcehub/internal/github"
 	"sourcehub/internal/settings"
 	"sourcehub/internal/vcs"
@@ -338,7 +338,8 @@ func (a *App) saveLocked() error {
 	return nil
 }
 
-func repoID(root string) string { return strings.ToLower(filepath.Clean(root)) }
+// repoID is the filesystem-aware identity of a repository root (see fsx.PathKey).
+func repoID(root string) string { return fsx.PathKey(root) }
 
 func (a *App) GitInfo() GitInfo { return a.ensureGit() }
 
@@ -376,13 +377,13 @@ func (a *App) OpenRepoAs(path string, kind vcs.Kind) (RepoInfo, error) {
 	return info, apperr.Public(err)
 }
 
-// kindChoiceLocked looks up a stored kind choice case-insensitively.
+// kindChoiceLocked looks up a stored kind choice by filesystem-aware path identity.
 func (a *App) kindChoiceLocked(root string) (vcs.Kind, bool) {
 	if k, ok := a.set.KindChoice[root]; ok {
 		return k, true
 	}
 	for p, k := range a.set.KindChoice {
-		if strings.EqualFold(filepath.Clean(p), root) {
+		if fsx.SamePath(p, root) {
 			return k, true
 		}
 	}
@@ -405,7 +406,7 @@ func (a *App) open(path string, forced vcs.Kind) (RepoInfo, error) {
 	if forced != "" {
 		kind = forced
 		for p := range a.set.KindChoice {
-			if strings.EqualFold(filepath.Clean(p), root) {
+			if fsx.SamePath(p, root) {
 				delete(a.set.KindChoice, p)
 			}
 		}
@@ -533,7 +534,7 @@ func (a *App) WatchStatus(id string) string {
 
 func containsFold(list []string, s string) bool {
 	for _, x := range list {
-		if strings.EqualFold(filepath.Clean(x), filepath.Clean(s)) {
+		if fsx.SamePath(x, s) {
 			return true
 		}
 	}
@@ -543,7 +544,7 @@ func containsFold(list []string, s string) bool {
 func removeFold(list []string, s string) []string {
 	out := list[:0:0]
 	for _, x := range list {
-		if !strings.EqualFold(filepath.Clean(x), filepath.Clean(s)) {
+		if !fsx.SamePath(x, s) {
 			out = append(out, x)
 		}
 	}

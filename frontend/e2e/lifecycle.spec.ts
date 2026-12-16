@@ -32,13 +32,13 @@ test.describe('busy state', () => {
 test.describe('discard', () => {
   test('files changed since the confirmation are not discarded', async ({ page }) => {
     await open(page, 'discardchanged')
-    await spy(page, ['Status', 'Fingerprints', 'DiscardChecked', 'Discard'])
+    await spy(page, ['Status', 'FingerprintsCancelable', 'DiscardChecked', 'Discard'])
     await unstagedList(page).getByRole('option', { name: /go\.sum/ }).click({ button: 'right' })
     await page.getByRole('menuitem', { name: /Discard Changes/ }).click()
     const dialog = page.getByRole('alertdialog')
     await expect(dialog).toBeVisible()
     // Fresh status and fingerprints were taken for the dialog's list.
-    expect((await calls(page, 'Fingerprints'))[0]).toEqual(['d:/mashicode/sourcehub', ['go.sum']])
+    expect((await calls(page, 'FingerprintsCancelable'))[0]).toEqual(['d:/mashicode/sourcehub', ['go.sum'], expect.any(String)])
     await dialog.getByRole('button', { name: 'Discard', exact: true }).click()
     const [args] = await waitCalls(page, 'DiscardChecked')
     expect(args[0]).toBe('d:/mashicode/sourcehub')

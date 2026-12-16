@@ -29,6 +29,7 @@ export type ConflictSides = vcs.ConflictSides
 export type BlameLine = vcs.BlameLine
 export type RemoteEntry = vcs.RemoteEntry
 export type RevGraph = vcs.RevGraph
+export type RevisionInfo = vcs.RevisionInfo
 export type ConflictSide = 'ours' | 'theirs'
 export type ChangeKind =
   | 'modified' | 'added' | 'deleted' | 'renamed' | 'copied' | 'typechange' | 'untracked' | 'conflicted'
@@ -76,7 +77,8 @@ export const api = {
   unstage: (id: string, paths: string[]) => App.Unstage(id, paths),
   discard: (id: string, changes: FileChange[]) => App.Discard(id, changes as any),
   /** Per-path identity (size/mtime/content hash) for the discard confirmation. */
-  fingerprints: (id: string, paths: string[]) => App.Fingerprints(id, paths) as Promise<Record<string, string>>,
+  fingerprints: (id: string, paths: string[], token = '') => App.FingerprintsCancelable(id, paths, token) as Promise<Record<string, string>>,
+  fingerprintsCancel: (token: string) => App.FingerprintsCancel(token),
   /**
    * Discard only if the repo instance (generation) is unchanged and no file changed since
    * `fingerprints` were taken (else stale_repo / changed_since_confirm; nothing discarded).
@@ -186,6 +188,8 @@ export const api = {
   /** The file at url@rev as a diff with New = its content (binary / tooLarge / image fields as in a diff). */
   svnCat: (id: string, url: string, rev: string, token = '') => App.SVNCat(id, url, rev, token),
   svnRevisionGraph: (id: string, limit: number, token = '') => App.SVNRevisionGraph(id, limit, token),
+  /** One repository revision (log entry + changed paths) for the path `url`; works outside the working copy's history. */
+  svnRevisionInfo: (id: string, url: string, rev: string, token = '') => App.SVNRevisionInfo(id, url, rev, token),
   svnBrowseCancel: (token: string) => App.SVNBrowseCancel(token),
   // SVN
   svnInfo: () => App.SVNInfo(),

@@ -424,6 +424,32 @@ type RepoBrowser interface {
 	// RevisionGraph builds the branch/tag/merge graph from the newest `limit`
 	// revisions of the whole repository (default 500, at most 5000).
 	RevisionGraph(ctx context.Context, limit int) (RevGraph, error)
+	// RevisionInfo reads revision rev of the repository itself (log entry and
+	// all changed paths), independent of the working copy's history. url
+	// ("^/trunk" or a full URL) is the path the caller is looking at: changed
+	// paths at or below it are flagged InSelection. A revision that does not
+	// exist fails with svn_revision_not_found.
+	RevisionInfo(ctx context.Context, url, rev string) (RevisionInfo, error)
+}
+
+// RevisionInfo is one repository revision with its changed paths.
+type RevisionInfo struct {
+	Commit Commit         `json:"commit"`
+	Paths  []RevisionPath `json:"paths"`
+	// Selection is the repository path the request was about ("/branches/b1").
+	Selection string `json:"selection"`
+	// MorePaths: how many changed paths were left out (the list is capped).
+	MorePaths int `json:"morePaths"`
+}
+
+// RevisionPath is one changed path of a revision. Action is A, M, D or R.
+type RevisionPath struct {
+	Action       string `json:"action"`
+	Kind         string `json:"kind"` // "file", "dir" or ""
+	Path         string `json:"path"` // repository path
+	CopyFromPath string `json:"copyFromPath"`
+	CopyFromRev  int64  `json:"copyFromRev"`
+	InSelection  bool   `json:"inSelection"`
 }
 
 // RebaseItem is one commit of an interactive rebase todo list. Action is

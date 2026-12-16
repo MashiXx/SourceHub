@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sourcehub/internal/fsx"
 	"strconv"
 	"strings"
 	"time"
@@ -185,7 +186,7 @@ func (s *Settings) Save(path string) error {
 }
 
 func samePath(a, b string) bool {
-	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+	return fsx.SamePath(a, b)
 }
 
 // Touch moves r to the front of Recent, removing any entry with the same path

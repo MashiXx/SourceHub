@@ -21,6 +21,8 @@
   import SvnDialog from './lib/components/SvnDialog.svelte'
   import PropsDialog from './lib/components/PropsDialog.svelte'
   import { svnDialog } from './lib/svn-ops.svelte'
+  import RevisionInfoDialog from './lib/components/RevisionInfoDialog.svelte'
+  import { revInfoDialog } from './lib/rev-info.svelte'
   import { refDialog } from './lib/ref-actions.svelte'
   import StashDialog from './lib/components/StashDialog.svelte'
   import GitExtrasDialog from './lib/components/GitExtrasDialog.svelte'
@@ -71,6 +73,7 @@
     () => rebaseDialog.current,
     () => fileDialog.current,
     () => extras.dialog,
+    () => revInfoDialog.current,
   ]
   host.modalOpen = () => openDialogs.some((d) => d() != null)
 
@@ -130,6 +133,10 @@
 {#if svnDialog.current}
   {@const vr = ui.tabs.find((r) => r.id === svnDialog.current?.repoId)}
   {#if vr}{#key svnDialog.current}{#if svnDialog.current.mode === 'props'}<PropsDialog repo={vr} request={svnDialog.current} onclose={() => (svnDialog.current = null)} />{:else}<SvnDialog repo={vr} request={svnDialog.current} onclose={() => (svnDialog.current = null)} />{/if}{/key}{/if}
+{/if}
+{#if revInfoDialog.current}
+  {@const rv = ui.tabs.find((r) => r.id === revInfoDialog.current?.repoId)}
+  {#if rv}{#key revInfoDialog.current}<RevisionInfoDialog repo={rv} request={revInfoDialog.current} onclose={() => (revInfoDialog.current = null)} />{/key}{/if}
 {/if}
 {#if historyDialog.current}
   {@const hr = ui.tabs.find((r) => r.id === historyDialog.current?.repoId)}

@@ -134,25 +134,20 @@ func (r *Repo) Log(ctx context.Context, q vcs.LogQuery) ([]vcs.Commit, error) {
 
 // searchLog serves a filtered page. The server does the filtering (`svn log --search`, a
 // case-insensitive match over author, message and date; the kind is not distinguishable, so
-// every kind but "hash" behaves as "all"), so it works across the whole history and paging
+// the server cannot narrow it to one field, so "message" and "author" post-filter the parsed entries by that field), so it works across the whole history and paging
 // needs no client-side scan. A "hash" search looks up that revision ("12" or "r12") directly.
 // Results are independent of the unfiltered paging cache (which is left untouched) and carry
 // no Parents: the next older match is not the next older revision.
 func (r *Repo) searchLog(ctx context.Context, u string, wcRev int64, term, kind string, skip, limit int) ([]vcs.Commit, error) {
 	if kind == "hash" {
+		if skip > 0 {
+			return []vcs.Commit{}, nil // a revision lookup has exactly one result: no later pages
+		}
 		rev, err := parseRev(term)
 		if err != nil {
-			return []vcs.Commit{}, nil
-		}
-		es, err := r.logRange(ctx, u, rev, rev, 1, false)
-		if err != nil {
-			var ce *execx.CmdError
-			if errors.As(err, &ce) && ctx.Err() == nil {
-				return []vcs.Commit{}, nil // not a revision of this history
-			}
 			return nil, err
 		}
-		return entriesToCommits(es), nil
+		return r.exactRevision(ctx, u, wcRev, rev)
 	}
 	// `svn log -l` counts the revisions it scans, not the matches, so it can't limit a search.
 	// Scan the history newest-first in revision windows until skip+limit matches are in hand.
@@ -173,7 +168,7 @@ func (r *Repo) searchLog(ctx context.Context, u string, wcRev int64, term, kind 
 	done := false
 	for hi := newest; hi >= 1 && len(es) < skip+limit; hi -= searchWindow {
 		lo := max(hi-searchWindow+1, 1)
-		part, err := r.searchWindowLog(ctx, u, newest, hi, lo, term)
+		part, err := r.searchWindowLog(ctx, u, newest, hi, lo, term, kind)
 		if err != nil && hi < newest && pathMissingAtRev(ctx, err) {
 			// An older window reaches back before the path's first revision (a folder
 			// created, not copied, at some revision N): svn fails the whole range with
@@ -182,7 +177,7 @@ func (r *Repo) searchLog(ctx context.Context, u string, wcRev int64, term, kind 
 			// was created, so the straddling window's valid part is still searched.
 			// A failure on the FIRST window (hi == newest) is a real error (path gone
 			// at the peg, stale WC) and is returned below.
-			part, err = r.searchWindowLog(ctx, u, newest, hi, 1, term)
+			part, err = r.searchWindowLog(ctx, u, newest, hi, 1, term, kind)
 			if err != nil && pathMissingAtRev(ctx, err) {
 				break // the whole window is older than the path: end of history
 			}
@@ -202,14 +197,77 @@ func (r *Repo) searchLog(ctx context.Context, u string, wcRev int64, term, kind 
 	return entriesToCommits(es[skip:min(len(es), skip+limit)]), nil
 }
 
+// exactRevision looks up revision rev in the history of u (`-r N:N`, so nothing older is read).
+// A revision that did not touch the path, or lies outside its history, fails with
+// svn_rev_not_in_history (distinct from a real error).
+func (r *Repo) exactRevision(ctx context.Context, u string, wcRev, rev int64) ([]vcs.Commit, error) {
+	n := strconv.FormatInt(rev, 10)
+	one := func(peg string) ([]xLogEntry, error) {
+		out, err := r.run(ctx, true, "log", "--xml", "-r", n+":"+n, u+"@"+peg)
+		if err != nil {
+			return nil, err
+		}
+		return parseLog(out)
+	}
+	es, err := one("HEAD")
+	if err != nil && fallback(ctx, err) && !revMissing(ctx, err) {
+		es, err = one(strconv.FormatInt(wcRev, 10))
+	}
+	if err != nil {
+		if revMissing(ctx, err) || pathMissingAtRev(ctx, err) {
+			return nil, apperr.New("svn_rev_not_in_history", "rev", n)
+		}
+		return nil, err
+	}
+	if len(es) != 1 || es[0].Revision != rev {
+		return nil, apperr.New("svn_rev_not_in_history", "rev", n)
+	}
+	return entriesToCommits(es), nil
+}
+
+// revMissing reports E160006 "No such revision".
+func revMissing(ctx context.Context, err error) bool {
+	if err == nil || ctx.Err() != nil || apperr.Code(err) != "" {
+		return false
+	}
+	var ce *execx.CmdError
+	return errors.As(err, &ce) && strings.Contains(ce.Stderr+"\n"+ce.Stdout, "E160006")
+}
+
+// matchField reports whether e matches term (case-insensitive) in the field named by kind;
+// "all" keeps whatever the server matched.
+func matchField(e xLogEntry, kind, term string) bool {
+	t := strings.ToLower(term)
+	switch kind {
+	case "message":
+		return strings.Contains(strings.ToLower(e.Msg), t)
+	case "author":
+		return strings.Contains(strings.ToLower(e.Author), t)
+	}
+	return true
+}
+
 // searchWindowLog runs one search over revisions hi..lo of u pegged at newest.
-func (r *Repo) searchWindowLog(ctx context.Context, u string, newest, hi, lo int64, term string) ([]xLogEntry, error) {
+func (r *Repo) searchWindowLog(ctx context.Context, u string, newest, hi, lo int64, term, kind string) ([]xLogEntry, error) {
 	out, err := r.run(ctx, true, "log", "--xml", "--search="+term, "-r", strconv.FormatInt(hi, 10)+":"+strconv.FormatInt(lo, 10),
 		u+"@"+strconv.FormatInt(newest, 10))
 	if err != nil {
 		return nil, err
 	}
-	return parseLog(out)
+	es, err := parseLog(out)
+	if err != nil {
+		return nil, err
+	}
+	if kind == "message" || kind == "author" {
+		kept := es[:0]
+		for _, e := range es {
+			if matchField(e, kind, term) {
+				kept = append(kept, e)
+			}
+		}
+		es = kept
+	}
+	return es, nil
 }
 
 // pathMissingAtRev reports an svn failure meaning the path has no location at

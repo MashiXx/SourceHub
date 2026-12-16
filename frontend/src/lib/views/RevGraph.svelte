@@ -6,7 +6,7 @@
   import { untrack } from 'svelte'
   import { GitFork, LoaderCircle, RotateCw, TriangleAlert } from '@lucide/svelte'
   import type { RepoInfo } from '../api'
-  import { jumpToCommit } from '../file-views.svelte'
+  import { showRevisionInfo } from '../rev-info.svelte'
   import { fullDateTime } from '../format'
   import { t, tn, translateError } from '../i18n/index.svelte'
   import { cancelGraph, graphs, GRAPH_LIMITS, loadGraph, nextLimit } from '../rev-graph.svelte'
@@ -61,7 +61,7 @@
     return parts.join(' — ')
   }
 
-  const open = (n: NodeLayout) => jumpToCommit(repo.id, String(n.rev))
+  const open = (n: NodeLayout) => showRevisionInfo(repo.id, '^' + n.lane, String(n.rev))
   function onNodeKey(e: KeyboardEvent, n: NodeLayout) {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault()

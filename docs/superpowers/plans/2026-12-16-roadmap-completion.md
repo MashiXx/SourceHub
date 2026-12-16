@@ -187,6 +187,19 @@
 - [ ] Go: `TestSubmoduleStatusAndUpdate`, `TestWorktreeAddListRemove`, `TestLFSInfoWhenMissing` (skip-aware), `TestRemoteCRUD`.
 - [ ] Gates, decision log, commit `feat(git): submodules, worktrees, LFS, remotes`.
 
+### Task 16: macOS build readiness (user request 2026-12-16)
+
+**Why:** the user wants a macOS build too. Wails supports macOS (WKWebView) but cannot cross-compile from Windows; nobody can run the Mac app in this environment, so the deliverable is "compiles for darwin + CI produces an unsigned .app/.dmg + platform-correct behaviour", verified on a real Mac by the user.
+
+- Compile gate: `GOOS=darwin GOARCH=arm64 go vet ./...` and `GOOS=darwin go test -run XXX ./...` (compile-only) must pass on Windows; fix every Windows-only assumption (`proc_*`, `launch_*`, junction/`fsx` code, path case-folding in `repoID`, `svn.exe` lookup → `/opt/homebrew/bin/svn`, `/usr/local/bin/svn`, PATH).
+- Window chrome: on macOS use Wails `mac.Options{TitleBar: mac.TitleBarHiddenInset()}`; the custom TitleBar hides its min/max/close buttons and reserves ~78px on the left for the traffic lights; the in-window MenuBar is replaced by a native application menu built from the same `commands.ts` registry (or kept in-window if native menu wiring is impractical — decide, record).
+- Shortcuts: `commands.ts` shortcut strings use `Mod` semantics — `Ctrl` maps to `⌘` on macOS (display "⌘S", match `metaKey`); keep `Ctrl+Tab` style exceptions explicit. Vitest for the mapping.
+- "Open in Explorer/Terminal" → Finder (`open <dir>`) / Terminal (`open -a Terminal <dir>`); menu labels switch per platform (vi + en).
+- Icon: generate `build/darwin/iconfile.icns` from `build/icon/sourcehub.svg` renders (iconutil not available on Windows → generate in CI step, or Pillow ICNS writer).
+- CI: `.github/workflows/macos.yml` on `macos-14`: setup Go 1.27 + Node 22, `wails build -platform darwin/universal -clean -trimpath`, create `.dmg` with `hdiutil`, upload artifact. Unsigned; document right-click → Open and how to add signing/notarization secrets later.
+- GitHub connect on macOS: `git credential fill` uses osxkeychain (no browser sign-in) → the PAT fallback path must be first-class there.
+- [ ] Gates (Windows unchanged) + darwin compile gate, decision log, commit `feat(macos): build readiness and CI`.
+
 ### Task 15: Final verification and write-up
 
 - [ ] Full gates; release build `wails build -clean -trimpath -ldflags "-s -w"` (record exe size vs ≤ 20 MB target); refresh visual baselines; update `README.md` feature list.

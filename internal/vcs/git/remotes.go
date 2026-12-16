@@ -82,6 +82,7 @@ func mapRemoteErr(err error, name string) error {
 	if err == nil || !errors.As(err, &ce) {
 		return err
 	}
+	err = redactErr(err)
 	msg := err.Error()
 	switch {
 	case strings.Contains(msg, "already exists"):

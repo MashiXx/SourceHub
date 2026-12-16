@@ -12,12 +12,12 @@ import (
 
 // allowFileSubmodules lets the test fixture clone local file:// submodules.
 // Product code never enables the file transport for submodules (see
-// submoduleProtocols); only this test fixture does.
+// submoduleAllowFile); only this test fixture does.
 func allowFileSubmodules(t *testing.T) {
 	t.Helper()
-	old := submoduleProtocols
-	submoduleProtocols = "GIT_ALLOW_PROTOCOL=file:https:http:ssh:git"
-	t.Cleanup(func() { submoduleProtocols = old })
+	old := submoduleAllowFile
+	submoduleAllowFile = true
+	t.Cleanup(func() { submoduleAllowFile = old })
 }
 
 // superWithSubmodule builds a super repo that has one committed submodule "libs/sub".
@@ -101,13 +101,40 @@ func TestSubmoduleUpdateRefusesFileTransportByDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	// ...but the product default must not allow it.
-	if strings.Contains(defaultSubmoduleProtocols, "file") || strings.Contains(defaultSubmoduleProtocols, "ext") {
-		t.Fatalf("default submodule protocols %q allow file/ext", defaultSubmoduleProtocols)
-	}
-	submoduleProtocols = defaultSubmoduleProtocols
+	submoduleAllowFile = false
 	r := openTest(t, superDir)
 	if err := r.SubmoduleUpdate(bg, nil, true, nil); err == nil {
 		t.Fatal("update --init over file:// succeeded without allowing the file transport")
+	}
+}
+
+// A user's own config (a common post-CVE workaround) must not re-enable the
+// file transport for submodule update.
+func TestSubmoduleUpdateIgnoresUserConfigAllowingFile(t *testing.T) {
+	for _, mode := range []string{"global", "params"} {
+		t.Run(mode, func(t *testing.T) {
+			allowFileSubmodules(t)
+			superDir, _, run := superWithSubmodule(t)
+			run("submodule", "deinit", "-q", "-f", "libs/sub")
+			if err := os.RemoveAll(filepath.Join(superDir, ".git", "modules")); err != nil {
+				t.Fatal(err)
+			}
+			submoduleAllowFile = false
+			if mode == "global" {
+				cfg := filepath.Join(t.TempDir(), "gitconfig")
+				if err := os.WriteFile(cfg, []byte("[protocol \"file\"]\n\tallow = always\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("GIT_CONFIG_GLOBAL", cfg)
+			} else {
+				t.Setenv("GIT_CONFIG_PARAMETERS", "'protocol.file.allow'='always'")
+			}
+			r := openTest(t, superDir)
+			_ = r.SubmoduleUpdate(bg, nil, true, nil)
+			if _, err := os.Stat(filepath.Join(superDir, "libs", "sub", "a.txt")); err == nil {
+				t.Fatal("submodule populated over file: despite the allowlist")
+			}
+		})
 	}
 }
 

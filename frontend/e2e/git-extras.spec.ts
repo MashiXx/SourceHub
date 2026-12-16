@@ -166,4 +166,16 @@ test.describe('git extras', () => {
     await page.getByRole('menuitem', { name: /Repository/ }).click()
     await expect(page.getByRole('menuitem', { name: 'Track with LFS…' })).toBeDisabled()
   })
+
+  test('global shortcuts do not fire under an open extras dialog', async ({ page }) => {
+    const errors = await open(page)
+    await spy(page, ['Stage'])
+    await page.getByRole('button', { name: /^Remotes/ }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Add remote…' }).click()
+    await expect(page.getByRole('dialog', { name: 'Add remote' })).toBeVisible()
+    await page.keyboard.press('Control+Shift+S')
+    await page.waitForTimeout(300)
+    expect(await calls(page, 'Stage')).toHaveLength(0)
+    expect(errors).toEqual([])
+  })
 })

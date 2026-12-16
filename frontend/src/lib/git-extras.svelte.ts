@@ -6,7 +6,7 @@ import { api, errText, type LFSInfo, type Remote, type RepoInfo, type Submodule,
 import type { ContextMenuItem } from './components/ContextMenu.svelte'
 import { choose, confirm } from './dialogs.svelte'
 import { t, translateError } from './i18n/index.svelte'
-import { isCurrent, openPath, refuseDuringOperation, runMutation, startOp, tabGeneration, ui } from './state.svelte'
+import { isCurrent, openPath, refuseDuringOperation, repoOperation, runMutation, startOp, tabGeneration, ui } from './state.svelte'
 import { toast } from './toast.svelte'
 import { repoCaps } from './vcs-ui'
 
@@ -121,13 +121,17 @@ export async function updateSubmodules(repo: RepoInfo, paths: string[], init: bo
   return startOp(repo.id, 'submodule', { paths, init })
 }
 
+/** Same gating as the commands: no running local mutation (and, for `op`, no running long op / stopped merge). */
+const mutationBusy = (id: string) => !!ui.mutation[id]
+const opBlocked = (id: string) => mutationBusy(id) || !!ui.ops[id] || !!repoOperation(id)
+
 export function submoduleMenuItems(repo: RepoInfo, s: Submodule): ContextMenuItem[] {
   const uninit = s.state === 'uninitialized'
   return [
     { label: t('gx.sub.open'), run: () => void openSubmodule(s), disabled: uninit },
     uninit
-      ? { label: t('gx.sub.init'), run: () => void updateSubmodules(repo, [s.path], true), separator: true }
-      : { label: t('gx.sub.update'), run: () => void updateSubmodules(repo, [s.path], false), separator: true },
+      ? { label: t('gx.sub.init'), run: () => void updateSubmodules(repo, [s.path], true), separator: true, disabled: opBlocked(repo.id) }
+      : { label: t('gx.sub.update'), run: () => void updateSubmodules(repo, [s.path], false), separator: true, disabled: opBlocked(repo.id) },
   ]
 }
 
@@ -195,7 +199,7 @@ async function forceRemoveWorktree(repo: RepoInfo, w: Worktree): Promise<boolean
 export function worktreeMenuItems(repo: RepoInfo, w: Worktree): ContextMenuItem[] {
   const own = isOwnWorktree(repo, w)
   const items: ContextMenuItem[] = [{ label: t('gx.wt.open'), run: () => void openWorktree(w), disabled: own }]
-  if (!w.main) items.push({ label: t('gx.wt.remove'), run: () => void removeWorktree(repo, w), danger: true, disabled: own, separator: true })
+  if (!w.main) items.push({ label: t('gx.wt.remove'), run: () => void removeWorktree(repo, w), danger: true, disabled: own || mutationBusy(repo.id), separator: true })
   return items
 }
 
@@ -231,9 +235,9 @@ export async function removeRemote(repo: RepoInfo, name: string): Promise<boolea
 
 export function remoteMenuItems(repo: RepoInfo, name: string): ContextMenuItem[] {
   return [
-    { label: t('gx.remote.edit'), run: () => openExtrasDialog({ repoId: repo.id, mode: 'remoteEdit', target: name }) },
-    { label: t('gx.remote.rename'), run: () => openExtrasDialog({ repoId: repo.id, mode: 'remoteRename', target: name }) },
-    { label: t('gx.remote.remove'), run: () => void removeRemote(repo, name), danger: true, separator: true },
+    { label: t('gx.remote.edit'), run: () => openExtrasDialog({ repoId: repo.id, mode: 'remoteEdit', target: name }), disabled: mutationBusy(repo.id) },
+    { label: t('gx.remote.rename'), run: () => openExtrasDialog({ repoId: repo.id, mode: 'remoteRename', target: name }), disabled: mutationBusy(repo.id) },
+    { label: t('gx.remote.remove'), run: () => void removeRemote(repo, name), danger: true, separator: true, disabled: mutationBusy(repo.id) },
   ]
 }
 
@@ -250,6 +254,7 @@ export function saveRemoteUrl(repo: RepoInfo, name: string, url: string, push: b
 // ---------------------------------------------------------------- LFS
 
 export function lfsPull(repo: RepoInfo): Promise<boolean> {
+  if (refuseDuringOperation(repo.id)) return Promise.resolve(false)
   return startOp(repo.id, 'lfs')
 }
 
@@ -267,7 +272,7 @@ export async function saveLfsTrack(repo: RepoInfo, pattern: string) {
 }
 
 export function lfsMenuItems(repo: RepoInfo, pattern: string): ContextMenuItem[] {
-  return [{ label: t('gx.lfs.untrack'), run: () => void lfsUntrack(repo, pattern) }]
+  return [{ label: t('gx.lfs.untrack'), run: () => void lfsUntrack(repo, pattern), disabled: mutationBusy(repo.id) }]
 }
 
 /** Whether the LFS commands make sense for the repo (git-lfs installed). */

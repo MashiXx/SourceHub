@@ -75,10 +75,6 @@ var (
 	retryDelay       = 150 * time.Millisecond
 )
 
-// cloneProtocols limits the transports of a clone, including its submodules
-// (blocks ext:: and other helpers a malicious .gitmodules could name).
-const cloneProtocols = "GIT_ALLOW_PROTOCOL=https:http:ssh:git:file"
-
 // Clone clones src into dir (absolute or relative; must not exist or be an
 // empty directory), reporting git's progress lines. recursive adds
 // --recurse-submodules.
@@ -114,12 +110,12 @@ func Clone(ctx context.Context, r execx.Runner, src, dir string, recursive bool,
 	default:
 		return err
 	}
-	args := withBase([]string{"clone", "--progress"})
+	args := withBase(append(protocolArgs(true), "clone", "--progress"))
 	if recursive {
 		args = append(args, "--recurse-submodules")
 	}
 	args = append(args, "--", strings.TrimSpace(src), abs)
-	r.Env = append(append([]string{}, r.Env...), cloneProtocols)
+	r = withProtocolEnv(r)
 	err = cloneStream(ctx, r, "", progress, args...)
 	if err == nil {
 		return nil
@@ -272,5 +268,35 @@ func Init(ctx context.Context, r execx.Runner, dir string) error {
 		return apperr.New("dir_not_empty", "dir", abs)
 	}
 	_, err = r.Run(ctx, "", withBase([]string{"init", "-q", "--", abs})...)
+	return err
+}
+
+var urlUserinfoRe = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^\s/?#@'"]*@`)
+
+// redactText removes user:password@ from every URL inside free text such as
+// git's stderr.
+func redactText(s string) string {
+	return urlUserinfoRe.ReplaceAllString(s, "$1")
+}
+
+// redactedErr carries a git failure whose text is safe to show: the cause is
+// kept for errors.Is/As but Error() has credentials in URLs removed.
+type redactedErr struct {
+	cause error
+	msg   string
+}
+
+func (e *redactedErr) Error() string { return e.msg }
+func (e *redactedErr) Unwrap() error { return e.cause }
+
+// redactErr returns err unchanged when its text holds no URL credentials.
+func redactErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	msg := err.Error()
+	if red := redactText(msg); red != msg {
+		return &redactedErr{cause: err, msg: red}
+	}
 	return err
 }

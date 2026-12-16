@@ -19,6 +19,10 @@ export function CancelClone():Promise<void>;
 
 export function CancelOp(arg1:string):Promise<void>;
 
+export function ChangelistAdd(arg1:string,arg2:string,arg3:Array<string>):Promise<void>;
+
+export function ChangelistRemove(arg1:string,arg2:Array<string>):Promise<void>;
+
 export function Checkout(arg1:string,arg2:string,arg3:string,arg4:string):Promise<app.RepoInfo>;
 
 export function CheckoutBranch(arg1:string,arg2:string):Promise<void>;
@@ -44,6 +48,8 @@ export function CreateTag(arg1:string,arg2:string,arg3:string,arg4:string):Promi
 export function CredentialInfo(arg1:string):Promise<app.CredentialInfo>;
 
 export function DeleteBranch(arg1:string,arg2:string,arg3:boolean):Promise<void>;
+
+export function DeleteProperty(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function DeleteTag(arg1:string,arg2:string):Promise<void>;
 
@@ -83,6 +89,8 @@ export function IgnoreFiles(arg1:string,arg2:Array<string>):Promise<void>;
 
 export function InitRepo(arg1:string):Promise<app.RepoInfo>;
 
+export function LockFiles(arg1:string,arg2:Array<string>,arg3:string,arg4:boolean):Promise<void>;
+
 export function Log(arg1:string,arg2:vcs.LogQuery):Promise<Array<vcs.Commit>>;
 
 export function Merge(arg1:string,arg2:string,arg3:vcs.MergeOptions):Promise<void>;
@@ -98,6 +106,8 @@ export function OpenRepo(arg1:string):Promise<app.RepoInfo>;
 export function OpenRepoAs(arg1:string,arg2:vcs.Kind):Promise<app.RepoInfo>;
 
 export function PickFolder():Promise<string>;
+
+export function Properties(arg1:string,arg2:string):Promise<Record<string, string>>;
 
 export function PushTag(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;
 
@@ -121,13 +131,21 @@ export function RestoreTabs():Promise<Array<app.RepoInfo>>;
 
 export function Revert(arg1:string,arg2:Array<string>):Promise<void>;
 
+export function SVNBranchTag(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
 export function SVNInfo():Promise<app.GitInfo>;
+
+export function SVNLayout(arg1:string):Promise<vcs.SVNLayout>;
+
+export function SVNMergePreview(arg1:string,arg2:string,arg3:string,arg4:string):Promise<Array<vcs.MergeEntry>>;
 
 export function SetCredentials(arg1:string,arg2:number,arg3:string,arg4:string):Promise<void>;
 
 export function SetGitHubSSH(arg1:boolean):Promise<void>;
 
 export function SetLanguage(arg1:string):Promise<void>;
+
+export function SetProperty(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
 export function SetTheme(arg1:string):Promise<void>;
 
@@ -149,6 +167,10 @@ export function StartPull(arg1:string,arg2:boolean):Promise<string>;
 
 export function StartPush(arg1:string,arg2:boolean):Promise<string>;
 
+export function StartSVNMerge(arg1:string,arg2:string,arg3:string,arg4:string):Promise<string>;
+
+export function StartSwitch(arg1:string,arg2:string,arg3:string):Promise<string>;
+
 export function StartUpdate(arg1:string,arg2:string):Promise<string>;
 
 export function StashApply(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;
@@ -162,6 +184,8 @@ export function StashList(arg1:string):Promise<Array<vcs.Stash>>;
 export function StashSave(arg1:string,arg2:string,arg3:boolean,arg4:boolean):Promise<void>;
 
 export function Status(arg1:string):Promise<vcs.Status>;
+
+export function UnlockFiles(arg1:string,arg2:Array<string>,arg3:boolean):Promise<void>;
 
 export function Unstage(arg1:string,arg2:Array<string>):Promise<void>;
 

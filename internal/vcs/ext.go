@@ -200,3 +200,72 @@ type FileOps interface {
 type Ignorer interface {
 	Ignore(ctx context.Context, paths []string) error
 }
+
+// SVNLayout describes where an SVN working copy sits in the repository. The
+// URLs of trunk/branches/tags are derived from the standard layout and are
+// empty when the working copy is not in one (Standard false).
+type SVNLayout struct {
+	RepoRoot    string `json:"repoRoot"`
+	URL         string `json:"url"`         // the working copy root's URL
+	RelativeURL string `json:"relativeUrl"` // e.g. "^/trunk"
+	Revision    int64  `json:"revision"`
+	Standard    bool   `json:"standard"`
+	// Kind is "trunk", "branch", "tag" or "" (not standard); Name the branch/tag name.
+	Kind        string `json:"kind"`
+	Name        string `json:"name"`
+	TrunkURL    string `json:"trunkUrl"`
+	BranchesURL string `json:"branchesUrl"`
+	TagsURL     string `json:"tagsUrl"`
+}
+
+// SVNBrancher copies and switches (Capabilities.SVNBranch).
+type SVNBrancher interface {
+	Layout(ctx context.Context) (SVNLayout, error)
+	// SVNBranchTag runs a server-side `svn copy srcURL dstURL -m message`
+	// (srcURL may carry an "@rev" peg). A non-empty message is required and
+	// an existing destination is refused with svn_dest_exists.
+	SVNBranchTag(ctx context.Context, srcURL, dstURL, message string) error
+	// Switch runs `svn switch`; rev "" = HEAD. Conflicts are postponed.
+	Switch(ctx context.Context, url, rev string, progress func(string)) error
+}
+
+// MergeEntry is one line of `svn merge` output: Action (U, A, D, C, G, E, R,
+// M, ...), Props (the property column) and the path as svn printed it.
+type MergeEntry struct {
+	Action string `json:"action"`
+	Props  string `json:"props"`
+	Path   string `json:"path"`
+}
+
+// SVNMerger merges into the working copy (Capabilities.SVNMerge). With dryRun
+// nothing in the working copy changes and the entries are the preview.
+// Conflicts are postponed: they appear in Status.
+type SVNMerger interface {
+	// MergeRange merges revs: "100:120" (a range) or "-c 105,107" (changes).
+	MergeRange(ctx context.Context, srcURL, revs string, dryRun bool, progress func(string)) ([]MergeEntry, error)
+	// MergeAuto merges everything not yet merged from srcURL (svn >= 1.8
+	// automatic merge; it also covers the old "reintegrate").
+	MergeAuto(ctx context.Context, srcURL string, dryRun bool, progress func(string)) ([]MergeEntry, error)
+}
+
+// Locker locks and unlocks files (Capabilities.Locks).
+type Locker interface {
+	// Lock takes the lock; steal breaks another user's lock.
+	Lock(ctx context.Context, paths []string, message string, steal bool) error
+	// Unlock releases; force breaks a lock held by someone else.
+	Unlock(ctx context.Context, paths []string, force bool) error
+}
+
+// Changelister groups files into named changelists (Capabilities.Changelists).
+type Changelister interface {
+	ChangelistAdd(ctx context.Context, name string, paths []string) error
+	ChangelistRemove(ctx context.Context, paths []string) error
+}
+
+// PropertyEditor reads and writes versioned properties (Capabilities.Properties).
+// path "" or "." is the working copy root.
+type PropertyEditor interface {
+	Properties(ctx context.Context, path string) (map[string]string, error)
+	SetProperty(ctx context.Context, path, name, value string) error
+	DeleteProperty(ctx context.Context, path, name string) error
+}

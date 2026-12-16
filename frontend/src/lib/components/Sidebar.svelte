@@ -9,6 +9,7 @@
   import { slideT } from '../motion'
   import ContextMenu, { type ContextMenuItem } from './ContextMenu.svelte'
   import { checkoutBranch, openRefDialog, refMenuItems } from '../ref-actions.svelte'
+  import { branchUrl, loadLayout, openSvnDialog, startSwitchTo, svnLayouts, svnRefItems } from '../svn-ops.svelte'
   import { openStashDialog, showStash, stashMenuItems, stashState, stashTitle } from '../stash.svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
@@ -39,6 +40,7 @@
       loaded = true
       return
     }
+    if (repoCaps(repo).svnBranch) void loadLayout(id)
     withAuthRetry(id, () => api.branches(id), { background: true })
       .then((list) => {
         if (my !== seq) return
@@ -137,6 +139,8 @@
   const remote = $derived(branches.filter((b) => b.remote))
   const tags = $derived(branches.filter((b) => b.tag))
   const caps = $derived(repoCaps(repo))
+  const svn = $derived(repoKind(repo) === 'svn')
+  const layout = $derived(svnLayouts[repo.id] ?? null)
   /** SVN has no remotes; repos without branch support show no ref sections at all. */
   const showRemotes = $derived(repoKind(repo) !== 'svn' || remote.length > 0)
   const allSections = $derived([
@@ -156,7 +160,7 @@
   let ctx = $state<{ x: number; y: number; items: ContextMenuItem[]; label: string; from: HTMLElement } | null>(null)
 
   function openRefMenu(e: MouseEvent | KeyboardEvent, b: Branch, el: HTMLElement) {
-    const items = refMenuItems(repo, b, branches)
+    const items = svn ? svnRefItems(repo, b, layout) : refMenuItems(repo, b, branches)
     if (!items.length) return
     e.preventDefault()
     e.stopPropagation()
@@ -176,6 +180,10 @@
     const items: ContextMenuItem[] = []
     if (key === 'branches' && caps.branchOps)
       items.push({ label: t('refs.newBranch'), run: () => openRefDialog({ repoId: repo.id, mode: 'branch', target: '' }) })
+    if (key === 'branches' && caps.svnBranch)
+      items.push({ label: t('svn.sidebar.newBranch'), run: () => openSvnDialog({ repoId: repo.id, mode: 'branch' }) })
+    if (key === 'tags' && caps.svnBranch)
+      items.push({ label: t('svn.sidebar.newTag'), run: () => openSvnDialog({ repoId: repo.id, mode: 'tag' }) })
     if (key === 'stashes' && caps.stash) items.push({ label: t('cmd.repo.stash'), run: () => openStashDialog(repo.id) })
     if (key === 'tags' && caps.tags) items.push({ label: t('refs.newTag'), run: () => openRefDialog({ repoId: repo.id, mode: 'tag', target: '' }) })
     if (!items.length) return
@@ -189,7 +197,16 @@
     else if (e.key === 'Enter' && !b.tag && caps.branchOps) {
       e.preventDefault()
       void checkoutBranch(repo, b)
+    } else if (e.key === 'Enter' && svn) {
+      e.preventDefault()
+      switchTo(b)
     }
+  }
+
+  /** SVN: switch the working copy to a listed branch / tag / trunk (standard layout only). */
+  function switchTo(b: Branch) {
+    const url = branchUrl(layout, b)
+    if (url && !b.current && caps.svnBranch) void startSwitchTo(repo, url)
   }
 
   function toggle(key: string) {
@@ -214,11 +231,11 @@
         class="row text-left {b.current ? 'current' : ''}"
         style="padding-left: {pad(depth) + 16}px"
         title={b.upstream ? `${b.name} → ${b.upstream}` : b.name}
-        aria-haspopup={caps.branchOps || caps.tags ? 'menu' : undefined}
+        aria-haspopup={caps.branchOps || caps.tags || caps.svnBranch ? 'menu' : undefined}
         aria-keyshortcuts="Shift+F10"
         oncontextmenu={(e) => openRefMenu(e, b, e.currentTarget as HTMLElement)}
         onkeydown={(e) => refKey(e, b)}
-        ondblclick={() => !b.tag && caps.branchOps && void checkoutBranch(repo, b)}
+        ondblclick={() => (svn ? switchTo(b) : !b.tag && caps.branchOps && void checkoutBranch(repo, b))}
       >
         {#if section === 'tags'}
           <Tag size={14} class="shrink-0 text-muted" />
@@ -297,6 +314,9 @@
         </div>
       {/if}
     {/each}
+    {#if svn && layout && !layout.standard && loaded}
+      <div class="px-3 pt-2 text-[12px] italic text-muted" data-testid="svn-nonstandard-note">{t('svn.sidebar.nonStandard')}</div>
+    {/if}
     {#if caps.stash}
       {@const open = !collapsed.has('sec:stashes')}
       <button

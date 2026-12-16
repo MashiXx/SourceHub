@@ -5,6 +5,12 @@
 // internal/ has an entry here.
 export const errorMessages: { vi: Record<string, string>; en: Record<string, string> } = {
   vi: {
+    'err.svn_dest_exists': 'Đích đã tồn tại: {url}',
+    'err.svn_invalid_merge_range': 'Khoảng revision không hợp lệ: {revs}',
+    'err.svn_merge_mixed_revision': 'Bản làm việc có nhiều revision khác nhau — hãy cập nhật (Update) rồi thử lại',
+    'err.svn_invalid_property': 'Tên thuộc tính không hợp lệ: {name}',
+    'err.svn_invalid_changelist': 'Tên changelist không hợp lệ: {name}',
+    'err.svn_already_locked': 'Tệp đang bị người khác khóa — hãy giành khóa nếu thật sự cần',
     // app
     'err.repo_not_open': 'Repo chưa được mở',
     'err.app_not_ready': 'Ứng dụng chưa sẵn sàng',
@@ -137,6 +143,12 @@ export const errorMessages: { vi: Record<string, string>; en: Record<string, str
       "Không commit được đúng các mục đã chọn: '{path}' cần commit cùng {count} mục chưa chọn ({list}). Hãy chọn thêm các mục đó hoặc bỏ chọn '{path}'. Chưa có gì được commit",
   },
   en: {
+    'err.svn_dest_exists': 'The destination already exists: {url}',
+    'err.svn_invalid_merge_range': 'Invalid revision range: {revs}',
+    'err.svn_merge_mixed_revision': 'The working copy has mixed revisions — update it and try again',
+    'err.svn_invalid_property': 'Invalid property name: {name}',
+    'err.svn_invalid_changelist': 'Invalid changelist name: {name}',
+    'err.svn_already_locked': 'The file is locked by someone else — steal the lock only if you really need to',
     // app
     'err.repo_not_open': 'Repository is not open',
     'err.app_not_ready': 'The app is not ready yet',

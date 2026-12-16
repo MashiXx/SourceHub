@@ -41,17 +41,20 @@ type Repo struct {
 	pwOnce  sync.Once
 	pwStdin bool // svn ≥ 1.10: password via --password-from-stdin
 
-	mu        sync.Mutex
-	selected  map[string]uint64 // virtual staging: slash-separated path → version (selGen when marked)
-	selGen    uint64            // selection generation: bumped by every selection change
-	wcGen     uint64            // repo-state generation: bumped when a WC write job starts and ends
-	wcActive  int               // WC write jobs running (see write)
-	behind    int               // from the last Fetch (check for updates)
-	user      string
-	pass      string
-	commitRev int64 // newest revision committed through this Repo (mixed-revision WC)
-	repoURL   string
-	log       logCache
+	mu       sync.Mutex
+	selected map[string]uint64 // virtual staging: slash-separated path → version (selGen when marked)
+	selGen   uint64            // selection generation: bumped by every selection change
+	wcGen    uint64            // repo-state generation: bumped when a WC write job starts and ends
+	wcActive int               // WC write jobs running (see write)
+	behind   int               // from the last Fetch (check for updates)
+	// remoteLocks: repository locks (path → owner) of items this working copy
+	// does not hold the token of, as the last Fetch (`status -u`) saw them.
+	remoteLocks map[string]string
+	user        string
+	pass        string
+	commitRev   int64 // newest revision committed through this Repo (mixed-revision WC)
+	repoURL     string
+	log         logCache
 	// beforePrune, when set (tests only), runs in Status after the snapshot
 	// and before the selection-prune decision.
 	beforePrune func()
@@ -63,6 +66,12 @@ var (
 	_ vcs.Resolver         = (*Repo)(nil)
 	_ vcs.Cleaner          = (*Repo)(nil)
 	_ vcs.CredentialSetter = (*Repo)(nil)
+	_ vcs.SVNBrancher      = (*Repo)(nil)
+	_ vcs.SVNMerger        = (*Repo)(nil)
+	_ vcs.Locker           = (*Repo)(nil)
+	_ vcs.Changelister     = (*Repo)(nil)
+	_ vcs.PropertyEditor   = (*Repo)(nil)
+	_ vcs.Ignorer          = (*Repo)(nil)
 )
 
 // NewRunner returns a Runner for the svn binary with a C locale, so messages
@@ -86,7 +95,8 @@ func (r *Repo) Capabilities() vcs.Capabilities {
 	return vcs.Capabilities{
 		Staging: true, VirtualStaging: true,
 		Fetch: true, Branches: true, Cleanup: true, Resolve: true, Conflicts3: true, Blame: true, FileHistory: true,
-		FileOps: true, UpdateToRev: true,
+		FileOps: true, UpdateToRev: true, Ignore: true,
+		SVNBranch: true, SVNMerge: true, Locks: true, Changelists: true, Properties: true,
 	}
 }
 

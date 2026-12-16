@@ -12,11 +12,16 @@ async function openSvn(page: Page, query = '') {
 }
 
 test.describe('file operations', () => {
-  test('SVN: Add on an untracked file; no Ignore entry', async ({ page }) => {
+  test('SVN: Add on an untracked file; Ignore goes to svn:ignore, not .gitignore', async ({ page }) => {
     const errors = await openSvn(page)
-    await spy(page, ['AddFiles'])
+    await spy(page, ['AddFiles', 'IgnoreFiles'])
     await row(page, /notes\.txt/).click({ button: 'right' })
-    await expect(page.getByRole('menuitem', { name: /^Ignore/ })).toHaveCount(0)
+    await expect(page.getByRole('menuitem', { name: 'Ignore (add to .gitignore)' })).toHaveCount(0)
+    await page.getByRole('menuitem', { name: 'Ignore (add to svn:ignore)' }).click()
+    const [ign] = await waitCalls(page, 'IgnoreFiles')
+    expect(ign).toEqual([SVN, ['notes.txt']])
+    await expect(page.locator('[data-mutation]')).toHaveCount(0) // the row menu is empty while a mutation runs
+    await row(page, /notes\.txt/).click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Add to SVN (svn add)' }).click()
     const [args] = await waitCalls(page, 'AddFiles')
     expect(args).toEqual([SVN, ['notes.txt']])

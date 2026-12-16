@@ -18,11 +18,13 @@ function split(p: string): [dir: string, name: string] {
  * Accessible name of a file option: "<name>, <status>, in <dir>[, renamed from <old path>][, <problem>]".
  * The visible status badge is aria-hidden, so the status must be part of the name.
  */
-export function fileAccessibleName(f: { path: string; kind: FileChange['kind'] | string; oldPath?: string }, problem?: string): string {
+export function fileAccessibleName(f: { path: string; kind: FileChange['kind'] | string; oldPath?: string; lockOwner?: string; changelist?: string }, problem?: string): string {
   const [dir, name] = split(f.path)
   const parts = [name, statusWord(f.kind)]
   if (dir) parts.push(t('fileList.inDir', { dir }))
   if (f.oldPath) parts.push(t(f.kind === 'copied' ? 'fileList.copiedFrom' : 'fileList.renamedFrom', { path: f.oldPath }))
+  if (f.lockOwner) parts.push(t('svn.lock.badge', { owner: f.lockOwner }))
+  if (f.changelist) parts.push(t('svn.changelist.badge', { name: f.changelist }))
   if (problem) parts.push(problem)
   return parts.join(', ')
 }

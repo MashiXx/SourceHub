@@ -18,6 +18,9 @@
   import BranchDialog from './lib/components/BranchDialog.svelte'
   import FileOpsDialog from './lib/components/FileOpsDialog.svelte'
   import { fileDialog } from './lib/file-ops.svelte'
+  import SvnDialog from './lib/components/SvnDialog.svelte'
+  import PropsDialog from './lib/components/PropsDialog.svelte'
+  import { svnDialog } from './lib/svn-ops.svelte'
   import { refDialog } from './lib/ref-actions.svelte'
   import StashDialog from './lib/components/StashDialog.svelte'
   import { stashState } from './lib/stash.svelte'
@@ -50,7 +53,7 @@
   host.showActivity = () => (modal = 'activity')
   let paletteMode = $state<'commands' | 'branches' | null>(null)
   host.showPalette = (m = 'commands') => (paletteMode = m)
-  host.modalOpen = () => modal !== null || paletteMode !== null || commitReview.repoId !== null || signIn.current !== null || refDialog.current !== null || stashState.dialog !== null || historyDialog.current !== null
+  host.modalOpen = () => modal !== null || paletteMode !== null || commitReview.repoId !== null || signIn.current !== null || refDialog.current !== null || svnDialog.current !== null || stashState.dialog !== null || historyDialog.current !== null
 
   applyStoredZoom()
 
@@ -104,6 +107,10 @@
 {#if fileDialog.current}
   {@const fr = ui.tabs.find((r) => r.id === fileDialog.current?.repoId)}
   {#if fr}{#key fileDialog.current}<FileOpsDialog repo={fr} request={fileDialog.current} onclose={() => (fileDialog.current = null)} />{/key}{/if}
+{/if}
+{#if svnDialog.current}
+  {@const vr = ui.tabs.find((r) => r.id === svnDialog.current?.repoId)}
+  {#if vr}{#key svnDialog.current}{#if svnDialog.current.mode === 'props'}<PropsDialog repo={vr} request={svnDialog.current} onclose={() => (svnDialog.current = null)} />{:else}<SvnDialog repo={vr} request={svnDialog.current} onclose={() => (svnDialog.current = null)} />{/if}{/key}{/if}
 {/if}
 {#if historyDialog.current}
   {@const hr = ui.tabs.find((r) => r.id === historyDialog.current?.repoId)}

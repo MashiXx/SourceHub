@@ -25,10 +25,13 @@
   import { discardPaths, nextSelection, pathSummary, revalidateDiscard } from './changes-logic'
   import { saveSelection, savedSelection } from './changes-store'
   import { errorCode, errorParams, t, tn, translateError } from '../i18n/index.svelte'
-  import { EyeOff, LoaderCircle, TriangleAlert } from '@lucide/svelte'
+  import { EyeOff, Lock, LoaderCircle, TriangleAlert } from '@lucide/svelte'
   import { repoCaps, resolvablePaths, vcsLabels } from '../vcs-ui'
   import { openConflict } from '../merge-editor.svelte'
   import { fileOpsItems } from '../file-ops.svelte'
+  import { unlockFiles } from '../svn-ops.svelte'
+  import { baseName, dirName } from '../format'
+  import { orderByChangelist } from '../svn-ops-logic'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -39,6 +42,10 @@
   const L = $derived(vcsLabels(repo))
   const unstaged = $derived(status?.unstaged ?? [])
   const staged = $derived(status?.staged ?? [])
+  /** SVN: unstaged files ordered by changelist, so the list can show one header per changelist. */
+  const unstagedShown = $derived(repoCaps(repo).changelists ? orderByChangelist(unstaged) : unstaged)
+  const locks = $derived(status?.locks ?? [])
+  let locksOpen = $state(true)
   const statusError = $derived(ui.statusError[repo.id] ?? '')
   const watchError = $derived(ui.watchError[repo.id] ?? '')
   /** Watcher state for the header: off (failed), limited (degraded) or unknown (health check failed). */
@@ -365,6 +372,39 @@
             >
           </div>
         {/if}
+        {#if locks.length}
+          <div class="shrink-0 border-b border-line bg-surface-2" data-testid="locks-panel">
+            <button
+              type="button"
+              class="flex h-7 w-full items-center gap-2 px-3 text-left text-[12px] font-medium text-fg hover:bg-hover"
+              aria-expanded={locksOpen}
+              onclick={() => (locksOpen = !locksOpen)}
+            >
+              <Lock size={13} class="shrink-0 text-muted" aria-hidden="true" />{t('svn.locks.title')}
+              <span class="font-normal text-muted tabular-nums">{locks.length}</span>
+            </button>
+            {#if locksOpen}
+              <ul class="max-h-24 overflow-auto pb-1" aria-label={t('svn.locks.listLabel')}>
+                {#each locks as l (l.path)}
+                  <li class="flex h-6 items-center gap-2 pl-6 pr-1.5 text-[12px]" data-lock-path={l.path}>
+                    <span class="min-w-0 truncate"><span class="text-fg">{baseName(l.path)}</span> <span class="text-muted">{dirName(l.path)}</span></span>
+                    <span class="ml-auto shrink-0 text-muted">{l.mine ? t('svn.locks.mine') : t('svn.locks.by', { owner: l.owner })}</span>
+                    {#if repoCaps(repo).locks}
+                      <button
+                        type="button"
+                        class="h-5 shrink-0 rounded-[5px] px-2 text-[12px] font-medium text-accent hover:bg-hover disabled:opacity-50"
+                        disabled={busy}
+                        aria-label={t('svn.locks.unlockNamed', { path: l.path })}
+                        onclick={() => void unlockFiles(repo, [l.path])}>{t('svn.locks.unlock')}</button
+                      >
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+              <p class="px-6 pb-1.5 text-[11px] text-muted">{t('svn.locks.hint')}</p>
+            {/if}
+          </div>
+        {/if}
         <div class="min-h-0 flex-1">
           <SplitPane name="changes-left" direction="v" initial={260} min={84}>
             {#snippet a()}
@@ -378,7 +418,9 @@
                   {:else}
                     <FileList
                       {repo}
-                      files={unstaged}
+                      files={unstagedShown}
+                      groups={repoCaps(repo).changelists}
+                      onGroup={stage}
                       label={t(L.unstagedList)}
                       selected={sel && !sel.staged ? sel.path : null}
                       onSelect={(f) => (sel = { path: f.path, staged: false })}

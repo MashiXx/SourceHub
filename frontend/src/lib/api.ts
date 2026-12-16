@@ -18,13 +18,16 @@ export type GitHubRepo = github.Repo
 export type GitHubAccount = github.Account
 export type GitHubState = app.GitHubState
 export type GitHubRepoList = app.GitHubRepoList
+export type SVNLayout = vcs.SVNLayout
+export type MergeEntry = vcs.MergeEntry
+export type FileLock = vcs.FileLock
 export type ConflictSides = vcs.ConflictSides
 export type BlameLine = vcs.BlameLine
 export type ConflictSide = 'ours' | 'theirs'
 export type ChangeKind =
   | 'modified' | 'added' | 'deleted' | 'renamed' | 'copied' | 'typechange' | 'untracked' | 'conflicted'
 
-export type OpKind = 'fetch' | 'pull' | 'push' | 'update'
+export type OpKind = 'fetch' | 'pull' | 'push' | 'update' | 'switch' | 'merge'
 export type ResetMode = 'soft' | 'mixed' | 'hard'
 export interface OpProgress { opId: string; repoId: string; line: string }
 /** `repo` is set when a repo-less op (clone, kind "clone", repoId "") opened a repository. */
@@ -136,6 +139,20 @@ export const api = {
   /** Rename/move; the backend validates the target (empty, outside the repo, already exists, …). */
   moveFile: (id: string, from: string, to: string) => App.MoveFile(id, from, to),
   ignoreFiles: (id: string, paths: string[]) => App.IgnoreFiles(id, paths),
+  // SVN phase 3: branch/tag copy, switch, merge, locks, changelists, properties (caps.svnBranch / svnMerge / locks / changelists / properties).
+  svnLayout: (id: string) => App.SVNLayout(id),
+  svnBranchTag: (id: string, src: string, dst: string, message: string) => App.SVNBranchTag(id, src, dst, message),
+  startSwitch: (id: string, url: string, rev: string) => App.StartSwitch(id, url, rev),
+  /** Dry run: what a merge would do (mode "range" with revs, or "auto"); changes nothing. */
+  svnMergePreview: (id: string, src: string, mode: 'range' | 'auto', revs: string) => App.SVNMergePreview(id, src, mode, revs),
+  startSvnMerge: (id: string, src: string, mode: 'range' | 'auto', revs: string) => App.StartSVNMerge(id, src, mode, revs),
+  lockFiles: (id: string, paths: string[], message: string, steal: boolean) => App.LockFiles(id, paths, message, steal),
+  unlockFiles: (id: string, paths: string[], force: boolean) => App.UnlockFiles(id, paths, force),
+  changelistAdd: (id: string, name: string, paths: string[]) => App.ChangelistAdd(id, name, paths),
+  changelistRemove: (id: string, paths: string[]) => App.ChangelistRemove(id, paths),
+  properties: (id: string, path: string) => App.Properties(id, path) as Promise<Record<string, string>>,
+  setProperty: (id: string, path: string, name: string, value: string) => App.SetProperty(id, path, name, value),
+  deleteProperty: (id: string, path: string, name: string) => App.DeleteProperty(id, path, name),
   cancelOp: (opId: string) => App.CancelOp(opId),
   // SVN
   svnInfo: () => App.SVNInfo(),

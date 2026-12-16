@@ -16,8 +16,8 @@ import { mockDiffs } from './dev-mock-data'
 
 const q = new URLSearchParams(location.search)
 const now = Math.floor(Date.now() / 1000)
-const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false, lineStaging: true, historyEdit: true, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: false, ignore: true }
-const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false, historyEdit: false, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: true, ignore: false }
+const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false, lineStaging: true, historyEdit: true, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: false, ignore: true, svnBranch: false, svnMerge: false, locks: false, changelists: false, properties: false }
+const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false, historyEdit: false, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: true, ignore: true, svnBranch: true, svnMerge: true, locks: true, changelists: true, properties: true }
 const SVN_ID = 'd:/work/legacy-svn'
 
 const repos: Record<string, any> = {
@@ -47,8 +47,19 @@ const statuses: Record<string, any> = {
     branch: 'trunk', upstream: '', headShort: 'r1287', detached: false, noCommits: false, ahead: 0, behind: 2,
     staged: [fc('src/main.c', 'modified', true)],
     unstaged: [fc('src/config.h', 'conflicted', false), fc('docs/README.txt', 'modified', false), fc('notes.txt', 'untracked', false)],
+    locks: [],
   },
 }
+// ?svnext: the SVN repo has a changelist, a lock of its own and one held by someone else.
+if (q.has('svnext')) {
+  const s = statuses[SVN_ID]
+  s.unstaged.push({ ...fc('src/util.c', 'modified', false), changelist: 'refactor' }, { ...fc('src/util.h', 'modified', false), changelist: 'refactor' })
+  s.staged[0].lockOwner = 'you'
+  s.locks = [{ path: 'src/main.c', owner: 'you', mine: true }, { path: 'assets/logo.psd', owner: 'alice', mine: false }]
+}
+const svnProps: Record<string, Record<string, string>> = { 'src/main.c': { 'svn:eol-style': 'native' }, '': { 'svn:ignore': '*.o\nbuild\n' } }
+const svnRepoUrl = 'https://svn.example.com/repo'
+const svnFiles = (id: string) => [...(statuses[id]?.staged ?? []), ...(statuses[id]?.unstaged ?? [])]
 
 const br = (name: string, o: Partial<{ remote: boolean; current: boolean; tag: boolean; upstream: string }> = {}) => ({
   name, upstream: o.upstream ?? '', hash: 'abc1234', remote: !!o.remote, current: !!o.current, tag: !!o.tag,
@@ -84,7 +95,7 @@ const stashes: Record<string, any[]> = {
 }
 const stashRefs = (id: string) => (stashes[id] ??= []).forEach((s, i) => { s.index = i; s.ref = `stash@{${i}}` })
 for (const id of Object.keys(stashes)) stashRefs(id)
-const mock = { historyCalls: [] as string[], stashStaleDone: false, tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[], conflictCalls: [] as any[], fileCalls: [] as { kind: string; id: string; paths?: string[]; from?: string; to?: string; keepLocal?: boolean; rev?: string }[] }
+const mock = { historyCalls: [] as string[], stashStaleDone: false, tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[], conflictCalls: [] as any[], svnCalls: [] as { kind: string; id: string; [k: string]: any }[], fileCalls: [] as { kind: string; id: string; paths?: string[]; from?: string; to?: string; keepLocal?: boolean; rev?: string }[] }
 ;(window as any).__mock = mock
 
 let theme = q.get('theme') || 'system'
@@ -111,7 +122,7 @@ const changed = (repoId: string, refs: boolean) => setTimeout(() => emit('repo:c
 let opSeq = 0
 const running = new Map<string, { opId: string; kind: string }>() // repoId → active op
 const opTimers = new Map<string, ReturnType<typeof setTimeout>[]>()
-function startOp(repoId: string, kind: 'fetch' | 'pull' | 'push' | 'update'): Promise<string> {
+function startOp(repoId: string, kind: 'fetch' | 'pull' | 'push' | 'update' | 'switch' | 'merge'): Promise<string> {
   if (!repos[repoId]) {
     const opId = `op-${++opSeq}`
     setTimeout(() => emit('op:done', { opId, repoId, kind, error: appErr('repo_not_open') }), 0)
@@ -136,6 +147,7 @@ function finishOp(repoId: string, kind: string, opId: string, error: string) {
   opTimers.delete(opId)
   if (running.get(repoId)?.opId !== opId) return
   running.delete(repoId)
+  if (!error && kind === 'switch' && statuses[repoId]) statuses[repoId].branch = mock.svnCalls.filter((c) => c.kind === 'switch').pop()?.url?.split('/').pop() ?? statuses[repoId].branch
   if (!error && (kind === 'pull' || kind === 'update') && statuses[repoId] && repos[repoId]?.kind === 'svn') statuses[repoId].behind = 0
   emit('op:done', { opId, repoId, kind, error })
   changed(repoId, true)
@@ -551,6 +563,82 @@ const App = {
   MoveFile: (id: string, from: string, to: string) => {
     mock.fileCalls.push({ kind: 'move', id, from, to })
     if (to.endsWith('existing.txt')) return reject('move_target_exists', { path: to })
+    changed(id, false)
+    return delay(undefined)
+  },
+  // SVN phase 3: branch/tag copy, switch, merge, locks, changelists, properties (calls recorded in __mock.svnCalls).
+  SVNLayout: (id: string) => {
+    if (repos[id]?.kind !== 'svn') return reject('unsupported')
+    const std = !q.has('svnnonstandard')
+    return delay({
+      repoRoot: svnRepoUrl, url: `${svnRepoUrl}/trunk`, relativeUrl: '^/trunk', revision: 1287, standard: std, kind: std ? 'trunk' : '', name: std ? 'trunk' : '',
+      trunkUrl: std ? `${svnRepoUrl}/trunk` : '', branchesUrl: std ? `${svnRepoUrl}/branches` : '', tagsUrl: std ? `${svnRepoUrl}/tags` : '',
+    })
+  },
+  SVNBranchTag: (id: string, src: string, dst: string, message: string) => {
+    mock.svnCalls.push({ kind: 'copy', id, src, dst, message })
+    if (!message.trim()) return reject('empty_commit_message')
+    if (dst.endsWith('/existing')) return reject('svn_dest_exists', { url: dst })
+    changed(id, true)
+    return delay(undefined)
+  },
+  StartSwitch: (id: string, url: string, rev: string) => {
+    mock.svnCalls.push({ kind: 'switch', id, url, rev })
+    return startOp(id, 'switch')
+  },
+  SVNMergePreview: (id: string, src: string, mode: string, revs: string) => {
+    mock.svnCalls.push({ kind: 'preview', id, src, mode, revs })
+    if (src.endsWith('/bad')) return reject('svn_merge_mixed_revision')
+    if (src.endsWith('/empty')) return delay([])
+    return delay([{ action: 'U', props: '', path: 'src/main.c' }, { action: 'A', props: '', path: 'src/new.c' }, { action: 'C', props: '', path: 'src/config.h' }])
+  },
+  StartSVNMerge: (id: string, src: string, mode: string, revs: string) => {
+    mock.svnCalls.push({ kind: 'merge', id, src, mode, revs })
+    return startOp(id, 'merge')
+  },
+  LockFiles: (id: string, paths: string[], message: string, steal: boolean) => {
+    mock.svnCalls.push({ kind: 'lock', id, paths, message, steal })
+    const s = statuses[id]
+    if (s) for (const p of paths) {
+      s.locks = (s.locks ?? []).filter((l: any) => l.path !== p).concat({ path: p, owner: 'you', mine: true })
+      for (const f of svnFiles(id)) if (f.path === p) f.lockOwner = 'you'
+    }
+    changed(id, false)
+    return delay(undefined)
+  },
+  UnlockFiles: (id: string, paths: string[], force: boolean) => {
+    mock.svnCalls.push({ kind: 'unlock', id, paths, force })
+    const s = statuses[id]
+    if (s) for (const p of paths) {
+      s.locks = (s.locks ?? []).filter((l: any) => l.path !== p)
+      for (const f of svnFiles(id)) if (f.path === p) f.lockOwner = ''
+    }
+    changed(id, false)
+    return delay(undefined)
+  },
+  ChangelistAdd: (id: string, name: string, paths: string[]) => {
+    mock.svnCalls.push({ kind: 'cl-add', id, name, paths })
+    for (const f of svnFiles(id)) if (paths.includes(f.path)) f.changelist = name
+    changed(id, false)
+    return delay(undefined)
+  },
+  ChangelistRemove: (id: string, paths: string[]) => {
+    mock.svnCalls.push({ kind: 'cl-remove', id, paths })
+    for (const f of svnFiles(id)) if (paths.includes(f.path)) f.changelist = ''
+    changed(id, false)
+    return delay(undefined)
+  },
+  Properties: (id: string, path: string) => delay(clone(svnProps[path === '.' ? '' : path] ?? {})),
+  SetProperty: (id: string, path: string, name: string, value: string) => {
+    mock.svnCalls.push({ kind: 'propset', id, path, name, value })
+    if (name === 'svn:bad') return reject('svn_invalid_property', { name })
+    ;(svnProps[path] ??= {})[name] = value
+    changed(id, false)
+    return delay(undefined)
+  },
+  DeleteProperty: (id: string, path: string, name: string) => {
+    mock.svnCalls.push({ kind: 'propdel', id, path, name })
+    delete svnProps[path]?.[name]
     changed(id, false)
     return delay(undefined)
   },

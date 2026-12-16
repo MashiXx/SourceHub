@@ -66,12 +66,26 @@ func parseInfo(out []byte) ([]xInfoEntry, error) {
 
 type xStatus struct {
 	Targets []xTarget `xml:"target"`
+	// Changelists are siblings of the targets: svn prints the entries that
+	// belong to a changelist grouped after all targets.
+	Changelists []xChangelist `xml:"changelist"`
 }
 
 type xTarget struct {
 	Path    string       `xml:"path,attr"`
 	Entries []xEntry     `xml:"entry"`
 	Against *xRevisionAt `xml:"against"`
+}
+
+// xChangelist groups the entries of one changelist (svn prints them after the
+// target's ungrouped entries).
+type xChangelist struct {
+	Name    string   `xml:"name,attr"`
+	Entries []xEntry `xml:"entry"`
+}
+
+type xLock struct {
+	Owner string `xml:"owner"`
 }
 
 type xRevisionAt struct {
@@ -92,16 +106,22 @@ type xWCStatus struct {
 	Copied         string `xml:"copied,attr"`
 	MovedFrom      string `xml:"moved-from,attr"`
 	MovedTo        string `xml:"moved-to,attr"`
+	Lock           *xLock `xml:"lock"`
 }
 
 // statusEntry is one changed path of `svn status`.
 type statusEntry struct {
-	Path      string // slash-separated, relative to the WC root
-	Item      string // svn's item state, e.g. "modified", "missing"
-	Props     string
-	Conflict  bool   // text, property or tree conflict
-	MovedFrom string // slash-separated, relative to the WC root
-	MovedTo   string
+	Path       string // slash-separated, relative to the WC root
+	Item       string // svn's item state, e.g. "modified", "missing"
+	Props      string
+	Conflict   bool   // text, property or tree conflict
+	MovedFrom  string // slash-separated, relative to the WC root
+	MovedTo    string
+	Changelist string
+	// LockOwner: owner of the lock this working copy holds (WC lock token);
+	// ReposLockOwner: owner of the repository's lock (status -u only).
+	LockOwner      string
+	ReposLockOwner string
 	// ReposChanged: with -u, the item is out of date (repos-status not "none").
 	ReposChanged bool
 	// Collapsed: why an unversioned directory is listed as one entry instead
@@ -115,18 +135,41 @@ func parseStatus(out []byte) ([]statusEntry, error) {
 		return nil, xmlErr("status", err)
 	}
 	var res []statusEntry
+	type grouped struct {
+		e  xEntry
+		cl string
+	}
+	var all []grouped
 	for _, t := range x.Targets {
 		for _, e := range t.Entries {
+			all = append(all, grouped{e, ""})
+		}
+	}
+	for _, c := range x.Changelists {
+		for _, e := range c.Entries {
+			all = append(all, grouped{e, c.Name})
+		}
+	}
+	{
+		for _, g := range all {
+			e := g.e
 			p := cleanRel(e.Path)
 			se := statusEntry{
-				Path:      p,
-				Item:      e.WC.Item,
-				Props:     e.WC.Props,
-				Conflict:  e.WC.Item == "conflicted" || e.WC.Props == "conflicted" || e.WC.TreeConflicted == "true",
-				MovedFrom: cleanRel(e.WC.MovedFrom),
-				MovedTo:   cleanRel(e.WC.MovedTo),
+				Changelist: g.cl,
+				Path:       p,
+				Item:       e.WC.Item,
+				Props:      e.WC.Props,
+				Conflict:   e.WC.Item == "conflicted" || e.WC.Props == "conflicted" || e.WC.TreeConflicted == "true",
+				MovedFrom:  cleanRel(e.WC.MovedFrom),
+				MovedTo:    cleanRel(e.WC.MovedTo),
+			}
+			if e.WC.Lock != nil {
+				se.LockOwner = e.WC.Lock.Owner
 			}
 			if e.Repos != nil {
+				if e.Repos.Lock != nil {
+					se.ReposLockOwner = e.Repos.Lock.Owner
+				}
 				se.ReposChanged = (e.Repos.Item != "" && e.Repos.Item != "none") ||
 					(e.Repos.Props != "" && e.Repos.Props != "none")
 			}

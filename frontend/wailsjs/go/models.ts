@@ -344,6 +344,11 @@ export namespace vcs {
 	    fileOps: boolean;
 	    updateToRev: boolean;
 	    ignore: boolean;
+	    svnBranch: boolean;
+	    svnMerge: boolean;
+	    locks: boolean;
+	    changelists: boolean;
+	    properties: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Capabilities(source);
@@ -371,6 +376,11 @@ export namespace vcs {
 	        this.fileOps = source["fileOps"];
 	        this.updateToRev = source["updateToRev"];
 	        this.ignore = source["ignore"];
+	        this.svnBranch = source["svnBranch"];
+	        this.svnMerge = source["svnMerge"];
+	        this.locks = source["locks"];
+	        this.changelists = source["changelists"];
+	        this.properties = source["properties"];
 	    }
 	}
 	export class Commit {
@@ -468,6 +478,8 @@ export namespace vcs {
 	    oldPath: string;
 	    kind: string;
 	    staged: boolean;
+	    changelist: string;
+	    lockOwner: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new FileChange(source);
@@ -479,6 +491,8 @@ export namespace vcs {
 	        this.oldPath = source["oldPath"];
 	        this.kind = source["kind"];
 	        this.staged = source["staged"];
+	        this.changelist = source["changelist"];
+	        this.lockOwner = source["lockOwner"];
 	    }
 	}
 	export class FileDiff {
@@ -513,6 +527,22 @@ export namespace vcs {
 	        this.imageUnchanged = source["imageUnchanged"];
 	    }
 	}
+	export class FileLock {
+	    path: string;
+	    owner: string;
+	    mine: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new FileLock(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.owner = source["owner"];
+	        this.mine = source["mine"];
+	    }
+	}
 	export class LogQuery {
 	    skip: number;
 	    limit: number;
@@ -533,6 +563,22 @@ export namespace vcs {
 	        this.all = source["all"];
 	    }
 	}
+	export class MergeEntry {
+	    action: string;
+	    props: string;
+	    path: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MergeEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.action = source["action"];
+	        this.props = source["props"];
+	        this.path = source["path"];
+	    }
+	}
 	export class MergeOptions {
 	    noFF: boolean;
 	    squash: boolean;
@@ -545,6 +591,36 @@ export namespace vcs {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.noFF = source["noFF"];
 	        this.squash = source["squash"];
+	    }
+	}
+	export class SVNLayout {
+	    repoRoot: string;
+	    url: string;
+	    relativeUrl: string;
+	    revision: number;
+	    standard: boolean;
+	    kind: string;
+	    name: string;
+	    trunkUrl: string;
+	    branchesUrl: string;
+	    tagsUrl: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SVNLayout(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.repoRoot = source["repoRoot"];
+	        this.url = source["url"];
+	        this.relativeUrl = source["relativeUrl"];
+	        this.revision = source["revision"];
+	        this.standard = source["standard"];
+	        this.kind = source["kind"];
+	        this.name = source["name"];
+	        this.trunkUrl = source["trunkUrl"];
+	        this.branchesUrl = source["branchesUrl"];
+	        this.tagsUrl = source["tagsUrl"];
 	    }
 	}
 	export class Stash {
@@ -581,6 +657,7 @@ export namespace vcs {
 	    unstaged: FileChange[];
 	    operation: string;
 	    operationStep: string;
+	    locks: FileLock[];
 	
 	    static createFrom(source: any = {}) {
 	        return new Status(source);
@@ -599,6 +676,7 @@ export namespace vcs {
 	        this.unstaged = this.convertValues(source["unstaged"], FileChange);
 	        this.operation = source["operation"];
 	        this.operationStep = source["operationStep"];
+	        this.locks = this.convertValues(source["locks"], FileLock);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

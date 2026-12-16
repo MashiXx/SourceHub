@@ -28,6 +28,18 @@ type FileChange struct {
 	OldPath string     `json:"oldPath"`
 	Kind    ChangeKind `json:"kind"`
 	Staged  bool       `json:"staged"`
+	// Changelist (SVN): the changelist the file belongs to ("" = none).
+	Changelist string `json:"changelist"`
+	// LockOwner (SVN): who holds a lock on the file ("" = not locked).
+	LockOwner string `json:"lockOwner"`
+}
+
+// FileLock is one locked path of an SVN working copy (changed or not). Mine:
+// this working copy holds the lock token (so it can commit and unlock it).
+type FileLock struct {
+	Path  string `json:"path"`
+	Owner string `json:"owner"`
+	Mine  bool   `json:"mine"`
 }
 
 type Status struct {
@@ -46,6 +58,10 @@ type Status struct {
 	Operation string `json:"operation"`
 	// OperationStep is the rebase position "current/total" (e.g. "3/7"); "" otherwise.
 	OperationStep string `json:"operationStep"`
+	// Locks (SVN): every locked path. The working copy's own locks come from
+	// the local status; locks held by others are those the last "check for
+	// updates" (Fetch, which asks the server) saw. Never nil for SVN.
+	Locks []FileLock `json:"locks"`
 }
 
 type Capabilities struct {
@@ -83,6 +99,13 @@ type Capabilities struct {
 	FileOps     bool `json:"fileOps"`
 	UpdateToRev bool `json:"updateToRev"`
 	Ignore      bool `json:"ignore"`
+	// SVNBranch: SVNBrancher (branch/tag copy, switch). SVNMerge: SVNMerger.
+	// Locks: Locker. Changelists: Changelister. Properties: PropertyEditor.
+	SVNBranch   bool `json:"svnBranch"`
+	SVNMerge    bool `json:"svnMerge"`
+	Locks       bool `json:"locks"`
+	Changelists bool `json:"changelists"`
+	Properties  bool `json:"properties"`
 }
 
 // Resolver marks conflicted paths as resolved (SVN: keep the working file).

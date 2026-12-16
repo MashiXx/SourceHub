@@ -123,6 +123,11 @@ const vi: Record<string, string> = {
   'about.copy': 'Sao chép thông tin',
   'about.copied': 'Đã sao chép thông tin phiên bản',
   'about.close': 'Đóng',
+  'cmd.repo.svnBranch': 'Tạo nhánh (SVN) từ bản làm việc…',
+  'cmd.repo.svnTag': 'Tạo tag (SVN) từ bản làm việc…',
+  'cmd.repo.svnSwitch': 'Switch bản làm việc…',
+  'cmd.repo.svnMerge': 'Merge vào bản làm việc…',
+  'cmd.repo.svnProps': 'Thuộc tính (property) của thư mục gốc…',
 }
 
 const en: Record<string, string> = {
@@ -243,6 +248,11 @@ const en: Record<string, string> = {
   'about.copy': 'Copy Info',
   'about.copied': 'Version info copied',
   'about.close': 'Close',
+  'cmd.repo.svnBranch': 'New Branch (SVN) from Working Copy…',
+  'cmd.repo.svnTag': 'New Tag (SVN) from Working Copy…',
+  'cmd.repo.svnSwitch': 'Switch Working Copy…',
+  'cmd.repo.svnMerge': 'Merge into Working Copy…',
+  'cmd.repo.svnProps': 'Properties of the Root Folder…',
 }
 
 export const menuMessages: { vi: Record<string, string>; en: Record<string, string> } = { vi, en }

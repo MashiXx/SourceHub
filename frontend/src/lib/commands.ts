@@ -20,6 +20,7 @@ import { conflictedFiles, openConflict } from './merge-editor.svelte'
 import { activeFocus, canBlameKind, openBlame, openFileHistory } from './file-views.svelte'
 import { mergeTargets } from './merge-targets.svelte'
 import { openUpdateDialog } from './file-ops.svelte'
+import { openSvnDialog, type SvnDialogMode } from './svn-ops.svelte'
 import type { LineAction } from './components/line-select'
 
 export type MenuId = 'file' | 'edit' | 'view' | 'repo' | 'window' | 'help'
@@ -185,6 +186,11 @@ function cycleTab(step: number) {
   if (n < 2) return
   const i = ui.tabs.findIndex((t) => t.id === ui.activeId)
   ui.activeId = ui.tabs[(i + step + n) % n].id
+}
+
+function svnDialogFor(mode: SvnDialogMode) {
+  const id = repoId()
+  if (id) openSvnDialog({ repoId: id, mode, target: '' })
 }
 
 async function op(kind: 'fetch' | 'pull' | 'push') {
@@ -355,6 +361,12 @@ export const commands: Command[] = [
   { id: 'repo.newBranch', group: 'repo', labelKey: 'cmd.repo.newBranch', enabled: () => hasRepo() && noMutation() && caps().branchOps, run: () => { const id = repoId(); if (id) openRefDialog({ repoId: id, mode: 'branch', target: '' }) } },
   { id: 'palette.gotoBranch', group: 'repo', labelKey: 'cmd.palette.gotoBranch', shortcut: 'Ctrl+P', enabled: () => hasRepo() && noMutation() && noOperation() && caps().branches && caps().branchOps, run: () => host.showPalette('branches') },
   { id: 'repo.newTag', group: 'repo', labelKey: 'cmd.repo.newTag', enabled: () => hasRepo() && noMutation() && caps().tags, run: () => { const id = repoId(); if (id) openRefDialog({ repoId: id, mode: 'tag', target: '' }) } },
+  // SVN: branch / tag from the working copy, switch, merge, properties (dialogs; switch and merge run as ops).
+  { id: 'repo.svnBranch', group: 'repo', labelKey: 'cmd.repo.svnBranch', enabled: () => idle() && noMutation() && noOperation() && caps().svnBranch, run: () => svnDialogFor('branch') },
+  { id: 'repo.svnTag', group: 'repo', labelKey: 'cmd.repo.svnTag', enabled: () => idle() && noMutation() && noOperation() && caps().svnBranch, run: () => svnDialogFor('tag') },
+  { id: 'repo.svnSwitch', group: 'repo', labelKey: 'cmd.repo.svnSwitch', enabled: () => idle() && noMutation() && noOperation() && caps().svnBranch, run: () => svnDialogFor('switch') },
+  { id: 'repo.svnMerge', group: 'repo', labelKey: 'cmd.repo.svnMerge', enabled: () => idle() && noMutation() && noOperation() && caps().svnMerge, run: () => svnDialogFor('merge') },
+  { id: 'repo.svnProps', group: 'repo', labelKey: 'cmd.repo.svnProps', enabled: () => hasRepo() && noMutation() && caps().properties, run: () => svnDialogFor('props') },
   { id: 'repo.stash', group: 'repo', labelKey: 'cmd.repo.stash', enabled: () => hasRepo() && noMutation() && noOperation() && caps().stash, run: () => { const id = repoId(); if (id) openStashDialog(id) } },
   {
     id: 'repo.stashPop', group: 'repo', labelKey: 'cmd.repo.stashPop', enabled: () => hasRepo() && noMutation() && noOperation() && caps().stash && !!stashState.list[repoId()!]?.length,
@@ -472,6 +484,7 @@ export const menus: MenuDef[] = [
       c('repo.stageAll'), c('repo.unstageAll'), c('repo.commit'), sep,
       c('diff.stageSelection'), c('diff.unstageSelection'), c('diff.discardSelection'), c('diff.nextHunk'), c('diff.prevHunk'), sep,
       c('repo.newBranch'), c('palette.gotoBranch'), c('repo.newTag'), c('repo.stash'), c('repo.stashPop'), sep,
+      c('repo.svnBranch'), c('repo.svnTag'), c('repo.svnSwitch'), c('repo.svnMerge'), c('repo.svnProps'), sep,
       c('conflict.open'), c('merge.nextConflict'), c('merge.prevConflict'), sep,
       c('file.history'), c('file.blame'), sep,
       c('repo.continueOp'), c('repo.skipOp'), c('repo.abortOp'), sep,

@@ -30,6 +30,14 @@ export function CancelOp(arg1) {
   return window['go']['app']['App']['CancelOp'](arg1);
 }
 
+export function ChangelistAdd(arg1, arg2, arg3) {
+  return window['go']['app']['App']['ChangelistAdd'](arg1, arg2, arg3);
+}
+
+export function ChangelistRemove(arg1, arg2) {
+  return window['go']['app']['App']['ChangelistRemove'](arg1, arg2);
+}
+
 export function Checkout(arg1, arg2, arg3, arg4) {
   return window['go']['app']['App']['Checkout'](arg1, arg2, arg3, arg4);
 }
@@ -80,6 +88,10 @@ export function CredentialInfo(arg1) {
 
 export function DeleteBranch(arg1, arg2, arg3) {
   return window['go']['app']['App']['DeleteBranch'](arg1, arg2, arg3);
+}
+
+export function DeleteProperty(arg1, arg2, arg3) {
+  return window['go']['app']['App']['DeleteProperty'](arg1, arg2, arg3);
 }
 
 export function DeleteTag(arg1, arg2) {
@@ -158,6 +170,10 @@ export function InitRepo(arg1) {
   return window['go']['app']['App']['InitRepo'](arg1);
 }
 
+export function LockFiles(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['LockFiles'](arg1, arg2, arg3, arg4);
+}
+
 export function Log(arg1, arg2) {
   return window['go']['app']['App']['Log'](arg1, arg2);
 }
@@ -188,6 +204,10 @@ export function OpenRepoAs(arg1, arg2) {
 
 export function PickFolder() {
   return window['go']['app']['App']['PickFolder']();
+}
+
+export function Properties(arg1, arg2) {
+  return window['go']['app']['App']['Properties'](arg1, arg2);
 }
 
 export function PushTag(arg1, arg2, arg3, arg4) {
@@ -234,8 +254,20 @@ export function Revert(arg1, arg2) {
   return window['go']['app']['App']['Revert'](arg1, arg2);
 }
 
+export function SVNBranchTag(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['SVNBranchTag'](arg1, arg2, arg3, arg4);
+}
+
 export function SVNInfo() {
   return window['go']['app']['App']['SVNInfo']();
+}
+
+export function SVNLayout(arg1) {
+  return window['go']['app']['App']['SVNLayout'](arg1);
+}
+
+export function SVNMergePreview(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['SVNMergePreview'](arg1, arg2, arg3, arg4);
 }
 
 export function SetCredentials(arg1, arg2, arg3, arg4) {
@@ -248,6 +280,10 @@ export function SetGitHubSSH(arg1) {
 
 export function SetLanguage(arg1) {
   return window['go']['app']['App']['SetLanguage'](arg1);
+}
+
+export function SetProperty(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['SetProperty'](arg1, arg2, arg3, arg4);
 }
 
 export function SetTheme(arg1) {
@@ -290,6 +326,14 @@ export function StartPush(arg1, arg2) {
   return window['go']['app']['App']['StartPush'](arg1, arg2);
 }
 
+export function StartSVNMerge(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['StartSVNMerge'](arg1, arg2, arg3, arg4);
+}
+
+export function StartSwitch(arg1, arg2, arg3) {
+  return window['go']['app']['App']['StartSwitch'](arg1, arg2, arg3);
+}
+
 export function StartUpdate(arg1, arg2) {
   return window['go']['app']['App']['StartUpdate'](arg1, arg2);
 }
@@ -316,6 +360,10 @@ export function StashSave(arg1, arg2, arg3, arg4) {
 
 export function Status(arg1) {
   return window['go']['app']['App']['Status'](arg1);
+}
+
+export function UnlockFiles(arg1, arg2, arg3) {
+  return window['go']['app']['App']['UnlockFiles'](arg1, arg2, arg3);
 }
 
 export function Unstage(arg1, arg2) {

@@ -330,12 +330,15 @@ export async function startApp() {
 /** Display name of a remote operation ("Fetch", "Pull", "Push"; SVN: "Check for updates", "Update"). */
 export function opName(kind: string, repoId?: string): string {
   if (kind === 'update') return t('ops.svn.updateRev')
+  if (kind === 'switch') return t('ops.svn.switch')
+  if (kind === 'merge') return t('ops.svn.merge')
   if (kind !== 'fetch' && kind !== 'pull' && kind !== 'push') return kind
   return t(vcsLabels(repoId ? repoById(repoId) : activeRepo())[kind])
 }
 
-/** Revision of each repo's running "update to revision" (a sign-in retry starts the same update again). */
-const updateRevs = new Map<string, string>()
+/** Arguments of each repo's running update / switch / merge (a sign-in retry starts the same op again). */
+export interface OpArgs { rev?: string; url?: string; src?: string; mode?: 'range' | 'auto'; revs?: string }
+const opArgs = new Map<string, OpArgs>()
 
 /** Repos whose current op is the one retry after an SVN sign-in (a second auth failure is just shown). */
 const authRetried = new Set<string>()
@@ -344,7 +347,7 @@ function opFinished(p: DoneEvent) {
   const name = opName(p.kind, p.repoId)
   const retried = authRetried.delete(p.repoId)
   const url = p.error ? authRequiredUrl(p.error) : null
-  if (url !== null && !retried && isOpen(p.repoId) && (p.kind === 'fetch' || p.kind === 'pull' || p.kind === 'update')) {
+  if (url !== null && !retried && isOpen(p.repoId) && (p.kind === 'fetch' || p.kind === 'pull' || p.kind === 'update' || p.kind === 'switch' || p.kind === 'merge')) {
     void retryAfterSignIn(p, url, name)
     return
   }
@@ -360,8 +363,8 @@ function opFinished(p: DoneEvent) {
       const sum = !ui.statusError[id] ? updateCheckSummary(repoById(id), p.kind, ui.status[id]?.behind) : null
       toast('success', t('ops.done', { name }), sum ? tn(sum[0], sum[1]) : undefined)
     })
-  } else if (p.kind === 'update') {
-    // Conflicts are postponed by the update: say how many files now need the merge editor.
+  } else if (p.kind === 'update' || p.kind === 'switch' || p.kind === 'merge') {
+    // Conflicts are postponed by the update / switch / merge: say how many files now need the merge editor.
     const id = p.repoId
     const gen = tabGeneration(id)
     refresh(id).finally(() => {
@@ -387,7 +390,7 @@ async function retryAfterSignIn(p: DoneEvent, url: string, name: string) {
     const started = await startOp(
       p.repoId,
       kind,
-      kind === 'pull' ? { rebase: pullMode.value === 'rebase' && repoCaps(repoById(p.repoId)).rebase } : kind === 'update' ? { rev: updateRevs.get(p.repoId) ?? '' } : {},
+      kind === 'pull' ? { rebase: pullMode.value === 'rebase' && repoCaps(repoById(p.repoId)).rebase } : kind === 'update' || kind === 'switch' || kind === 'merge' ? (opArgs.get(p.repoId) ?? {}) : {},
     )
     if (!started) authRetried.delete(p.repoId)
   } catch (e) {
@@ -479,7 +482,7 @@ function alreadyRunning(kind: string, repoId: string) {
  * so repeated calls before Start* returns are refused. Returns false when nothing started.
  * Throws when Start* itself fails.
  */
-export async function startOp(id: string, kind: OpKind, opts: { rebase?: boolean; force?: boolean; rev?: string } = {}): Promise<boolean> {
+export async function startOp(id: string, kind: OpKind, opts: { rebase?: boolean; force?: boolean } & OpArgs = {}): Promise<boolean> {
   if ((kind === 'pull' || kind === 'update') && refuseDuringOperation(id)) return false
   const r = ops.reserve(id, kind)
   if (!r) {
@@ -488,7 +491,7 @@ export async function startOp(id: string, kind: OpKind, opts: { rebase?: boolean
   }
   let opId: string
   try {
-    if (kind === 'update') updateRevs.set(id, opts.rev ?? '')
+    if (kind === 'update' || kind === 'switch' || kind === 'merge') opArgs.set(id, { rev: opts.rev, url: opts.url, src: opts.src, mode: opts.mode, revs: opts.revs })
     opId =
       kind === 'fetch'
         ? await api.startFetch(id)
@@ -496,7 +499,11 @@ export async function startOp(id: string, kind: OpKind, opts: { rebase?: boolean
           ? await api.startPull(id, !!opts.rebase)
           : kind === 'update'
             ? await api.startUpdate(id, opts.rev ?? '')
-            : await api.startPush(id, !!opts.force)
+            : kind === 'switch'
+              ? await api.startSwitch(id, opts.url ?? '', opts.rev ?? '')
+              : kind === 'merge'
+                ? await api.startSvnMerge(id, opts.src ?? '', opts.mode ?? 'auto', opts.revs ?? '')
+                : await api.startPush(id, !!opts.force)
   } catch (e) {
     ops.fail(r)
     throw e

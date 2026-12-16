@@ -182,7 +182,7 @@ func isAdminName(name string) bool {
 // (interrupted update) also map to conflicted: both need the user's attention
 // (update / cleanup) before a commit can succeed.
 func toChange(e statusEntry, moveTargets map[string]bool) (vcs.FileChange, bool) {
-	c := vcs.FileChange{Path: e.Path}
+	c := vcs.FileChange{Path: e.Path, Changelist: e.Changelist, LockOwner: e.LockOwner}
 	switch {
 	case e.Conflict, e.Item == "obstructed", e.Item == "incomplete":
 		c.Kind = vcs.Conflicted
@@ -230,6 +230,32 @@ func changes(entries []statusEntry) []vcs.FileChange {
 	}
 	sort.Slice(res, func(i, j int) bool { return res[i].Path < res[j].Path })
 	return res
+}
+
+// locksOf lists the locked paths: the lock tokens this working copy holds
+// (from the local status) and, for other paths, the repository locks of
+// others the last "check for updates" recorded in remote.
+func locksOf(entries []statusEntry, remote map[string]string) []vcs.FileLock {
+	locks := []vcs.FileLock{}
+	seen := map[string]bool{}
+	for _, e := range entries {
+		if e.LockOwner == "" {
+			continue
+		}
+		p := e.Path
+		if p == "" {
+			p = "."
+		}
+		seen[p] = true
+		locks = append(locks, vcs.FileLock{Path: p, Owner: e.LockOwner, Mine: true})
+	}
+	for p, owner := range remote {
+		if !seen[p] {
+			locks = append(locks, vcs.FileLock{Path: p, Owner: owner})
+		}
+	}
+	sort.Slice(locks, func(i, j int) bool { return locks[i].Path < locks[j].Path })
+	return locks
 }
 
 // splitSelection splits changes into staged (selected) and unstaged. A
@@ -325,6 +351,7 @@ func (r *Repo) Status(ctx context.Context) (vcs.Status, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	st.Behind = r.behind
+	st.Locks = locksOf(entries, r.remoteLocks)
 	if now, active := r.gens(); locked && !active && now == start {
 		pruneSelection(r.selected, all)
 	}

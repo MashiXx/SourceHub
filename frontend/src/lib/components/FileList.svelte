@@ -10,7 +10,7 @@
   import { focusAdjacent } from '../a11y/menu'
   import { fileAccessibleName } from '../a11y/labels'
   import { fadeT, popT } from '../motion'
-  import { TriangleAlert } from '@lucide/svelte'
+  import { Layers, Lock, TriangleAlert } from '@lucide/svelte'
 
   type MenuItem = { label: string; danger?: boolean; run: () => void }
 
@@ -27,6 +27,8 @@
     flagged = null,
     repo,
     fileCtx = { view: 'changes' },
+    groups = false,
+    onGroup,
   }: {
     files: FileChange[]
     selected: string | null
@@ -48,6 +50,10 @@
     repo?: RepoInfo
     /** Which view hosts the list and which revision its rows belong to (see FileCtx). */
     fileCtx?: FileCtx
+    /** SVN: files arrive ordered by changelist (see orderByChangelist); show a header row per changelist. */
+    groups?: boolean
+    /** Click on a changelist header: act on all of the group's files (e.g. mark them for commit). */
+    onGroup?: (fs: FileChange[]) => void
   } = $props()
 
   const uid = $props.id()
@@ -74,6 +80,28 @@
   })
 
   const paths = $derived(files.map((f) => f.path))
+
+  type Row = { i: number; head?: undefined } | { head: string; n: number; fs: FileChange[]; i?: undefined }
+  /** Rows of the virtual list: the files, with a header row before each changelist when `groups` is on. */
+  const grouped = $derived(groups && files.some((f) => !!f.changelist))
+  const rows = $derived.by((): Row[] => {
+    if (!grouped) return files.map((_, i) => ({ i }))
+    const out: Row[] = []
+    let prev: string | null = null
+    let cur: Extract<Row, { head: string }> | null = null
+    files.forEach((f, i) => {
+      const g = f.changelist ?? ''
+      if (g !== prev) {
+        cur = { head: g, n: 0, fs: [] }
+        out.push(cur)
+        prev = g
+      }
+      cur!.n++
+      cur!.fs.push(f)
+      out.push({ i })
+    })
+    return out
+  })
   const selIndex = $derived(selected ? paths.indexOf(selected) : -1)
 
   // Keep the multi-selection consistent with the list and the externally controlled `selected`.
@@ -270,8 +298,25 @@
     openMenuForActive()
   }}
 >
-  <VirtualList count={files.length} rowHeight={ROW} scrollToIndex={selIndex}>
-    {#snippet row(i)}
+  <VirtualList count={rows.length} rowHeight={ROW} scrollToIndex={selIndex < 0 ? -1 : rows.findIndex((r) => r.i === selIndex)}>
+    {#snippet row(ri)}
+     {@const rw = rows[ri]}
+     {#if rw && rw.head !== undefined}
+      <div
+        class="group-head flex h-7 items-center gap-2 pl-3 pr-1.5"
+        role="group"
+        aria-label={t('svn.changelist.groupNamed', { name: rw.head || t('svn.changelist.none'), n: rw.n })}
+        data-changelist={rw.head}
+      >
+        <Layers size={13} class="shrink-0 text-muted" aria-hidden="true" />
+        <span class="min-w-0 flex-1 truncate text-[12px] font-semibold {rw.head ? 'text-fg' : 'text-muted'}">{rw.head || t('svn.changelist.none')}</span>
+        <span class="shrink-0 text-[12px] text-muted tabular-nums">{rw.n}</span>
+        {#if onGroup}
+          <button type="button" class="group-btn shrink-0" tabindex="-1" disabled={primaryDisabled} onclick={() => onGroup(rw.fs)}>{t('svn.changelist.groupAction')}</button>
+        {/if}
+      </div>
+     {:else if rw}
+      {@const i = rw.i}
       {@const f = files[i]}
       {@const on = marked.has(f.path)}
       {@const dir = dirName(f.path)}
@@ -311,6 +356,12 @@
           {#if f.path === flagged}
             <TriangleAlert size={13} class="shrink-0 self-center text-deleted" aria-label={t('fileList.problem')} />
           {/if}
+          {#if f.lockOwner}
+            <span class="shrink-0 self-center text-muted" title={t('svn.lock.badge', { owner: f.lockOwner })} data-lock={f.lockOwner}><Lock size={12} aria-hidden="true" /></span>
+          {/if}
+          {#if f.changelist && !grouped}
+            <span class="shrink-0 rounded-[4px] bg-surface-3 px-1 text-[11px] text-muted" title={t('svn.changelist.badge', { name: f.changelist })}>{f.changelist}</span>
+          {/if}
           {#if f.oldPath && dirName(f.oldPath) !== dir}
             <span class="min-w-0 truncate text-[12px] text-muted">{dirName(f.oldPath) || '/'} → {dir || '/'}</span>
           {:else if dir}
@@ -332,6 +383,7 @@
           >
         {/if}
       </div>
+     {/if}
     {/snippet}
   </VirtualList>
 </div>
@@ -377,6 +429,25 @@
     font-size: 10px;
     font-weight: 700;
     line-height: 1;
+  }
+  .group-head {
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+  }
+  .group-btn {
+    height: 20px;
+    padding: 0 8px;
+    border-radius: 5px;
+    font-size: var(--fs-meta);
+    font-weight: 500;
+    color: var(--accent);
+  }
+  .group-btn:hover:not(:disabled) {
+    background: var(--hover);
+  }
+  .group-btn:disabled {
+    color: var(--text-muted);
+    opacity: 0.6;
   }
   .file-list:focus-visible {
     outline: 2px solid var(--focus-ring, var(--accent));

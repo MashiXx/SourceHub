@@ -246,7 +246,7 @@ func (r *Repo) sideRead(ctx context.Context, s diffSide) ([]byte, error) {
 //
 // An error carrying any other code (authorization, network, a locked or
 // corrupt WC such as E155037) is not absent.
-var absentCodes = []string{"W155010", "E155010", "W160013", "E160013", "W200005", "E200005", "E200009", "E195002"}
+var absentCodes = []string{"W170000", "E170000", "W155010", "E155010", "W160013", "E160013", "W200005", "E200005", "E200009", "E195002"}
 
 // isAbsent reports whether a diff-side lookup failed only because the side
 // doesn't exist. Cancellation, coded errors (authentication, certificate) and

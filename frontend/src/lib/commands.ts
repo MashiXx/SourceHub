@@ -25,6 +25,7 @@ import { openUpdateDialog } from './file-ops.svelte'
 import { openSvnDialog, type SvnDialogMode } from './svn-ops.svelte'
 import type { LineAction } from './components/line-select'
 import { projects, setNav } from './projects.svelte'
+import { dock } from './dock/dock.svelte'
 
 export type MenuId = 'file' | 'edit' | 'view' | 'repo' | 'window' | 'help'
 
@@ -346,6 +347,8 @@ export const commands: Command[] = [
     id: `view.nav.${n}`, group: 'view', labelKey: `cmd.view.nav.${n}`, radio: true, checked: () => projects.nav === n, run: () => setNav(n),
   })),
   { id: 'view.console', group: 'view', labelKey: 'cmd.view.console', shortcut: 'Ctrl+Shift+Y', checked: () => ui.consoleOpen, run: () => setConsoleOpen(!ui.consoleOpen) },
+  { id: 'view.focusNextPanel', group: 'view', labelKey: 'cmd.view.focusNextPanel', shortcut: 'F6', run: () => dock.focusNext(1) },
+  { id: 'view.focusPrevPanel', group: 'view', labelKey: 'cmd.view.focusPrevPanel', shortcut: 'Shift+F6', run: () => dock.focusNext(-1) },
   { id: 'view.zoomIn', group: 'view', labelKey: 'cmd.view.zoomIn', shortcut: 'Ctrl+=', run: () => stepZoom(1) },
   { id: 'view.zoomOut', group: 'view', labelKey: 'cmd.view.zoomOut', shortcut: 'Ctrl+-', run: () => stepZoom(-1) },
   { id: 'view.zoomReset', group: 'view', labelKey: 'cmd.view.zoomReset', shortcut: 'Ctrl+0', run: () => setZoom(1) },

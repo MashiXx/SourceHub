@@ -124,6 +124,20 @@ export namespace app {
 	        this.error = source["error"];
 	    }
 	}
+	export class Layouts {
+	    current: string;
+	    saved: Record<string, string>;
+	
+	    static createFrom(source: any = {}) {
+	        return new Layouts(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.current = source["current"];
+	        this.saved = source["saved"];
+	    }
+	}
 	export class ProjectView {
 	    id: string;
 	    path: string;

@@ -22,6 +22,8 @@
 // Project list: kept in localStorage (sh.mock.projects) so it survives a reload; seeded from the recent list (its
 // "thư viện tiện ích" folder does not exist: a missing project). ?nav=list starts in list navigation;
 // ?manyprojects adds eight more git repos (proj-01 … proj-08); window.__mock.pickFolder overrides PickFolder's answer.
+// Dock layouts (LayoutsLoad/LayoutSave*): kept in localStorage (sh.mock.layouts) so a reload restores the layout;
+// ?layout=<json> preloads the current layout (?layout=broken: malformed JSON); calls are counted in window.__mock.layoutSaves.
 // Errors follow the backend contract: known errors are JSON {"code","params","detail"} (internal/apperr).
 import { mockDiffs, mockExplorerRemote, mockExplorerTree } from './dev-mock-data'
 
@@ -145,7 +147,7 @@ const remotes: Record<string, any[]> = {
 const lfsState: Record<string, { installed: boolean; tracked: string[]; files: number }> = {
   [SRC]: { installed: gitExtras && !q.has('lfsmissing'), tracked: gitExtras ? ['*.psd'] : [], files: gitExtras ? 3 : 0 },
 }
-const mock = { pickFolder: null as string | null, historyCalls: [] as string[], rebaseCalls: [] as { base: string; items: any[] }[], stashStaleDone: false, tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[], conflictCalls: [] as any[], svnCalls: [] as { kind: string; id: string; [k: string]: any }[], fileCalls: [] as { kind: string; id: string; paths?: string[]; from?: string; to?: string; keepLocal?: boolean; rev?: string }[], extraCalls: [] as { kind: string; id: string; [k: string]: any }[], explorerCalls: [] as { kind: string; id: string; [k: string]: any }[] }
+const mock = { pickFolder: null as string | null, historyCalls: [] as string[], rebaseCalls: [] as { base: string; items: any[] }[], stashStaleDone: false, tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[], conflictCalls: [] as any[], svnCalls: [] as { kind: string; id: string; [k: string]: any }[], fileCalls: [] as { kind: string; id: string; paths?: string[]; from?: string; to?: string; keepLocal?: boolean; rev?: string }[], extraCalls: [] as { kind: string; id: string; [k: string]: any }[], explorerCalls: [] as { kind: string; id: string; [k: string]: any }[], layoutSaves: 0 }
 ;(window as any).__mock = mock
 
 let theme = q.get('theme') || 'system'
@@ -389,7 +391,77 @@ function addProject(r: { root: string; name: string; kind: string }): boolean {
   return true
 }
 
+const LAYOUT_KEY = 'sh.mock.layouts'
+const layoutState: { current: string; saved: Record<string, string> } = (() => {
+  let st: any = null
+  try {
+    st = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? 'null')
+  } catch {
+    /* fresh store */
+  }
+  st ??= { current: '', saved: {} }
+  const pre = q.get('layout')
+  if (pre !== null) st.current = pre === 'broken' ? '{"version":1,"dock":{"grid":' : pre
+  return st
+})()
+function saveLayoutState() {
+  try {
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify(layoutState))
+  } catch {
+    /* storage unavailable */
+  }
+}
+function layoutCheck(json: string) {
+  if (json.length > 256 * 1024) return reject('layout_too_large', { max: '256 KB' })
+  try {
+    const o = JSON.parse(json)
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return reject('invalid_request')
+  } catch {
+    return reject('invalid_request')
+  }
+  return null
+}
+const layoutName = (n: string) => {
+  const t = n.trim()
+  return t && [...t].length <= 60 ? t : null
+}
+
 const App = {
+  LayoutsLoad: () => delay({ current: layoutState.current, saved: clone(layoutState.saved) }, 0),
+  LayoutSaveCurrent: (json: string) => {
+    const bad = layoutCheck(json)
+    if (bad) return bad
+    mock.layoutSaves = (mock.layoutSaves ?? 0) + 1
+    layoutState.current = json
+    saveLayoutState()
+    return delay(undefined, 0)
+  },
+  LayoutSaveAs: (name: string, json: string, overwrite: boolean) => {
+    const n = layoutName(name)
+    if (!n) return reject('layout_name_invalid', { max: 60 })
+    const bad = layoutCheck(json)
+    if (bad) return bad
+    if (layoutState.saved[n] !== undefined && !overwrite) return reject('layout_exists', { name: n })
+    layoutState.saved[n] = json
+    saveLayoutState()
+    return delay(undefined, 0)
+  },
+  LayoutDelete: (name: string) => {
+    delete layoutState.saved[name]
+    saveLayoutState()
+    return delay(undefined, 0)
+  },
+  LayoutRename: (oldName: string, newName: string) => {
+    const n = layoutName(newName)
+    if (!n) return reject('layout_name_invalid', { max: 60 })
+    if (layoutState.saved[oldName] === undefined) return reject('invalid_request')
+    if (n === oldName) return delay(undefined, 0)
+    if (layoutState.saved[n] !== undefined) return reject('layout_exists', { name: n })
+    layoutState.saved[n] = layoutState.saved[oldName]
+    delete layoutState.saved[oldName]
+    saveLayoutState()
+    return delay(undefined, 0)
+  },
   GitInfo: () => delay(q.has('nogit')
     ? { ok: false, version: '', error: appErr('git_not_found', {}, 'exec: "git": executable file not found in %PATH%') }
     : { ok: true, version: '2.47.1', error: '' }),

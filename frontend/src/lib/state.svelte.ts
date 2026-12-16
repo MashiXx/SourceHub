@@ -12,7 +12,7 @@ import { MutationGate, type MutationKind } from './mutation'
 import { pullMode } from './pull-mode.svelte'
 import { PendingEvents } from './pending-events'
 import { forgetHistory } from './views/history-store.svelte'
-import { forgetSelection } from './views/changes-store'
+import { forgetSelection } from './views/changes-store.svelte'
 import { forgetStashes } from './stash.svelte'
 import { forgetExtras } from './git-extras.svelte'
 import { forgetMergeEditor } from './merge-editor.svelte'
@@ -326,6 +326,8 @@ function settingsSaveFailed(error: string) {
 }
 
 let started = false
+/** Startup progress: `settings` once the language and theme are applied (notices are worded then). */
+export const boot = $state({ settings: false })
 /** Call once from App.svelte onMount. */
 export async function startApp() {
   if (started) return
@@ -355,6 +357,7 @@ export async function startApp() {
   } catch {
     applyTheme('system')
   }
+  boot.settings = true
   api
     .settingsNotice()
     .then((n) => {

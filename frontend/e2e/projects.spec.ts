@@ -1,7 +1,7 @@
 // Project manager: View ▸ Project Navigation (tabs | list), the Projects panel (switching, groups,
 // drag to arrange, missing folders), Ctrl+Shift+O "Switch project" and the list-mode open limit.
 import { expect, test, type Page } from '@playwright/test'
-import { calls, open, spy, waitCalls } from './helpers'
+import { calls, open, repoTabs, spy, waitCalls } from './helpers'
 
 const panel = (page: Page) => page.getByRole('region', { name: 'Projects panel' })
 const tree = (page: Page) => page.getByRole('tree', { name: 'Project list' })
@@ -38,11 +38,11 @@ async function dragTo(page: Page, from: import('@playwright/test').Locator, to: 
 test.describe('project manager', () => {
   test('switch to list mode hides tabs and shows panel', async ({ page }) => {
     const errors = await open(page)
-    await expect(page.getByRole('tab')).toHaveCount(4)
+    await expect(repoTabs(page)).toHaveCount(4)
     await expect(panel(page)).toHaveCount(0)
     await spy(page, ['SetProjectNav', 'CloseRepo'])
     await setNav(page, 'List')
-    await expect(page.getByRole('tab')).toHaveCount(0)
+    await expect(repoTabs(page)).toHaveCount(0)
     await expect(panel(page)).toBeVisible()
     await waitCalls(page, 'SetProjectNav')
     expect(await calls(page, 'SetProjectNav')).toEqual([['list']])
@@ -208,14 +208,14 @@ test.describe('project manager', () => {
     await spy(page, ['CloseRepo'])
     await setNav(page, 'Tabs')
     await expect(panel(page)).toHaveCount(0)
-    const tabs = page.getByRole('tab')
+    const tabs = repoTabs(page)
     await expect(tabs).toHaveCount(5)
     await expect(tabs.nth(4)).toHaveAccessibleName(/^proj-02/)
     await expect(page.getByRole('tab', { name: /proj-02/ })).toHaveAttribute('aria-selected', 'true')
     expect(await calls(page, 'CloseRepo')).toEqual([])
     // Ctrl+W closes the current project (it stays in the list).
     await page.keyboard.press('Control+w')
-    await expect(page.getByRole('tab')).toHaveCount(4)
+    await expect(repoTabs(page)).toHaveCount(4)
     await setNav(page, 'List')
     await expect(row(page, 'proj-02')).toBeVisible()
     await expect(row(page, 'proj-02')).not.toHaveAccessibleName(/Open/)

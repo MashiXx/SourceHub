@@ -4,6 +4,7 @@ import { gxEn, gxVi } from './git-extras-messages'
 import { repoBrowserEn, repoBrowserVi } from './repo-browser-messages'
 import { projectsEn, projectsVi } from './projects-messages'
 import { explorerEn, explorerVi } from './explorer-messages'
+import { dockEn, dockVi } from './dock-messages'
 // Owned by the i18n agent: every UI string except the title bar/menus.
 // Keys "<key>.one" are the singular form used by tn(key, n) when n === 1.
 const vi: Record<string, string> = {
@@ -835,6 +836,7 @@ const vi: Record<string, string> = {
   ...repoBrowserVi,
   ...projectsVi,
   ...explorerVi,
+  ...dockVi,
 }
 
 const en: Record<string, string> = {
@@ -1648,6 +1650,7 @@ const en: Record<string, string> = {
   ...repoBrowserEn,
   ...projectsEn,
   ...explorerEn,
+  ...dockEn,
 }
 
 export const messages: { vi: Record<string, string>; en: Record<string, string> } = { vi, en }

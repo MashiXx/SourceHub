@@ -1,6 +1,6 @@
 // Which conflicted file the merge editor shows per repo, and the ways to open it: a conflicted
 // row in Local Changes (double-click / Enter), the operation banner's "Resolve…" and the
-// `conflict.open` command. The editor itself is views/MergeEditor.svelte (a view in RepoView).
+// `conflict.open` command. The editor itself is views/MergeEditor.svelte (shown in the diff panel).
 import type { FileChange, RepoInfo } from './api'
 import { confirm } from './dialogs.svelte'
 import { t } from './i18n/index.svelte'

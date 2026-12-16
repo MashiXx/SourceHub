@@ -160,12 +160,18 @@ func pruneBackups(path string, keep int) {
 // Save writes settings atomically: indented JSON to a temp file in the same
 // directory, then renamed over path.
 func (s *Settings) Save(path string) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
+		return err
+	}
+	return writeAtomic(path, b)
+}
+
+// writeAtomic writes b to a temp file next to path, then renames it over path,
+// so a crash never leaves a half-written file.
+func writeAtomic(path string, b []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	f, err := os.CreateTemp(dir, filepath.Base(path)+".tmp*")

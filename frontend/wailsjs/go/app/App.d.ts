@@ -115,6 +115,16 @@ export function LFSInfo(arg1:string):Promise<vcs.LFSInfo>;
 
 export function LFSTrack(arg1:string,arg2:string,arg3:boolean):Promise<void>;
 
+export function LayoutDelete(arg1:string):Promise<void>;
+
+export function LayoutRename(arg1:string,arg2:string):Promise<void>;
+
+export function LayoutSaveAs(arg1:string,arg2:string,arg3:boolean):Promise<void>;
+
+export function LayoutSaveCurrent(arg1:string):Promise<void>;
+
+export function LayoutsLoad():Promise<app.Layouts>;
+
 export function LockFiles(arg1:string,arg2:Array<string>,arg3:string,arg4:boolean):Promise<void>;
 
 export function Log(arg1:string,arg2:vcs.LogQuery):Promise<Array<vcs.Commit>>;

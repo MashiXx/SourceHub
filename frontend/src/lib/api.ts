@@ -216,6 +216,12 @@ export const api = {
   /** Per-repo explorer preferences (a JSON object, "" = none); at most 8 KB. */
   explorerPrefs: (id: string) => App.ExplorerPrefs(id),
   setExplorerPrefs: (id: string, json: string) => App.SetExplorerPrefs(id, json),
+  // Dock layouts (layouts.json): raw JSON strings; see lib/dock/layouts.ts.
+  layoutsLoad: () => App.LayoutsLoad(),
+  layoutSaveCurrent: (json: string) => App.LayoutSaveCurrent(json),
+  layoutSaveAs: (name: string, json: string, overwrite: boolean) => App.LayoutSaveAs(name, json, overwrite),
+  layoutDelete: (name: string) => App.LayoutDelete(name),
+  layoutRename: (oldName: string, newName: string) => App.LayoutRename(oldName, newName),
   /** Show a file/folder of the repo in the file manager. */
   revealPath: (id: string, path: string) => App.RevealPath(id, path),
   /** Open a file of the repo with its default app (programs and scripts are refused: open_refused). */

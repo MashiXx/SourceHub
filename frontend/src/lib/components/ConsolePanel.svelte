@@ -2,7 +2,7 @@
   import { api, onEvent } from '../api'
   import { consoleStore } from '../console.svelte'
 
-  // One backend subscription however many panels are mounted (one per kept-alive repo tab today).
+  // One backend subscription however many panels are mounted.
   let attached = 0
   let detach: (() => void) | null = null
 
@@ -30,7 +30,7 @@
   import { ui } from '../state.svelte'
   import { consoleEvents, consoleRows, formatMillis, isErrorText, parseFileLine, visibleLines, type ConsoleLine, type FileCode } from '../console.svelte'
 
-  /** onclose: shows a close button (the temporary RepoView host); a dock panel brings its own. */
+  /** onclose: the close button (the dock hides the console panel). */
   let { onclose }: { onclose?: () => void } = $props()
 
   const ROW = 20

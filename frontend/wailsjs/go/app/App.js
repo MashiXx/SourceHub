@@ -222,6 +222,26 @@ export function LFSTrack(arg1, arg2, arg3) {
   return window['go']['app']['App']['LFSTrack'](arg1, arg2, arg3);
 }
 
+export function LayoutDelete(arg1) {
+  return window['go']['app']['App']['LayoutDelete'](arg1);
+}
+
+export function LayoutRename(arg1, arg2) {
+  return window['go']['app']['App']['LayoutRename'](arg1, arg2);
+}
+
+export function LayoutSaveAs(arg1, arg2, arg3) {
+  return window['go']['app']['App']['LayoutSaveAs'](arg1, arg2, arg3);
+}
+
+export function LayoutSaveCurrent(arg1) {
+  return window['go']['app']['App']['LayoutSaveCurrent'](arg1);
+}
+
+export function LayoutsLoad() {
+  return window['go']['app']['App']['LayoutsLoad']();
+}
+
 export function LockFiles(arg1, arg2, arg3, arg4) {
   return window['go']['app']['App']['LockFiles'](arg1, arg2, arg3, arg4);
 }

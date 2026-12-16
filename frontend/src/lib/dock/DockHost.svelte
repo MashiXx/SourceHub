@@ -1,0 +1,289 @@
+<script lang="ts">
+  // Hosts the app-wide dockview (spec §5.4): creates it, mounts each panel's Svelte component,
+  // restores the saved layout (layouts.json), saves it again after every change (debounced
+  // 500 ms) and keeps the dock in step with the app state: the active repo's view (Changes /
+  // History / Explorer… activate their panels), the console toggle and the project navigation.
+  import { mount, onMount, unmount, untrack } from 'svelte'
+  import { createDockview, type DockviewApi, type IContentRenderer, type ITabRenderer } from 'dockview-core'
+  import './dockview-core.css'
+  import './dock-theme.css'
+  import { api, errText } from '../api'
+  import { boot, setConsoleOpen, ui, type View } from '../state.svelte'
+  import { projects } from '../projects.svelte'
+  import { i18n, t } from '../i18n/index.svelte'
+  import { toast } from '../toast.svelte'
+  import { dock, type DockApiLike } from './dock.svelte'
+  import { isPanelId, type PanelId } from './layouts'
+  import { PANELS } from './registry'
+  import { isHistoryMode, lastHistoryMode } from './keep.svelte'
+  import PanelFrame from './PanelFrame.svelte'
+
+  let el: HTMLElement
+  let ready = $state(false)
+  /** Set while the dock is changed to follow the app state (not a user's tab click). */
+  let following = 0
+
+  // ------------------------------------------------------------ saving
+
+  const SAVE_MS = 500
+  let saveTimer: ReturnType<typeof setTimeout> | undefined
+  let saveWarned = false
+  function scheduleSave() {
+    if (!ready) return
+    clearTimeout(saveTimer)
+    saveTimer = setTimeout(saveNow, SAVE_MS)
+  }
+  function saveNow() {
+    clearTimeout(saveTimer)
+    saveTimer = undefined
+    if (!ready || !dock.attached) return
+    api.layoutSaveCurrent(JSON.stringify(dock.current())).catch((e) => {
+      console.warn('layout save', e)
+      if (!saveWarned) toast('error', t('dock.saveFailed'), errText(e))
+      saveWarned = true
+    })
+  }
+
+  // ------------------------------------------------------------ renderers
+
+  function focusPanel(id: PanelId) {
+    const root = el?.querySelector<HTMLElement>(`[data-dock-panel="${id}"]`)
+    if (!root) return
+    const target = [...root.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].find(
+      (e) => !(e as HTMLButtonElement).disabled && e.offsetParent !== null && !e.closest('[hidden]'),
+    )
+    ;(target ?? root).focus()
+  }
+
+  function contentRenderer(id: PanelId): IContentRenderer {
+    const element = document.createElement('div')
+    element.className = 'sh-dock-content'
+    element.style.height = '100%'
+    let comp: ReturnType<typeof mount> | null = null
+    const subs: { dispose(): void }[] = []
+    return {
+      element,
+      init(params) {
+        comp = mount(PanelFrame, { target: element, props: { id } })
+        subs.push(
+          params.api.onDidVisibilityChange((e) => {
+            dock.sync()
+            if (e.isVisible && !following && ready) untrack(() => followTabClick(id))
+          }),
+        )
+      },
+      dispose() {
+        for (const s of subs) s.dispose()
+        if (comp) void unmount(comp)
+        comp = null
+      },
+    }
+  }
+
+  function tabRenderer(id: PanelId): ITabRenderer {
+    const element = document.createElement('div')
+    element.className = 'sh-dock-tab'
+    const label = document.createElement('span')
+    const close = document.createElement('span')
+    close.className = 'sh-dock-tab-close'
+    close.setAttribute('aria-hidden', 'true')
+    close.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>'
+    element.append(label, close)
+    const subs: { dispose(): void }[] = []
+    const setTitle = (s: string) => {
+      label.textContent = s
+      close.title = t('dock.hidePanel', { name: s })
+    }
+    // ✕ hides the panel (same as unticking it in View ▸ Panels); Delete on the focused tab too.
+    close.addEventListener('pointerdown', (e) => e.stopPropagation())
+    close.addEventListener('mousedown', (e) => e.stopPropagation())
+    close.addEventListener('click', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      dock.hide(id)
+    })
+    return {
+      element,
+      init(params) {
+        setTitle(params.title)
+        subs.push(params.api.onDidTitleChange((e) => setTitle(e.title)))
+        const tab = element.parentElement
+        tab?.addEventListener('keydown', (e) => {
+          if (e.key === 'Delete' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+            e.preventDefault()
+            dock.hide(id)
+          }
+        })
+      },
+      dispose() {
+        for (const s of subs) s.dispose()
+      },
+    }
+  }
+
+  // ------------------------------------------------------------ app state → dock
+
+  /** Shows the panels of a view (Changes, History, Explorer…). `reveal`: also show hidden ones. */
+  function applyView(v: View, reveal: boolean) {
+    const want: PanelId[] = v === 'changes' ? ['changes', 'diff'] : v === 'merge' ? ['diff'] : v === 'explorer' ? ['dirs', 'files'] : ['history']
+    if (v === 'history' && dock.isVisible('commit-detail')) want.push('commit-detail')
+    following++
+    try {
+      for (const id of want) if (reveal || dock.isVisible(id)) dock.show(id)
+    } finally {
+      following--
+    }
+  }
+
+  /** A user switched a group to the tab of `id`: the repo's view follows (spec: tabs are the views). */
+  function followTabClick(id: PanelId) {
+    const repo = ui.activeId
+    if (!repo) return
+    const v = ui.view[repo] ?? 'changes'
+    let next: View | null = null
+    if ((id === 'changes' || id === 'diff') && (isHistoryMode(v) || v === 'explorer')) next = 'changes'
+    else if ((id === 'history' || id === 'commit-detail') && !isHistoryMode(v)) next = lastHistoryMode[repo] ?? 'history'
+    else if ((id === 'dirs' || id === 'files') && v !== 'explorer') next = 'explorer'
+    if (next) ui.view[repo] = next
+  }
+
+  /** The view each repo's panels were last shown for. */
+  const shownView: Record<string, View> = {}
+  $effect(() => {
+    const repo = ui.activeId
+    const v: View = repo ? (ui.view[repo] ?? 'changes') : 'changes'
+    if (!ready || !repo) return
+    untrack(() => {
+      if (isHistoryMode(v)) lastHistoryMode[repo] = v
+      // A view picked for a repo (menu, shortcut, sidebar, console click — also one that switches to
+      // that repo) shows its panels even when hidden; merely switching repos only brings the visible
+      // ones to the front.
+      const picked = (shownView[repo] ?? 'changes') !== v
+      shownView[repo] = v
+      applyView(v, picked)
+    })
+  })
+
+  // Console: ui.consoleOpen (View ▸ Console, Ctrl+Shift+Y) ↔ the console panel.
+  $effect(() => {
+    const want = ui.consoleOpen
+    if (!ready) return
+    untrack(() => {
+      if (want === dock.isVisible('console')) return
+      if (want) dock.show('console')
+      else dock.hide('console')
+    })
+  })
+
+  // Project navigation: the projects panel exists only in list navigation; switching to it shows it.
+  let lastNav: string | null = null
+  $effect(() => {
+    const nav = projects.nav
+    if (!ready) return
+    untrack(() => {
+      if (nav === 'tabs' && dock.isVisible('projects')) dock.hide('projects')
+      else if (nav === 'list' && lastNav === 'tabs' && !dock.isVisible('projects')) dock.show('projects', { inactive: true })
+      lastNav = nav
+    })
+  })
+
+  // Titles follow the UI language.
+  $effect(() => {
+    void i18n.lang
+    if (ready) untrack(() => dock.retitle())
+  })
+
+  /** Dock changes the app mirrors: the console flag. */
+  function mirror() {
+    const c = dock.isVisible('console')
+    if (ui.consoleOpen !== c) setConsoleOpen(c)
+  }
+
+  /** The stored layout once read ('' = none); restored once the project navigation and the UI language are known too. */
+  let fetched = $state<string | undefined>(undefined)
+  let attached = $state(false)
+  const consoleWanted = ui.consoleOpen
+  $effect(() => {
+    if (ready || !attached || fetched === undefined || !projects.loaded || !boot.settings) return
+    const current = fetched
+    untrack(() => {
+      following++
+      try {
+        dock.restore(current || null)
+        // First run: Classic, plus the console if the earlier session had it open.
+        if (!current && consoleWanted) dock.show('console', { inactive: true })
+      } finally {
+        following--
+      }
+      lastNav = projects.nav
+      mirror()
+      ready = true
+    })
+  })
+
+  onMount(() => {
+    const dv: DockviewApi = createDockview(el, {
+      theme: { name: 'sourcehub', className: 'dockview-theme-sourcehub', colorScheme: undefined },
+      createComponent: (o) => contentRenderer(o.name as PanelId),
+      defaultTabComponent: 'sh-tab',
+      createTabComponent: (o) => (isPanelId(o.id) ? tabRenderer(o.id) : undefined),
+      disableFloatingGroups: true,
+      proportionalLayout: false,
+      singleTabMode: 'default',
+    })
+    dock.attach(dv as unknown as DockApiLike, {
+      title: (id) => t(PANELS[id].titleKey),
+      focusPanel,
+      notify: () => toast('info', t('dock.layoutReset')),
+      changed: () => {
+        mirror()
+        scheduleSave()
+      },
+      // Classic & co: the projects panel only in list navigation (and shown there).
+      loaded: (preset) => {
+        following++
+        try {
+          if (projects.nav === 'tabs') dock.hide('projects')
+          else if (preset) dock.show('projects', { inactive: true })
+        } finally {
+          following--
+        }
+      },
+    })
+    const subs = [
+      dv.onDidLayoutChange(() => {
+        dock.sync()
+        mirror()
+        scheduleSave()
+      }),
+      dv.onDidRemovePanel((p) => dock.panelRemoved(p.id)),
+    ]
+    attached = true
+    api
+      .layoutsLoad()
+      .then((l) => l?.current ?? '', () => '')
+      .then((current) => (fetched = current))
+    const flush = () => {
+      if (saveTimer) saveNow()
+    }
+    window.addEventListener('beforeunload', flush)
+    return () => {
+      window.removeEventListener('beforeunload', flush)
+      flush()
+      for (const s of subs) s.dispose()
+      dock.detach()
+      dv.dispose()
+    }
+  })
+
+</script>
+
+<!-- The working area (the old <main> card): every dock panel lives in it. -->
+<main bind:this={el} class="dock-host h-full w-full" aria-label={t('dock.aria')}></main>
+
+<style>
+  .dock-host {
+    position: relative;
+    overflow: hidden;
+  }
+</style>

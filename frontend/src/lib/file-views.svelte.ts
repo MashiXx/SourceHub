@@ -1,5 +1,5 @@
 // Per-file views: "File history" (commits of one file + its diff) and "Blame" (author per line).
-// Both are views of RepoView, kept alive like the others; this module holds which file each
+// Both are views of the history panel, kept alive like the others; this module holds which file each
 // shows, the view to return to, and the one-shot request to select a commit in History.
 import type { FileChange, RepoInfo } from './api'
 import { ui, type View } from './state.svelte'

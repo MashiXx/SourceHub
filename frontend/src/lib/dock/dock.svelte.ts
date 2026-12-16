@@ -1,0 +1,339 @@
+// The dock controller: one app-wide dockview (spec §5.4), driven through a small structural
+// interface so it can be tested with a fake. Owns the hidden-panel spots, restore/reset/presets,
+// show/hide, F6 focus cycling and "Move panel to…". DockHost.svelte creates the dockview and
+// attaches it; menus and commands talk to the `dock` singleton.
+import type { SerializedDockview } from 'dockview-core'
+import { DEFAULT_SIZE, LAYOUT_VERSION, PANEL_IDS, PANEL_MIN, PRESETS, isPanelId, parseLayout, validateLayout, type Direction, type DockSize, type HiddenSpot, type PanelId, type PresetName, type SavedLayout } from './layouts'
+
+// ---------------------------------------------------------------- the dockview surface used
+
+export interface DockGroupLike {
+  readonly id: string
+  readonly panels: DockPanelLike[]
+  readonly activePanel: DockPanelLike | undefined
+  readonly element: HTMLElement
+  readonly api: { readonly width: number; readonly height: number; setSize(o: { width?: number; height?: number }): void }
+}
+export interface DockPanelLike {
+  readonly id: string
+  readonly group: DockGroupLike
+  readonly api: {
+    readonly isVisible: boolean
+    setActive(): void
+    setTitle(title: string): void
+    moveTo(o: { group?: DockGroupLike; position?: 'top' | 'bottom' | 'left' | 'right' | 'center' }): void
+  }
+}
+type AddPosition = { referencePanel: string; direction: Direction } | { referenceGroup: string; direction: 'within' } | { direction: Exclude<Direction, 'within'> }
+export interface DockApiLike {
+  readonly width: number
+  readonly height: number
+  readonly panels: DockPanelLike[]
+  readonly groups: DockGroupLike[]
+  readonly activeGroup: DockGroupLike | undefined
+  fromJSON(data: SerializedDockview): void
+  toJSON(): SerializedDockview
+  clear(): void
+  addPanel(o: { id: string; component: string; title: string; position?: AddPosition; inactive?: boolean; minimumWidth?: number; minimumHeight?: number }): DockPanelLike
+  removePanel(p: DockPanelLike): void
+  getPanel(id: string): DockPanelLike | undefined
+  getGroup(id: string): DockGroupLike | undefined
+}
+
+export interface DockHooks {
+  /** Translated panel title. */
+  title(id: PanelId): string
+  /** Moves keyboard focus into a panel (its first focusable element, else the panel landmark). */
+  focusPanel(id: PanelId): void
+  /** A light notice (e.g. 'layout_reset' when a stored layout could not be used). */
+  notify(code: 'layout_reset'): void
+  /** Called after every change made through the controller (and by DockHost after user drags). */
+  changed(): void
+  /**
+   * A layout was loaded (`preset`: a preset — Classic for nothing stored / a fallback, or one the
+   * user picked); the host applies its rules (projects panel only in list navigation).
+   */
+  loaded(preset: boolean): void
+}
+
+/** dockview's drop positions for our side names. */
+const MOVE: Record<Direction, 'top' | 'bottom' | 'left' | 'right' | 'center'> = { left: 'left', right: 'right', above: 'top', below: 'bottom', within: 'center' }
+
+type GridNode = { type: 'leaf' | 'branch'; data: unknown; size?: number }
+
+/** Finds the grid leaf of group `gid`: its parent branch's children, its index there and the branch orientation. */
+function locate(root: GridNode, gid: string, horizontal: boolean): { siblings: GridNode[]; index: number; horizontal: boolean } | null {
+  if (root.type !== 'branch') return null
+  const kids = root.data as GridNode[]
+  for (let i = 0; i < kids.length; i++) {
+    const k = kids[i]
+    if (k.type === 'leaf' && (k.data as { id: string }).id === gid) return { siblings: kids, index: i, horizontal }
+    if (k.type === 'branch') {
+      const r = locate(k, gid, !horizontal)
+      if (r) return r
+    }
+  }
+  return null
+}
+
+function firstView(n: GridNode): string | undefined {
+  if (n.type === 'leaf') {
+    const d = n.data as { views: string[]; activeView?: string }
+    return d.activeView ?? d.views[0]
+  }
+  for (const k of n.data as GridNode[]) {
+    const v = firstView(k)
+    if (v) return v
+  }
+  return undefined
+}
+
+export function createDock() {
+  let api: DockApiLike | null = null
+  let hooks: DockHooks = { title: (id) => id, focusPanel: () => {}, notify: () => {}, changed: () => {}, loaded: () => {} }
+  let hidden: Partial<Record<PanelId, HiddenSpot>> = {}
+  /** Removals made by the controller itself (others — dockview's own close — are recorded as hidden). */
+  let removing = 0
+
+  /** Reactive mirror for menus/panels: which panels are in the layout, which are on screen. */
+  const state = $state({ visible: {} as Partial<Record<PanelId, boolean>>, onScreen: {} as Partial<Record<PanelId, boolean>>, version: 0 })
+
+  function sync() {
+    const vis: Partial<Record<PanelId, boolean>> = {}
+    const on: Partial<Record<PanelId, boolean>> = {}
+    for (const p of api?.panels ?? []) {
+      if (!isPanelId(p.id)) continue
+      vis[p.id] = true
+      on[p.id] = p.api.isVisible
+    }
+    state.visible = vis
+    state.onScreen = on
+    state.version++
+  }
+
+  function size(): DockSize {
+    return api && api.width > 0 && api.height > 0 ? { width: api.width, height: api.height } : DEFAULT_SIZE
+  }
+
+  function titles() {
+    for (const p of api?.panels ?? []) if (isPanelId(p.id)) p.api.setTitle(hooks.title(p.id))
+  }
+
+  /** Loads a valid layout into dockview; false when dockview refuses it. */
+  function load(l: SavedLayout): boolean {
+    if (!api) return false
+    try {
+      removing++
+      api.fromJSON(l.dock)
+    } catch {
+      try {
+        api.clear()
+      } catch {
+        /* nothing to clear */
+      }
+      return false
+    } finally {
+      removing--
+    }
+    hidden = {}
+    for (const id of PANEL_IDS) if (!api.getPanel(id)) hidden[id] = l.hidden[id] ?? {}
+    titles()
+    return true
+  }
+
+  /**
+   * Applies a stored layout: a SavedLayout, its JSON text, or null/'' (nothing stored yet → Classic).
+   * Anything that can't be used (malformed JSON, unknown panel, wrong version, refused by dockview)
+   * gives Classic and a light notice — never an empty window.
+   */
+  function restore(saved: SavedLayout | string | null | undefined): void {
+    const fresh = saved === null || saved === undefined || saved === ''
+    const l = fresh ? null : typeof saved === 'string' ? parseLayout(saved) : validateLayout(saved)
+    const ok = !!l && load(l)
+    if (!ok) {
+      load(PRESETS.classic(size()))
+      if (!fresh) hooks.notify('layout_reset')
+    }
+    sync()
+    hooks.loaded(!ok)
+    hooks.changed()
+  }
+
+  function current(): SavedLayout {
+    return { version: LAYOUT_VERSION, dock: api ? api.toJSON() : PRESETS.classic().dock, hidden: { ...hidden } }
+  }
+
+  function applyPreset(name: PresetName) {
+    load(PRESETS[name](size()))
+    sync()
+    hooks.loaded(true)
+    hooks.changed()
+  }
+
+  const isVisible = (id: PanelId) => !!state.visible[id]
+  /** On screen: in the layout and the active tab of its group. */
+  const isOnScreen = (id: PanelId) => !!state.onScreen[id]
+
+  /** Where `p` is, so that showing it again puts it back there. */
+  function spotOf(p: DockPanelLike): HiddenSpot {
+    const g = p.group
+    const others = g.panels.filter((x) => x.id !== p.id && isPanelId(x.id))
+    if (others.length) {
+      const ref = g.activePanel && g.activePanel.id !== p.id && isPanelId(g.activePanel.id) ? g.activePanel : others[0]
+      return { group: g.id, refPanel: ref.id as PanelId, position: 'within' }
+    }
+    const json = api!.toJSON()
+    const loc = locate(json.grid.root as GridNode, g.id, json.grid.orientation === ('HORIZONTAL' as never))
+    if (!loc || loc.siblings.length < 2) return { group: g.id }
+    const after = loc.index + 1 < loc.siblings.length
+    const sib = loc.siblings[after ? loc.index + 1 : loc.index - 1]
+    const ref = firstView(sib)
+    const position: Direction = loc.horizontal ? (after ? 'left' : 'right') : after ? 'above' : 'below'
+    const size = loc.horizontal ? g.api.width : g.api.height
+    return { group: g.id, position, ...(isPanelId(ref) ? { refPanel: ref } : {}), ...(size > 0 ? { size: Math.round(size) } : {}) }
+  }
+
+  function hide(id: PanelId) {
+    const p = api?.getPanel(id)
+    if (!api || !p) return
+    hidden[id] = spotOf(p)
+    removing++
+    try {
+      api.removePanel(p)
+    } finally {
+      removing--
+    }
+    sync()
+    hooks.changed()
+  }
+
+  function show(id: PanelId, opts: { focus?: boolean; inactive?: boolean } = {}) {
+    if (!api) return
+    if (api.getPanel(id)) {
+      if (!opts.inactive) api.getPanel(id)!.api.setActive()
+      if (opts.focus) hooks.focusPanel(id)
+      return
+    }
+    const spot = hidden[id] ?? {}
+    const base = { id, component: id, title: hooks.title(id), inactive: opts.inactive, ...PANEL_MIN[id] }
+    let position: AddPosition | undefined
+    let sized = false
+    if (api.panels.length === 0) position = undefined
+    else if (spot.refPanel && api.getPanel(spot.refPanel)) {
+      position = { referencePanel: spot.refPanel, direction: spot.position ?? 'within' }
+      sized = (spot.position ?? 'within') !== 'within'
+    } else if (spot.group && api.getGroup(spot.group)) position = { referenceGroup: spot.group, direction: 'within' }
+    else if (spot.position && spot.position !== 'within' && !spot.refPanel) {
+      position = { direction: spot.position }
+      sized = true
+    } else {
+      position = { direction: 'right' }
+    }
+    const p = api.addPanel(position ? { ...base, position } : base)
+    delete hidden[id]
+    if (sized && spot.size && spot.position && spot.position !== 'within') {
+      const horizontal = spot.position === 'left' || spot.position === 'right'
+      p.group.api.setSize(horizontal ? { width: spot.size } : { height: spot.size })
+    }
+    sync()
+    hooks.changed()
+    if (opts.focus) hooks.focusPanel(id)
+  }
+
+  function toggle(id: PanelId) {
+    if (isVisible(id)) hide(id)
+    else show(id)
+  }
+
+  function showAll(except: PanelId[] = []) {
+    for (const id of PANEL_IDS) if (!except.includes(id) && !api?.getPanel(id)) show(id, { inactive: true })
+  }
+
+  function reset() {
+    applyPreset('classic')
+  }
+
+  /** Groups on screen in reading order (top to bottom, then left to right). */
+  function orderedGroups(): DockGroupLike[] {
+    const gs = (api?.groups ?? []).filter((g) => g.panels.length > 0)
+    const pos = new Map(gs.map((g) => [g, g.element.getBoundingClientRect()]))
+    return gs.sort((a, b) => {
+      const ra = pos.get(a)!
+      const rb = pos.get(b)!
+      return Math.abs(ra.top - rb.top) > 4 ? ra.top - rb.top : ra.left - rb.left
+    })
+  }
+
+  /** F6 / Shift+F6: focus the next (previous) panel group, wrapping around. */
+  function focusNext(dir: 1 | -1) {
+    const gs = orderedGroups()
+    if (!gs.length) return
+    const active = typeof document !== 'undefined' ? document.activeElement : null
+    let cur = active ? gs.findIndex((g) => g.element.contains(active)) : -1
+    if (cur < 0 && !active?.closest?.('.dv-dockview')) cur = dir > 0 ? -1 : gs.length
+    else if (cur < 0 && api?.activeGroup) cur = gs.indexOf(api.activeGroup)
+    const next = gs[(cur + dir + gs.length) % gs.length]
+    const p = next.activePanel ?? next.panels[0]
+    if (p && isPanelId(p.id)) {
+      p.api.setActive()
+      hooks.focusPanel(p.id)
+    }
+  }
+
+  /** "Move panel to…": puts `id` on a side of `ref`'s group, or into it as a tab (within). */
+  function movePanel(id: PanelId, position: Direction, ref: PanelId) {
+    if (!api || id === ref) return
+    if (!api.getPanel(ref)) return
+    if (!api.getPanel(id)) show(id)
+    const p = api.getPanel(id)
+    const r = api.getPanel(ref)
+    if (!p || !r) return
+    if (position === 'within' && p.group === r.group) return
+    p.api.moveTo({ group: r.group, position: MOVE[position] })
+    sync()
+    hooks.changed()
+  }
+
+  return {
+    state,
+    attach(a: DockApiLike, h: Partial<DockHooks> = {}) {
+      api = a
+      hooks = { ...hooks, ...h }
+      hidden = {}
+    },
+    detach() {
+      api = null
+      sync()
+    },
+    get attached() {
+      return api !== null
+    },
+    /** dockview removed a panel on its own (close from the tab strip): remember it as hidden. */
+    panelRemoved(id: string) {
+      if (removing || !isPanelId(id) || hidden[id]) return
+      hidden[id] = {}
+    },
+    /** Panel titles follow the UI language. */
+    retitle: titles,
+    sync,
+    restore,
+    current,
+    applyPreset,
+    isVisible,
+    isOnScreen,
+    toggle,
+    show,
+    hide,
+    showAll,
+    reset,
+    focusNext,
+    movePanel,
+    /** The spot a hidden panel comes back to (tests, menus). */
+    hiddenSpot: (id: PanelId) => hidden[id],
+  }
+}
+
+export type DockController = ReturnType<typeof createDock>
+
+/** The app's dock. */
+export const dock = createDock()

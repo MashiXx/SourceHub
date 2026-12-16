@@ -1,12 +1,16 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
-  import { mruTouch, tabDomIds } from './lib/tabs'
+  import { tabDomIds } from './lib/tabs'
   import { startApp, ui } from './lib/state.svelte'
   import { applyStoredZoom, handleShortcut, host } from './lib/commands'
   import TitleBar from './lib/components/TitleBar.svelte'
   import TabBar from './lib/components/TabBar.svelte'
   import Welcome from './lib/components/Welcome.svelte'
-  import RepoView from './lib/components/RepoView.svelte'
+  import AppBar from './lib/components/AppBar.svelte'
+  import OpProgress from './lib/components/OpProgress.svelte'
+  import OperationBanner from './lib/components/OperationBanner.svelte'
+  import DockHost from './lib/dock/DockHost.svelte'
+  import { keptRepos, touchKept } from './lib/dock/keep.svelte'
   import Dialogs from './lib/components/Dialogs.svelte'
   import Toasts from './lib/components/Toasts.svelte'
   import ShortcutsDialog from './lib/components/ShortcutsDialog.svelte'
@@ -42,17 +46,15 @@
 
   let ready = $state(false)
 
-  // Only the most recently visited repo tabs keep their views mounted (diff editors, history
-  // lists); others are unmounted and rebuilt from the per-repo stores when shown again.
-  const KEEP_MOUNTED = 3
-  let recent = $state<string[]>([])
+  // Only the most recently visited repos keep their views mounted (see dock/keep.svelte.ts).
   $effect(() => {
     const id = ui.activeId
-    if (id) untrack(() => ((recent = mruTouch(recent, id, KEEP_MOUNTED)), touchMru(id)))
+    if (id) untrack(() => (touchKept(id), touchMru(id)))
   })
   /** List navigation: the Projects panel replaces the tab bar (ui.tabs stays the open-repo truth). */
   const listNav = $derived(projects.nav === 'list')
-  const mounted = $derived(new Set(recent))
+  const active = $derived(ui.tabs.find((r) => r.id === ui.activeId))
+  const activeIds = $derived(active ? tabDomIds(active.id) : null)
   let modal = $state<'shortcuts' | 'about' | 'checkout' | 'clone' | 'github' | 'activity' | null>(null)
 
   host.showShortcuts = () => (modal = 'shortcuts')
@@ -102,42 +104,45 @@
 <div class="flex h-full flex-col bg-surface-0 text-fg">
   <TitleBar />
   {#if !listNav}<TabBar />{/if}
-  {#if listNav}
-    <!-- Temporary host of the Projects panel until the dock layout owns it. -->
-    <div class="min-h-0 flex-1 border-t border-line">
-      <SplitPane name="projects" initial={260} min={180}>
-        {#snippet a()}<ProjectsPanel />{/snippet}
-        {#snippet b()}{@render workspace()}{/snippet}
-      </SplitPane>
-    </div>
-  {:else}
-    {@render workspace()}
-  {/if}
-</div>
-
-{#snippet workspace()}
-  <div class="relative h-full min-h-0 flex-1">
-    {#if ui.tabs.length === 0}
-      {#if ready}<Welcome />{/if}
-    {:else}
-      {#each ui.tabs as repo (repo.id)}
-        {@const ids = tabDomIds(repo.id)}
-        <div
-          class="absolute inset-0 {repo.id === ui.activeId ? '' : 'hidden'}"
-          role="tabpanel"
-          id={ids.panel}
-          aria-labelledby={listNav ? undefined : ids.tab}
-          aria-label={listNav ? repo.name : undefined}
-          hidden={repo.id !== ui.activeId}
-        >
-          {#if repo.id === ui.activeId || mounted.has(repo.id)}
-            <RepoView {repo} />
-          {/if}
+  <div class="relative min-h-0 flex-1">
+    <!-- The workspace: the active repo's toolbar, then the app-wide dock (spec §5.4). It stays mounted
+         (and sized) while no repo is open; the welcome screen covers it then. -->
+    <div
+      class="absolute inset-0 flex flex-col {active ? '' : 'invisible'}"
+      role="tabpanel"
+      id={activeIds?.panel}
+      aria-labelledby={active && !listNav ? activeIds?.tab : undefined}
+      aria-label={active && listNav ? active.name : undefined}
+      inert={!active}
+      aria-hidden={active ? undefined : 'true'}
+    >
+      {#each keptRepos() as repo (repo.id)}
+        <div class="fade-in shrink-0 {repo.id === ui.activeId ? '' : 'hidden'}" hidden={repo.id !== ui.activeId}>
+          <AppBar {repo} />
+          <OpProgress {repo} />
+          <OperationBanner {repo} />
         </div>
       {/each}
+      <div class="min-h-0 flex-1 border-t border-line">
+        <DockHost />
+      </div>
+    </div>
+    {#if !active}
+      <div class="absolute inset-0 bg-surface-0">
+        {#if listNav}
+          <div class="h-full border-t border-line">
+            <SplitPane name="projects" initial={260} min={180}>
+              {#snippet a()}<ProjectsPanel />{/snippet}
+              {#snippet b()}{#if ready}<Welcome />{/if}{/snippet}
+            </SplitPane>
+          </div>
+        {:else if ready}
+          <Welcome />
+        {/if}
+      </div>
     {/if}
   </div>
-{/snippet}
+</div>
 
 {#if modal === 'shortcuts'}<ShortcutsDialog onclose={() => (modal = null)} />{/if}
 {#if modal === 'about'}<AboutDialog onclose={() => (modal = null)} />{/if}

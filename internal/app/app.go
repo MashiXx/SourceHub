@@ -174,13 +174,16 @@ type App struct {
 	checkoutMu     sync.Mutex
 	checkoutCancel context.CancelFunc // non-nil while a checkout runs
 
-	mu     sync.Mutex
-	ctx    context.Context // Wails runtime context (nil until startup); guarded by mu
-	set    *settings.Settings
-	repos  map[string]*openedRepo
-	ops    map[string]*runningOp
-	opSeq  int
-	genSeq int // last RepoInfo.Generation handed out
+	mu  sync.Mutex
+	ctx context.Context // Wails runtime context (nil until startup); guarded by mu
+	set *settings.Settings
+	// layouts is the dock layout store (layouts.json), read on first use; see layouts.go.
+	layouts         *settings.Layouts
+	layoutsReadOnly bool
+	repos           map[string]*openedRepo
+	ops             map[string]*runningOp
+	opSeq           int
+	genSeq          int // last RepoInfo.Generation handed out
 
 	// Injectable for tests.
 	findGit  func() (path, version string, err error)

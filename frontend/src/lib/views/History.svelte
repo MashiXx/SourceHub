@@ -2,7 +2,6 @@
   import { untrack } from 'svelte'
   import { Cloud, GitBranch, Search, Tag, TriangleAlert, X } from '@lucide/svelte'
   import { api, type Commit, type RepoInfo } from '../api'
-  import { withAuthRetry } from '../auth.svelte'
   import { ui } from '../state.svelte'
   import { fileViews } from '../file-views.svelte'
   import { fullDateTime, relativeTime } from '../format'
@@ -13,21 +12,19 @@
   import CommitDetail from './CommitDetail.svelte'
   import ContextMenu, { type ContextMenuItem } from '../components/ContextMenu.svelte'
   import { commitMenuItems, historySelection } from '../history-edit.svelte'
-  import { historyPager, type SearchKind } from './history-store.svelte'
+  import type { SearchKind } from './history-store.svelte'
+  import { repoHistory } from './history-pager'
   import { GRAPH_LANE_W } from './graph-layout'
   import { t, translateError } from '../i18n/index.svelte'
   import { commitOptionId } from '../a11y/labels'
 
   const uid = $props.id()
-  let { repo }: { repo: RepoInfo } = $props()
+  /** `detail`: show the selected commit under the list (off while the commit-detail panel is in the dock). */
+  let { repo, detail = true }: { repo: RepoInfo; detail?: boolean } = $props()
 
   // Rows, paging, selection and errors live in a per-repo store, so remounting this view
   // (hidden tabs are unmounted) needs no reload when nothing changed.
-  const pager = historyPager<Commit>(untrack(() => repo.id), (skip, limit, q) => {
-    const id = repo.id
-    // all: every branch/tag/remote, so the graph shows the whole repository (SVN ignores it).
-    return withAuthRetry(id, () => api.log(id, skip, limit, { all: true, search: q.search, searchKind: q.kind }), { background: true })
-  })
+  const pager = repoHistory(untrack(() => repo))
   const commits = $derived(pager.commits)
   const loading = $derived(pager.loading)
   const loaded = $derived(pager.loaded)
@@ -361,7 +358,11 @@
   <CommitDetail {repo} commit={selected} />
 {/snippet}
 
-<SplitPane name="history" direction="v" initial={380} min={140} a={listPane} b={detailPane} />
+{#if detail}
+  <SplitPane name="history" direction="v" initial={380} min={140} a={listPane} b={detailPane} />
+{:else}
+  {@render listPane()}
+{/if}
 {#if ctx}
   <ContextMenu x={ctx.x} y={ctx.y} items={ctx.items} label={ctx.label} returnFocus={listEl ?? null} onclose={() => (ctx = null)} />
 {/if}

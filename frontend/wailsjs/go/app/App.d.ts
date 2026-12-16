@@ -107,7 +107,7 @@ export function OpenRepoAs(arg1:string,arg2:vcs.Kind):Promise<app.RepoInfo>;
 
 export function PickFolder():Promise<string>;
 
-export function Properties(arg1:string,arg2:string):Promise<Record<string, string>>;
+export function Properties(arg1:string,arg2:string):Promise<app.PropertyList>;
 
 export function PushTag(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;
 

@@ -224,6 +224,9 @@ test.describe('SVN properties', () => {
     await page.getByRole('menuitem', { name: 'Properties…' }).click()
     const dlg = page.getByRole('dialog', { name: 'Properties' })
     await expect(dlg.locator('[data-prop="svn:eol-style"]')).toBeVisible()
+    // A value that is not UTF-8 text is view-only.
+    await expect(dlg.locator('[data-prop="svn:binary-demo"]').getByTestId('prop-readonly')).toBeVisible()
+    await expect(dlg.getByRole('button', { name: 'Save svn:binary-demo' })).toBeDisabled()
     await dlg.getByLabel('Property name').selectOption('svn:needs-lock')
     await dlg.getByRole('button', { name: 'Add', exact: true }).click()
     await expect(dlg.locator('[data-prop="svn:needs-lock"]')).toBeVisible()

@@ -114,12 +114,19 @@ func (a *App) ChangelistRemove(id string, paths []string) error {
 }
 
 // Properties returns the versioned properties of path ("" = working copy root).
-func (a *App) Properties(id, path string) (props map[string]string, err error) {
+func (a *App) Properties(id, path string) (res PropertyList, err error) {
 	err = withSVN(a, id, readOnly, capProps, func(ctx context.Context, p vcs.PropertyEditor) (e error) {
-		props, e = p.Properties(ctx, path)
+		res.Values, res.ReadOnly, e = p.PropertiesEx(ctx, path)
 		return
 	})
 	return
+}
+
+// PropertyList: property values plus the names that are not valid UTF-8 text
+// (shown read-only: editing them would be lossy).
+type PropertyList struct {
+	Values   map[string]string `json:"values"`
+	ReadOnly []string          `json:"readOnly"`
 }
 
 func (a *App) SetProperty(id, path, name, value string) error {

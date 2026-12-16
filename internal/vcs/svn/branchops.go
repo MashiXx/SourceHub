@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"sourcehub/internal/apperr"
+	"sourcehub/internal/execx"
 	"sourcehub/internal/vcs"
 )
 
@@ -67,7 +68,7 @@ func (r *Repo) SVNBranchTag(ctx context.Context, srcURL, dstURL, message string)
 	return r.write(ctx, func() error {
 		if _, err := r.run(ctx, true, "info", "--xml", dst+"@"); err == nil {
 			return apperr.New(ErrDestExists.Code, "url", dst)
-		} else if !isAbsent(ctx, err) {
+		} else if !isAbsent(ctx, err) && !urlMissing(ctx, err) {
 			return err
 		}
 		mf, cleanMsg, err := writeTemp("sourcehub-svn-msg-*.txt", []byte(message))
@@ -120,4 +121,27 @@ func mapMixed(err error) error {
 		return apperr.Wrap(ErrMergeMixedRev.Code, err)
 	}
 	return err
+}
+
+// urlMissing reports whether `svn info URL@` failed only because the URL does
+// not exist (W170000 "non-existent in revision", then E200009). Scoped to the
+// destination check of SVNBranchTag: an "Illegal repository URL" E170000 or any
+// other code is a real error.
+func urlMissing(ctx context.Context, err error) bool {
+	var ce *execx.CmdError
+	if ctx.Err() != nil || isCoded(err) || !errors.As(err, &ce) {
+		return false
+	}
+	found := false
+	for _, line := range strings.Split(ce.Stderr+"\n"+ce.Stdout, "\n") {
+		switch svnCode(line) {
+		case "":
+		case "W170000":
+			found = true
+		case "E200009":
+		default:
+			return false
+		}
+	}
+	return found
 }

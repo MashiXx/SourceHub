@@ -19,6 +19,7 @@
 
   const path = untrack(() => request.target ?? '')
   let propMap = $state<Record<string, string>>({})
+  let readOnly = $state<string[]>([])
   let drafts = $state<Record<string, string>>({})
   let loading = $state(true)
   let busy = $state(false)
@@ -36,7 +37,9 @@
   async function load() {
     loading = true
     try {
-      propMap = (await api.properties(repo.id, path)) ?? {}
+      const r = await api.properties(repo.id, path)
+      propMap = r?.values ?? {}
+      readOnly = r?.readOnly ?? []
       drafts = { ...propMap }
       error = ''
     } catch (e) {
@@ -123,10 +126,13 @@
           <div class="flex items-center gap-2">
             <span class="font-mono text-[13px] font-semibold">{name}</span>
             <span class="ml-auto"></span>
-            <button type="button" class="btn-secondary" disabled={busy || drafts[name] === propMap[name]} onclick={() => save(name)} aria-label={t('svn.props.saveNamed', { name })}>{t('svn.props.save')}</button>
+            <button type="button" class="btn-secondary" disabled={busy || readOnly.includes(name) || drafts[name] === propMap[name]} onclick={() => save(name)} aria-label={t('svn.props.saveNamed', { name })}>{t('svn.props.save')}</button>
             <button type="button" class="icon-btn" disabled={busy} onclick={() => remove(name)} aria-label={t('svn.props.deleteNamed', { name })} title={t('svn.props.delete')}><Trash2 size={14} aria-hidden="true" /></button>
           </div>
-          {#if multi}
+          {#if readOnly.includes(name)}
+            <textarea class="field mt-2 !h-16 w-full py-1.5 font-mono" readonly aria-label={t('svn.props.valueOf', { name })} bind:value={drafts[name]}></textarea>
+            <p class="mt-1 text-[12px] text-muted" data-testid="prop-readonly">{t('svn.props.readOnly')}</p>
+          {:else if multi}
             <textarea class="field mt-2 !h-24 w-full py-1.5 font-mono" spellcheck="false" aria-label={t('svn.props.valueOf', { name })} disabled={busy} bind:value={drafts[name]}></textarea>
           {:else}
             <input class="field mt-2 w-full font-mono" type="text" spellcheck="false" aria-label={t('svn.props.valueOf', { name })} disabled={busy} bind:value={drafts[name]} />

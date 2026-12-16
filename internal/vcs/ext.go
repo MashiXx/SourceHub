@@ -266,6 +266,9 @@ type Changelister interface {
 // path "" or "." is the working copy root.
 type PropertyEditor interface {
 	Properties(ctx context.Context, path string) (map[string]string, error)
+	// PropertiesEx is Properties plus the names whose value is not valid UTF-8
+	// text (their returned value is lossy: the UI shows them read-only).
+	PropertiesEx(ctx context.Context, path string) (map[string]string, []string, error)
 	SetProperty(ctx context.Context, path, name, value string) error
 	DeleteProperty(ctx context.Context, path, name string) error
 }

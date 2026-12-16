@@ -94,6 +94,20 @@ export namespace app {
 	        this.error = source["error"];
 	    }
 	}
+	export class PropertyList {
+	    values: Record<string, string>;
+	    readOnly: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new PropertyList(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.values = source["values"];
+	        this.readOnly = source["readOnly"];
+	    }
+	}
 	export class RepoInfo {
 	    id: string;
 	    name: string;

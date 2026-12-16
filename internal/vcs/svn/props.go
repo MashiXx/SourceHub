@@ -2,11 +2,13 @@ package svn
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/xml"
 	"path"
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"sourcehub/internal/apperr"
 )
@@ -39,34 +41,64 @@ func (r *Repo) propTarget(rel string) (string, error) {
 type xProps struct {
 	Targets []struct {
 		Props []struct {
-			Name  string `xml:"name,attr"`
-			Value string `xml:",chardata"`
+			Name     string `xml:"name,attr"`
+			Encoding string `xml:"encoding,attr"`
+			Value    string `xml:",chardata"`
 		} `xml:"property"`
 	} `xml:"target"`
 }
 
 // Properties returns all versioned properties of path.
 func (r *Repo) Properties(ctx context.Context, p string) (map[string]string, error) {
+	m, _, err := r.PropertiesEx(ctx, p)
+	return m, err
+}
+
+// PropertiesEx returns the properties and the names of those whose value is
+// not valid UTF-8 (read-only for the UI).
+func (r *Repo) PropertiesEx(ctx context.Context, p string) (map[string]string, []string, error) {
 	tgt, err := r.propTarget(p)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out, err := r.run(ctx, false, "proplist", "--verbose", "--xml", tgt)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var x xProps
 	if err := xml.Unmarshal(out, &x); err != nil {
-		return nil, xmlErr("proplist", err)
+		return nil, nil, xmlErr("proplist", err)
 	}
 	res := map[string]string{}
+	ro := []string{}
 	for _, t := range x.Targets {
 		for _, pr := range t.Props {
-			// svn on Windows prints values with CRLF; they are stored with LF.
-			res[pr.Name] = strings.ReplaceAll(pr.Value, "\r\n", "\n")
+			// encoding/xml already normalizes CR/CRLF to LF, so a property value
+			// holding a CR loses it when read (and when edited and saved).
+			v := decodePropValue(pr.Encoding, pr.Value)
+			if !utf8.ValidString(v) {
+				ro = append(ro, pr.Name)
+			}
+			res[pr.Name] = strings.ToValidUTF8(v, "\uFFFD")
 		}
 	}
-	return res, nil
+	return res, ro, nil
+}
+
+// decodePropValue decodes the base64 form svn uses for values that are not
+// XML-safe (control characters, invalid UTF-8). Undecodable text is returned as is.
+func decodePropValue(enc, v string) string {
+	if enc != "base64" {
+		// svn on Windows prints line ends as &#13;&#10; (kept by encoding/xml);
+		// svn:* values are stored with LF. A user property holding CR loses it
+		// when edited and saved.
+		return strings.ReplaceAll(v, "\r\n", "\n")
+	}
+	b, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(v), ""))
+	if err != nil {
+		return v
+	}
+	return string(b)
 }
 
 // SetProperty sets name to value. The value goes through a temporary file

@@ -1,6 +1,7 @@
 package svn
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -346,5 +347,85 @@ func TestSVNIgnoreHidesUnversioned(t *testing.T) {
 	}
 	if !strings.Contains(props["svn:ignore"], `we\[ird\].txt`) {
 		t.Fatalf("not escaped: %q", props["svn:ignore"])
+	}
+}
+
+// A merge with a property-only change and a tree conflict (deleted on the
+// branch, modified on trunk): both appear in the dry-run preview and in the
+// real merge result.
+func TestSVNMergePropAndTreeConflict(t *testing.T) {
+	f := newFixture(t)
+	f.seed(t)
+	if err := f.repo.SVNBranchTag(bg, "^/trunk", "^/branches/b1", "b1"); err != nil {
+		t.Fatal(err)
+	}
+	bw := f.dir + "/bwc"
+	sv(t, "", "checkout", f.url+"/branches/b1", bw)
+	sv(t, bw, "propset", "foo", "bar", "a.txt")
+	sv(t, bw, "delete", "b.txt")
+	sv(t, bw, "commit", "-m", "branch")
+	writeFile(t, f.wc, "b.txt", "bee\nmore\n")
+	sv(t, f.wc, "commit", "-m", "trunk edit")
+	sv(t, f.wc, "update")
+	check := func(ents []vcs.MergeEntry) {
+		t.Helper()
+		got := map[string]vcs.MergeEntry{}
+		for _, e := range ents {
+			got[e.Path] = e
+		}
+		if len(ents) != 2 || got["a.txt"].Action != "U" || got["b.txt"].Action != "C" {
+			t.Fatalf("entries = %+v", ents)
+		}
+	}
+	before := sv(t, f.wc, "status", "--xml")
+	ents, err := f.repo.MergeAuto(bg, f.url+"/branches/b1", true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(ents)
+	if sv(t, f.wc, "status", "--xml") != before {
+		t.Fatal("dry run changed the working copy")
+	}
+	ents, err = f.repo.MergeAuto(bg, f.url+"/branches/b1", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(ents)
+	if st := statusOf(t, f.repo); len(st.Unstaged) == 0 {
+		t.Fatal("conflict not in status")
+	}
+}
+
+func TestParseMergeColumns(t *testing.T) {
+	out := "--- Merging r3 through r5 into '.':\n   C b.txt\n U   a.txt\nU    c.txt\n--- Recording mergeinfo for merge of r3 through r5 into '.':\n U   .\nSummary of conflicts:\n  Tree conflicts: 1\n"
+	got := parseMerge(out)
+	want := []vcs.MergeEntry{{Action: "C", Path: "b.txt"}, {Action: "U", Path: "a.txt"}, {Action: "U", Path: "c.txt"}}
+	if len(got) != 3 || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+// Values svn can't print as XML text come base64-encoded; they are decoded,
+// and non-UTF-8 ones are reported read-only.
+func TestSVNPropertiesBase64(t *testing.T) {
+	f := newFixture(t)
+	f.seed(t)
+	if err := os.WriteFile(f.wc+"/val.bin", []byte("\x01ctl\x02"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sv(t, f.wc, "propset", "my:ctl", "-F", f.wc+"/val.bin", "a.txt")
+	if err := os.WriteFile(f.wc+"/bad.bin", []byte{0xff, 0xfe, 'z'}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sv(t, f.wc, "propset", "my:bad", "-F", f.wc+"/bad.bin", "a.txt")
+	props, ro, err := f.repo.PropertiesEx(bg, "a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if props["my:ctl"] != "\x01ctl\x02" {
+		t.Fatalf("my:ctl = %q", props["my:ctl"])
+	}
+	if len(ro) != 1 || ro[0] != "my:bad" {
+		t.Fatalf("readOnly = %v", ro)
 	}
 }

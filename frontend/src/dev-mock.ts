@@ -57,7 +57,7 @@ if (q.has('svnext')) {
   s.staged[0].lockOwner = 'you'
   s.locks = [{ path: 'src/main.c', owner: 'you', mine: true }, { path: 'assets/logo.psd', owner: 'alice', mine: false }]
 }
-const svnProps: Record<string, Record<string, string>> = { 'src/main.c': { 'svn:eol-style': 'native' }, '': { 'svn:ignore': '*.o\nbuild\n' } }
+const svnProps: Record<string, Record<string, string>> = { 'src/main.c': { 'svn:eol-style': 'native', 'svn:binary-demo': 'caf\uFFFD' }, '': { 'svn:ignore': '*.o\nbuild\n' } }
 const svnRepoUrl = 'https://svn.example.com/repo'
 const svnFiles = (id: string) => [...(statuses[id]?.staged ?? []), ...(statuses[id]?.unstaged ?? [])]
 
@@ -628,7 +628,7 @@ const App = {
     changed(id, false)
     return delay(undefined)
   },
-  Properties: (id: string, path: string) => delay(clone(svnProps[path === '.' ? '' : path] ?? {})),
+  Properties: (id: string, path: string) => delay({ values: clone(svnProps[path === '.' ? '' : path] ?? {}), readOnly: path === 'src/main.c' ? ['svn:binary-demo'] : [] }),
   SetProperty: (id: string, path: string, name: string, value: string) => {
     mock.svnCalls.push({ kind: 'propset', id, path, name, value })
     if (name === 'svn:bad') return reject('svn_invalid_property', { name })

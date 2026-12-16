@@ -1,6 +1,10 @@
 import { svnExtEn, svnExtVi } from './svn-ext-messages'
+import { consoleEn, consoleVi } from './console-messages'
 import { gxEn, gxVi } from './git-extras-messages'
 import { repoBrowserEn, repoBrowserVi } from './repo-browser-messages'
+import { projectsEn, projectsVi } from './projects-messages'
+import { explorerEn, explorerVi } from './explorer-messages'
+import { dockEn, dockVi } from './dock-messages'
 // Owned by the i18n agent: every UI string except the title bar/menus.
 // Keys "<key>.one" are the singular form used by tn(key, n) when n === 1.
 const vi: Record<string, string> = {
@@ -827,8 +831,12 @@ const vi: Record<string, string> = {
   'blame.unknownAuthor': '(không rõ tác giả)',
   'blame.jumpHint': 'Nhấn để xem commit trong Lịch sử',
   ...svnExtVi,
+  ...consoleVi,
   ...gxVi,
   ...repoBrowserVi,
+  ...projectsVi,
+  ...explorerVi,
+  ...dockVi,
 }
 
 const en: Record<string, string> = {
@@ -1637,8 +1645,12 @@ const en: Record<string, string> = {
   'blame.unknownAuthor': '(unknown author)',
   'blame.jumpHint': 'Click to show the commit in History',
   ...svnExtEn,
+  ...consoleEn,
   ...gxEn,
   ...repoBrowserEn,
+  ...projectsEn,
+  ...explorerEn,
+  ...dockEn,
 }
 
 export const messages: { vi: Record<string, string>; en: Record<string, string> } = { vi, en }

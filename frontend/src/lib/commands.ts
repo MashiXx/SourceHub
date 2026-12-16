@@ -7,7 +7,7 @@ import { api, errText } from './api'
 import { dialog } from './dialogs.svelte'
 import { diffMode, setDiffMode } from './diff-mode.svelte'
 import { i18n, t, type Lang } from './i18n/index.svelte'
-import { activeRepo, applyTheme, closeTab, isCurrent, opName, initRepoDialog, openFolderDialog, refreshAll, runMutation, setLanguage, startOp, tabGeneration, ui } from './state.svelte'
+import { activeRepo, applyTheme, closeTab, isCurrent, opName, initRepoDialog, openFolderDialog, refreshAll, runMutation, setConsoleOpen, setLanguage, startOp, tabGeneration, ui } from './state.svelte'
 import { pullMode } from './pull-mode.svelte'
 import { toast } from './toast.svelte'
 import { hasPullModes, repoCaps, vcsLabels } from './vcs-ui'
@@ -24,14 +24,22 @@ import { mergeTargets } from './merge-targets.svelte'
 import { openUpdateDialog } from './file-ops.svelte'
 import { openSvnDialog, type SvnDialogMode } from './svn-ops.svelte'
 import type { LineAction } from './components/line-select'
+import { projects, setNav } from './projects.svelte'
+import { dock } from './dock/dock.svelte'
+import { pickView } from './dock/keep.svelte'
+import { PANEL_IDS, PRESET_NAMES, type PanelId } from './dock/layouts'
+import { activeSaved, applySaved, openLayoutDialog, savedNames } from './dock/saved-layouts.svelte'
 
 export type MenuId = 'file' | 'edit' | 'view' | 'repo' | 'window' | 'help'
+export type PaletteMode = 'commands' | 'branches' | 'projects' | 'move'
 
 export interface Command {
   id: string
   labelKey: string
   /** Overrides t(labelKey) for the menu (e.g. "Maximize" vs "Restore"). */
   label?: () => string
+  /** The palette's text, for a menu label that needs its submenu for context ("Console" → "Show/Hide Panel: Console"). */
+  paletteLabel?: () => string
   /** Display form, e.g. "Ctrl+Shift+K". Matched by matchShortcut. */
   shortcut?: string
   /** Shown in menus/dialog but left to the browser/OS (Ctrl+C in an input, …). */
@@ -60,8 +68,11 @@ export const host = {
   showClone: (_source?: string) => {},
   showGitHubAccount: () => {},
   showActivity: () => {},
-  /** Opens the command palette: the command list, or the "Go to branch" list. */
-  showPalette: (_mode: 'commands' | 'branches' = 'commands') => {},
+  /**
+   * Opens the command palette: the command list, the "Go to branch" list, the "Switch project" list
+   * or the "Move panel to…" targets of `panel`.
+   */
+  showPalette: (_mode: PaletteMode = 'commands', _panel?: PanelId) => {},
   /** True while one of the app's own modal dialogs (shortcuts/about) is open. */
   modalOpen: () => false,
   maximised: false,
@@ -304,6 +315,63 @@ function setThemeCmd(th: 'system' | 'dark' | 'light') {
   api.setTheme(th).catch((e) => toast('error', t('theme.saveFailed'), errText(e)))
 }
 
+// ---------------------------------------------------------------- dock panels and layouts
+
+const panelName = (id: PanelId) => t(`dock.panel.${id}`)
+/** The projects panel only exists in list navigation (spec §8.3). */
+const panelAvailable = (id: PanelId) => id !== 'projects' || projects.nav === 'list'
+
+/**
+ * View ▸ Console / Ctrl+Shift+Y. While another group is maximized the console (in the layout, but
+ * behind it) is brought back on screen rather than closed.
+ */
+function toggleConsole() {
+  // With no repo open the dock is hidden and the welcome screen shows the console: only the flag counts.
+  if (ui.activeId && dock.behindMaximized('console')) dock.show('console')
+  else setConsoleOpen(!ui.consoleOpen)
+}
+
+/** The panel the user is in: the one focused before the menu / palette opened. */
+const userPanel = () => dock.focusedPanel(editTarget.el?.isConnected ? editTarget.el : typeof document !== 'undefined' ? document.activeElement : null)
+
+const dockCommands: Command[] = [
+  ...PRESET_NAMES.map((n): Command => ({
+    id: `view.preset.${n}`, group: 'view', labelKey: `cmd.view.preset.${n}`, radio: true,
+    paletteLabel: () => t('cmd.view.preset.apply', { name: t(`cmd.view.preset.${n}`) }),
+    checked: () => dock.state.active === `preset:${n}`, run: () => dock.applyPreset(n),
+  })),
+  { id: 'view.layout.saveAs', group: 'view', labelKey: 'cmd.view.layout.saveAs', run: () => openLayoutDialog('save') },
+  { id: 'view.layout.manage', group: 'view', labelKey: 'cmd.view.layout.manage', enabled: () => savedNames().length > 0, run: () => openLayoutDialog('manage') },
+  { id: 'view.layout.reset', group: 'view', labelKey: 'cmd.view.layout.reset', run: () => dock.reset() },
+  ...PANEL_IDS.map((id): Command => ({
+    id: `view.panel.${id}`, group: 'view', labelKey: 'cmd.view.panel.toggle',
+    label: () => panelName(id), paletteLabel: () => t('cmd.view.panel.toggleNamed', { name: panelName(id) }),
+    enabled: () => panelAvailable(id), checked: () => dock.isVisible(id), run: () => dock.toggle(id),
+  })),
+  {
+    id: 'view.panels.showAll', group: 'view', labelKey: 'cmd.view.panels.showAll',
+    run: () => dock.showAll(PANEL_IDS.filter((id) => !panelAvailable(id))),
+  },
+  { id: 'view.panels.reset', group: 'view', labelKey: 'cmd.view.panels.reset', run: () => dock.reset() },
+  {
+    id: 'view.maximizePanel', group: 'view', labelKey: 'cmd.view.panel.maximize',
+    label: () => t(dock.maximized() ? 'cmd.view.panel.restore' : 'cmd.view.panel.maximize'),
+    enabled: () => dock.maximized() || !!userPanel(),
+    run: () => {
+      if (dock.maximized()) dock.exitMaximized()
+      else {
+        const id = userPanel()
+        if (id) dock.toggleMaximize(id)
+      }
+    },
+  },
+  // Palette only: "Move panel … to…" lists the targets (spec §5.4, keyboard alternative to dragging).
+  ...PANEL_IDS.map((id): Command => ({
+    id: `view.move.${id}`, group: 'view', labelKey: 'cmd.view.move', label: () => t('cmd.view.moveNamed', { name: panelName(id) }),
+    enabled: () => dock.moveTargets(id).length > 0, run: () => host.showPalette('move', id),
+  })),
+]
+
 // ---------------------------------------------------------------- registry
 
 export const commands: Command[] = [
@@ -326,10 +394,11 @@ export const commands: Command[] = [
   { id: 'edit.selectAll', group: 'edit', labelKey: 'cmd.edit.selectAll', shortcut: 'Ctrl+A', native: true, enabled: canEdit, run: () => edit('selectAll') },
 
   // View
-  { id: 'view.changes', group: 'view', labelKey: 'cmd.view.changes', shortcut: 'Ctrl+1', radio: true, enabled: hasRepo, checked: () => !!repoId() && (ui.view[repoId()!] ?? 'changes') === 'changes', run: () => { const id = repoId(); if (id) ui.view[id] = 'changes' } },
-  { id: 'view.repoBrowser', group: 'view', labelKey: 'cmd.view.repoBrowser', radio: true, enabled: () => hasRepo() && caps().repoBrowser, checked: () => !!repoId() && ui.view[repoId()!] === 'repoBrowser', run: () => { const id = repoId(); if (id) ui.view[id] = 'repoBrowser' } },
-  { id: 'view.revGraph', group: 'view', labelKey: 'cmd.view.revGraph', radio: true, enabled: () => hasRepo() && caps().repoBrowser, checked: () => !!repoId() && ui.view[repoId()!] === 'revGraph', run: () => { const id = repoId(); if (id) ui.view[id] = 'revGraph' } },
-  { id: 'view.history', group: 'view', labelKey: 'cmd.view.history', shortcut: 'Ctrl+2', radio: true, enabled: hasRepo, checked: () => !!repoId() && ui.view[repoId()!] === 'history', run: () => { const id = repoId(); if (id) ui.view[id] = 'history' } },
+  { id: 'view.changes', group: 'view', labelKey: 'cmd.view.changes', shortcut: 'Ctrl+1', radio: true, enabled: hasRepo, checked: () => !!repoId() && (ui.view[repoId()!] ?? 'changes') === 'changes', run: () => { const id = repoId(); if (id) pickView(id, 'changes') } },
+  { id: 'view.repoBrowser', group: 'view', labelKey: 'cmd.view.repoBrowser', radio: true, enabled: () => hasRepo() && caps().repoBrowser, checked: () => !!repoId() && ui.view[repoId()!] === 'repoBrowser', run: () => { const id = repoId(); if (id) pickView(id, 'repoBrowser') } },
+  { id: 'view.revGraph', group: 'view', labelKey: 'cmd.view.revGraph', radio: true, enabled: () => hasRepo() && caps().repoBrowser, checked: () => !!repoId() && ui.view[repoId()!] === 'revGraph', run: () => { const id = repoId(); if (id) pickView(id, 'revGraph') } },
+  { id: 'view.history', group: 'view', labelKey: 'cmd.view.history', shortcut: 'Ctrl+2', radio: true, enabled: hasRepo, checked: () => !!repoId() && ui.view[repoId()!] === 'history', run: () => { const id = repoId(); if (id) pickView(id, 'history') } },
+  { id: 'view.explorer', group: 'view', labelKey: 'cmd.view.explorer', shortcut: 'Ctrl+3', radio: true, enabled: () => hasRepo() && caps().explorer, checked: () => !!repoId() && ui.view[repoId()!] === 'explorer', run: () => { const id = repoId(); if (id) pickView(id, 'explorer') } },
   ...(['system', 'dark', 'light'] as const).map((th): Command => ({
     id: `view.theme.${th}`, group: 'view', labelKey: `cmd.view.theme.${th}`, radio: true, checked: () => ui.theme === th, run: () => setThemeCmd(th),
   })),
@@ -339,6 +408,14 @@ export const commands: Command[] = [
   ...(['split', 'unified'] as const).map((m): Command => ({
     id: `view.diff.${m}`, group: 'view', labelKey: `cmd.view.diff.${m}`, radio: true, checked: () => diffMode.value === m, run: () => setDiffMode(m),
   })),
+  // Project navigation: the tab bar or the Projects panel (switching never closes a repo).
+  ...(['tabs', 'list'] as const).map((n): Command => ({
+    id: `view.nav.${n}`, group: 'view', labelKey: `cmd.view.nav.${n}`, radio: true, checked: () => projects.nav === n, run: () => setNav(n),
+  })),
+  { id: 'view.console', group: 'view', labelKey: 'cmd.view.console', shortcut: 'Ctrl+Shift+Y', checked: () => ui.consoleOpen, run: toggleConsole },
+  ...dockCommands,
+  { id: 'view.focusNextPanel', group: 'view', labelKey: 'cmd.view.focusNextPanel', shortcut: 'F6', run: () => dock.focusNext(1) },
+  { id: 'view.focusPrevPanel', group: 'view', labelKey: 'cmd.view.focusPrevPanel', shortcut: 'Shift+F6', run: () => dock.focusNext(-1) },
   { id: 'view.zoomIn', group: 'view', labelKey: 'cmd.view.zoomIn', shortcut: 'Ctrl+=', run: () => stepZoom(1) },
   { id: 'view.zoomOut', group: 'view', labelKey: 'cmd.view.zoomOut', shortcut: 'Ctrl+-', run: () => stepZoom(-1) },
   { id: 'view.zoomReset', group: 'view', labelKey: 'cmd.view.zoomReset', shortcut: 'Ctrl+0', run: () => setZoom(1) },
@@ -405,6 +482,7 @@ export const commands: Command[] = [
   // Window
   { id: 'window.nextTab', group: 'window', labelKey: 'cmd.window.nextTab', shortcut: 'Ctrl+Tab', enabled: () => ui.tabs.length > 1, run: () => cycleTab(1) },
   { id: 'window.prevTab', group: 'window', labelKey: 'cmd.window.prevTab', shortcut: 'Ctrl+Shift+Tab', enabled: () => ui.tabs.length > 1, run: () => cycleTab(-1) },
+  { id: 'project.switch', group: 'window', labelKey: 'cmd.project.switch', shortcut: 'Ctrl+Shift+O', enabled: () => projects.projects.some((p) => !p.missing), run: () => host.showPalette('projects') },
   { id: 'window.minimize', group: 'window', labelKey: 'cmd.window.minimize', run: windowCtl.minimise },
   { id: 'window.maximize', group: 'window', labelKey: 'cmd.window.maximize', label: () => t(host.maximised ? 'cmd.window.restore' : 'cmd.window.maximize'), run: windowCtl.toggleMaximise },
 
@@ -519,10 +597,28 @@ export const menus: MenuDef[] = [
   {
     id: 'view', labelKey: 'menu.view', accessKey: 'v',
     items: () => [
-      c('view.changes'), c('view.history'), c('view.repoBrowser'), c('view.revGraph'), sep,
+      c('view.changes'), c('view.history'), c('view.explorer'), c('view.repoBrowser'), c('view.revGraph'), sep, c('view.console'),
+      {
+        kind: 'sub', labelKey: 'menu.view.panels',
+        items: () => [...PANEL_IDS.map((id) => c(`view.panel.${id}`)), sep, c('view.panels.showAll'), c('view.panels.reset'), sep, c('view.maximizePanel')],
+      },
+      {
+        kind: 'sub', labelKey: 'menu.view.layout',
+        items: () => {
+          const saved = savedNames()
+          const cur = activeSaved()
+          return [
+            ...PRESET_NAMES.map((n) => c(`view.preset.${n}`)), sep,
+            ...(saved.length ? [...saved.map((n): MenuItem => ({ kind: 'dyn', label: n, radio: true, checked: n === cur, run: () => applySaved(n) })), sep] : []),
+            c('view.layout.saveAs'), c('view.layout.manage'), sep, c('view.layout.reset'),
+          ]
+        },
+      },
+      sep,
       { kind: 'sub', labelKey: 'menu.view.theme', items: () => [c('view.theme.system'), c('view.theme.dark'), c('view.theme.light')] },
       { kind: 'sub', labelKey: 'menu.view.language', items: () => [c('view.lang.vi'), c('view.lang.en')] },
       { kind: 'sub', labelKey: 'menu.view.diff', items: () => [c('view.diff.split'), c('view.diff.unified')] },
+      { kind: 'sub', labelKey: 'menu.view.projectNav', items: () => [c('view.nav.tabs'), c('view.nav.list')] },
       sep, c('view.zoomIn'), c('view.zoomOut'), c('view.zoomReset'), sep, c('view.fullscreen'), sep, c('view.refresh'), sep, c('palette.open'),
     ],
   },
@@ -545,7 +641,7 @@ export const menus: MenuDef[] = [
   {
     id: 'window', labelKey: 'menu.window', accessKey: 'w',
     items: () => [
-      c('window.nextTab'), c('window.prevTab'), sep,
+      c('window.nextTab'), c('window.prevTab'), c('project.switch'), sep,
       ...(ui.tabs.length
         ? ui.tabs.map((tab): MenuItem => ({ kind: 'dyn', label: tab.name, hint: tab.root, radio: true, checked: tab.id === ui.activeId, run: () => (ui.activeId = tab.id) }))
         : [{ kind: 'dyn', label: t('menu.window.noTabs'), enabled: false, run: () => {} } as MenuItem]),

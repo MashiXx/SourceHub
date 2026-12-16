@@ -1,7 +1,7 @@
 // Accessibility flows (dev mock): file status in option names, Tab out of popup menus (real DOM
 // focus), diff side labels / change counts / simplified-diff notice, and the window's Tab order.
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { open, sidebarNav, tapAlt } from './helpers'
+import { dockPanel, open, sidebarNav, tapAlt } from './helpers'
 
 /** Role + accessible name (aria-label, labelledby, <label>, text) of the focused element. */
 function describeActive(page: Page) {
@@ -69,8 +69,10 @@ test.describe('file status is part of the option name', () => {
     await sidebarNav(page, 'History').click()
     const history = page.getByRole('listbox', { name: 'Commit history' })
     await history.getByRole('option').first().click()
-    await expect(page.getByRole('option', { name: 'dev-mock.ts, added, in frontend/src', exact: true })).toBeVisible()
-    await expect(page.getByRole('option', { name: 'app.go, modified, in internal/app', exact: true })).toBeVisible()
+    // The commit's files (the changes list, in its own panel, lists app.go too).
+    const panel = dockPanel(page, 'History')
+    await expect(panel.getByRole('option', { name: 'dev-mock.ts, added, in frontend/src', exact: true })).toBeVisible()
+    await expect(panel.getByRole('option', { name: 'app.go, modified, in internal/app', exact: true })).toBeVisible()
   })
 
   test('history option ids are repo-specific and resolve', async ({ page }) => {

@@ -7,6 +7,7 @@ import (
 	"runtime/debug"
 
 	"sourcehub/internal/apperr"
+	"sourcehub/internal/execx"
 	"sourcehub/internal/vcs"
 )
 
@@ -94,7 +95,8 @@ func (a *App) startOp(id, kind string, fn opFunc) string {
 		go a.send(EventOpDone, OpDone{OpID: opID, RepoID: id, Kind: kind, Error: errRepoNotOpen.Error()})
 		return opID
 	}
-	ctx, cancel := context.WithCancel(a.root)
+	// User-origin: the console shows these processes' output even for read commands.
+	ctx, cancel := context.WithCancel(execx.WithUser(a.root))
 	a.ops[opID] = &runningOp{repoID: id, cancel: cancel}
 	repo := or.repo
 	a.mu.Unlock()

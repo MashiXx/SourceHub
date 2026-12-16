@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"sourcehub/internal/apperr"
+	"sourcehub/internal/execx"
 	"sourcehub/internal/vcs"
 	"sourcehub/internal/vcs/git"
 )
@@ -78,7 +79,7 @@ func (a *App) startRepoless(kind string, fn replessFunc) string {
 	}
 	a.opSeq++
 	opID := fmt.Sprintf("op-%d", a.opSeq)
-	ctx, cancel := context.WithCancel(a.root)
+	ctx, cancel := context.WithCancel(execx.WithUser(a.root))
 	a.ops[opID] = &runningOp{repoID: "", cancel: cancel}
 	a.mu.Unlock()
 

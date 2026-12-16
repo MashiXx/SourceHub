@@ -98,6 +98,63 @@ the build and who ran it.
       the controls are disabled or the request waits.
 - [ ] Check the "items with updates" count against `svn status -u`.
 
+### Workspace (console, explorer, projects, layouts)
+
+Added with the `feat/workspace` branch. Decisions and known gaps are in
+[nhat-ky-thay-doi.md](nhat-ky-thay-doi.md), section "Không gian làm việc".
+
+- [ ] **Console during `svn update`:** open the console (Ctrl+Shift+Y) and update a real SVN
+      working copy with many incoming files. Lines stream while the command runs (not all at the
+      end), file rows are coloured by type, and the block ends with ✓ and a duration (✗ and the
+      exit code on failure). The window stays responsive. A URL with `user:pass@` and any
+      password never appear; `git credential` / `svn auth` commands show only their command and
+      exit lines. With "Background commands" off, the automatic `svn status -u` after the update
+      shows no output.
+- [ ] **Console → explorer:** click a file row in the console. The explorer opens with that file
+      selected and scrolled into view, also when the Files tab was hidden and when another group
+      (e.g. the console) is maximized. A path that matches two files shows a toast instead of
+      guessing.
+- [ ] **Explorer filters:** Ctrl+3 on a Git and on an SVN repo. Check the state buttons and their
+      counts, the name filter, the "File type" menu, sorting and column resizing. Close and reopen
+      the app: the filters, selected folder and expanded folders of each project come back.
+- [ ] **Explorer remote refresh:** on SVN, nothing contacts the server until you press Refresh
+      remote (or after fetch / update / switch); then incoming files show a remote state, and
+      "Changed on server" alone lists exactly them. On Git, the remote state follows the last
+      fetch without network access.
+- [ ] **Explorer with ~10,000 files:** open a real repo of about 10k files. The tree and table
+      appear quickly, typing in the filter does not stutter, and scrolling is smooth.
+- [ ] **Open from the explorer is safe:** double-click (or "Open with default app") a `.exe`, a
+      `.sh`, a `.bat`/`.cmd`, a `.js`, and a file with no extension in a cloned repo. Nothing runs:
+      each one is revealed in its folder with a toast explaining why. A `.png`, `.pdf` or `.txt`
+      opens in its default app. A legacy `.doc` / `.xls` / `.ppt` is revealed, not opened.
+- [ ] **Project navigation:** switch View ▸ Project Navigation between Tabs and List and back; no
+      open project is lost. In List mode: create, rename and delete a group; drag projects between
+      groups; search without diacritics; Ctrl+Shift+O switches projects as fast as tabs did.
+- [ ] **10-project limit:** in List mode open 11 projects. The least recently used one closes
+      (its open dot goes away, it stays in the list). Start a long pull on the oldest project
+      first and check that it is not closed while it runs. A project whose folder was deleted
+      shows greyed out with "Locate folder…" and "Remove from list".
+- [ ] **Drag panels:** drag a panel tab to another panel's edge (split) and centre (stack as tab).
+      Resize with the splitters. Restart the app: the layout is the same.
+- [ ] **Presets:** View ▸ Layout ▸ Classic, SmartSVN Style and Focus on Diff each load without a
+      blank area, in both themes. In Classic, History is a tab beside Diff; double-click its tab
+      to maximize it.
+- [ ] **Saved layouts:** Save Current Layout As… with a new name, then again with the same name
+      (asks to replace). Manage Layouts…: apply, rename and delete. The radio mark follows the
+      loaded layout, also after a restart.
+- [ ] **View ▸ Panels:** untick a panel, rearrange the others a little, tick it again: it returns
+      to its old spot (or the right edge if that spot is gone). The ✕ on a tab and Delete on a
+      focused tab hide it too. Show All Panels and Reset to Default Layout work.
+- [ ] **Maximize:** double-click a panel tab, then double-click again; maximize again and press
+      Esc on the dock (restores) and inside a text field (does not restore). View ▸ Panels ▸
+      Maximize Panel does the same. Ctrl+Shift+Y while another group is maximized shows the
+      console.
+- [ ] **F6 / Shift+F6** cycle focus through the panels in reading order; they do nothing while a
+      dialog or the palette is open.
+- [ ] **Corrupt layouts.json:** quit the app, write invalid JSON into `layouts.json` (next to
+      `settings.json`), start the app. It opens in the Classic layout, shows a toast about the
+      backup, and the old file is kept as `layouts.json.corrupt-<time>.bak`.
+
 ### Window and display
 
 - [ ] At **125 %** and **150 %** Windows scaling: no clipped text in the title bar, tabs, dialogs

@@ -39,6 +39,10 @@ export function CommitFiles(arg1:string,arg2:string):Promise<Array<vcs.FileChang
 
 export function ConflictSides(arg1:string,arg2:string):Promise<vcs.ConflictSides>;
 
+export function ConsoleClear():Promise<void>;
+
+export function ConsoleHistory():Promise<Array<app.ConsoleLine>>;
+
 export function ContinueOp(arg1:string):Promise<void>;
 
 export function CreateBranch(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;
@@ -58,6 +62,18 @@ export function Discard(arg1:string,arg2:Array<vcs.FileChange>):Promise<void>;
 export function DiscardChecked(arg1:string,arg2:number,arg3:Array<vcs.FileChange>,arg4:Record<string, string>):Promise<void>;
 
 export function DiscardLines(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
+export function ExplorerLastCommits(arg1:string,arg2:Array<string>):Promise<Record<string, vcs.Commit>>;
+
+export function ExplorerPrefs(arg1:string):Promise<string>;
+
+export function ExplorerRemote(arg1:string):Promise<Array<vcs.ExplorerRemote>>;
+
+export function ExplorerRemoteCancel(arg1:string):Promise<void>;
+
+export function ExplorerRemoteCancelable(arg1:string,arg2:string,arg3:boolean):Promise<Array<vcs.ExplorerRemote>>;
+
+export function ExplorerTree(arg1:string):Promise<vcs.ExplorerSnapshot>;
 
 export function FileDiff(arg1:string,arg2:vcs.DiffRequest):Promise<vcs.FileDiff>;
 
@@ -99,6 +115,16 @@ export function LFSInfo(arg1:string):Promise<vcs.LFSInfo>;
 
 export function LFSTrack(arg1:string,arg2:string,arg3:boolean):Promise<void>;
 
+export function LayoutDelete(arg1:string):Promise<void>;
+
+export function LayoutRename(arg1:string,arg2:string):Promise<void>;
+
+export function LayoutSaveAs(arg1:string,arg2:string,arg3:boolean):Promise<void>;
+
+export function LayoutSaveCurrent(arg1:string):Promise<void>;
+
+export function LayoutsLoad():Promise<app.Layouts>;
+
 export function LockFiles(arg1:string,arg2:Array<string>,arg3:string,arg4:boolean):Promise<void>;
 
 export function Log(arg1:string,arg2:vcs.LogQuery):Promise<Array<vcs.Commit>>;
@@ -111,11 +137,15 @@ export function OpenInExplorer(arg1:string):Promise<void>;
 
 export function OpenInTerminal(arg1:string):Promise<void>;
 
+export function OpenPath(arg1:string,arg2:string):Promise<void>;
+
 export function OpenRepo(arg1:string):Promise<app.RepoInfo>;
 
 export function OpenRepoAs(arg1:string,arg2:vcs.Kind):Promise<app.RepoInfo>;
 
 export function PickFolder():Promise<string>;
+
+export function Projects():Promise<app.ProjectsState>;
 
 export function Properties(arg1:string,arg2:string):Promise<app.PropertyList>;
 
@@ -126,6 +156,8 @@ export function Rebase(arg1:string,arg2:string):Promise<void>;
 export function RebaseTodo(arg1:string,arg2:string):Promise<Array<vcs.RebaseItem>>;
 
 export function RecentRepos():Promise<Array<settings.RecentRepo>>;
+
+export function RelocateProject(arg1:string,arg2:string):Promise<app.ProjectsState>;
 
 export function RemoteAdd(arg1:string,arg2:string,arg3:string):Promise<void>;
 
@@ -151,6 +183,10 @@ export function ResolveConflictSide(arg1:string,arg2:string,arg3:string,arg4:str
 
 export function RestoreTabs():Promise<Array<app.RepoInfo>>;
 
+export function RevealPath(arg1:string,arg2:string):Promise<void>;
+
+export function RevealProject(arg1:string):Promise<void>;
+
 export function Revert(arg1:string,arg2:Array<string>):Promise<void>;
 
 export function SVNBranchTag(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
@@ -171,11 +207,17 @@ export function SVNRevisionGraph(arg1:string,arg2:number,arg3:string):Promise<vc
 
 export function SVNRevisionInfo(arg1:string,arg2:string,arg3:string,arg4:string):Promise<vcs.RevisionInfo>;
 
+export function SaveProjects(arg1:Array<settings.Project>,arg2:Array<settings.ProjectGroup>):Promise<void>;
+
 export function SetCredentials(arg1:string,arg2:number,arg3:string,arg4:string):Promise<void>;
+
+export function SetExplorerPrefs(arg1:string,arg2:string):Promise<void>;
 
 export function SetGitHubSSH(arg1:boolean):Promise<void>;
 
 export function SetLanguage(arg1:string):Promise<void>;
+
+export function SetProjectNav(arg1:string):Promise<void>;
 
 export function SetProperty(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 

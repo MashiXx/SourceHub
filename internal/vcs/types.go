@@ -118,6 +118,10 @@ type Capabilities struct {
 	Remotes    bool `json:"remotes"`
 	// RepoBrowser: RepoBrowser (repository browser, revision graph).
 	RepoBrowser bool `json:"repoBrowser"`
+	// Explorer: Explorer (project explorer snapshot and remote state).
+	// ExplorerLastCommits: ExplorerHistorian (last commit per path; Git).
+	Explorer            bool `json:"explorer"`
+	ExplorerLastCommits bool `json:"explorerLastCommits"`
 }
 
 // Resolver marks conflicted paths as resolved (SVN: keep the working file).

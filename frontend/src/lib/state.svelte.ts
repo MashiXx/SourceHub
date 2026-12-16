@@ -12,18 +12,21 @@ import { MutationGate, type MutationKind } from './mutation'
 import { pullMode } from './pull-mode.svelte'
 import { PendingEvents } from './pending-events'
 import { forgetHistory } from './views/history-store.svelte'
-import { forgetSelection } from './views/changes-store'
+import { forgetSelection } from './views/changes-store.svelte'
 import { forgetStashes } from './stash.svelte'
 import { forgetExtras } from './git-extras.svelte'
 import { forgetMergeEditor } from './merge-editor.svelte'
 import { forgetFileViews } from './file-views.svelte'
 import { forgetBrowser } from './repo-browser.svelte'
 import { forgetGraph } from './rev-graph.svelte'
+import { forgetExplorer } from './explorer.svelte'
 import { operationOf } from './operation'
 
-export type View = 'changes' | 'history' | 'stash' | 'merge' | 'fileHistory' | 'blame' | 'repoBrowser' | 'revGraph'
+export type View = 'changes' | 'history' | 'stash' | 'merge' | 'fileHistory' | 'blame' | 'repoBrowser' | 'revGraph' | 'explorer'
 
 export type OpState = TrackedOp
+
+const CONSOLE_KEY = 'sh.consoleOpen'
 
 export const ui = $state<{
   tabs: RepoInfo[]
@@ -50,6 +53,8 @@ export const ui = $state<{
   refsVersion: Record<string, number>
   git: GitInfo | null
   theme: 'system' | 'dark' | 'light'
+  /** Console panel shown (View › Console, Ctrl+Shift+Y); persisted like the zoom. */
+  consoleOpen: boolean
 }>({
   tabs: [],
   activeId: null,
@@ -66,7 +71,25 @@ export const ui = $state<{
   refsVersion: {},
   git: null,
   theme: 'system',
+  consoleOpen: storedFlag(CONSOLE_KEY),
 })
+
+function storedFlag(key: string): boolean {
+  try {
+    return globalThis.localStorage?.getItem(key) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function setConsoleOpen(open: boolean) {
+  ui.consoleOpen = open
+  try {
+    localStorage.setItem(CONSOLE_KEY, open ? '1' : '0')
+  } catch {
+    /* storage unavailable */
+  }
+}
 
 export function activeRepo(): RepoInfo | undefined {
   return ui.tabs.find((t) => t.id === ui.activeId)
@@ -149,8 +172,18 @@ function setWatchError(id: string, error: string) {
   ui.watchUnknown[id] = undefined
 }
 
-/** Register an opened repo (OpenRepo / Checkout result) as a tab and activate it. */
-export function addTab(info: RepoInfo) {
+type TabAdded = (info: RepoInfo, isNew: boolean, restore: boolean) => void
+const tabAddedHooks: TabAdded[] = []
+/** Runs `fn` after every addTab (the project list notes opened repos and keeps the open limit). */
+export function onTabAdded(fn: TabAdded) {
+  tabAddedHooks.push(fn)
+}
+
+/**
+ * Register an opened repo (OpenRepo / Checkout result) as a tab and activate it.
+ * `restore`: the tab is one restored at startup (not a new open by the user).
+ */
+export function addTab(info: RepoInfo, restore = false) {
   const i = ui.tabs.findIndex((t) => t.id === info.id)
   const isNew = i < 0
   if (isNew) ui.tabs.push(info)
@@ -161,6 +194,7 @@ export function addTab(info: RepoInfo) {
   ui.activeId = info.id
   refresh(info.id)
   if (isNew) checkWatch(info.id)
+  for (const fn of tabAddedHooks) fn(info, isNew, restore)
 }
 
 /**
@@ -256,6 +290,7 @@ export function closeTab(id: string) {
   forgetFileViews(id)
   forgetBrowser(id)
   forgetGraph(id)
+  forgetExplorer(id)
   statusLoader.forget(id)
   forgetSignIn(id)
   authRetried.delete(id)
@@ -291,6 +326,8 @@ function settingsSaveFailed(error: string) {
 }
 
 let started = false
+/** Startup progress: `settings` once the language and theme are applied (notices are worded then). */
+export const boot = $state({ settings: false })
 /** Call once from App.svelte onMount. */
 export async function startApp() {
   if (started) return
@@ -320,6 +357,7 @@ export async function startApp() {
   } catch {
     applyTheme('system')
   }
+  boot.settings = true
   api
     .settingsNotice()
     .then((n) => {
@@ -329,7 +367,7 @@ export async function startApp() {
     .catch(() => {})
   ui.git = await api.gitInfo().catch(() => null)
   const tabs = await api.restoreTabs().catch(() => [])
-  for (const t of tabs ?? []) addTab(t)
+  for (const t of tabs ?? []) addTab(t, true)
   if (tabs?.length) ui.activeId = tabs[0].id
 }
 

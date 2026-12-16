@@ -13,15 +13,32 @@
 // ?mergeconflict (the SourceHub tab starts with a merge stopped on conflicts),
 // ?blamefiles (the SourceHub tab lists a .png and a latin1.txt row), ?bigblame (Blame of any .ts file returns 6,000 lines). Blame of *.png / latin1.txt / new tracked files fails like the backend (binary / not UTF-8 / untracked).
 // ?gitextras: the SourceHub repo has two submodules (one not initialised), a linked worktree and Git LFS with a tracked pattern, and origin has a separate push URL; without it there are none (the sidebar shows no such sections). ?lfsmissing: git-lfs is not installed. ?wtdirty: removing the linked worktree first fails with worktree_dirty. Calls are logged in window.__mock.extraCalls.
+// ?consoleflood: the SVN repo's Update streams 20 000 console lines (instead of 11 files of the mock explorer tree) in 50 ms batches, like the backend.
+// Project explorer: ExplorerTree/ExplorerRemote/ExplorerLastCommits answer for every tab (Git tab: all Git states, SVN tab: all SVN states, revisions,
+// authors and a lock); ?bigtree (or ?bigexplorer) adds 10 000 generated files to the SourceHub tab. ExplorerPrefs / SetExplorerPrefs keep the
+// per-repo preferences in memory (?explorerprefs=<json> preloads the SourceHub tab's). Calls are logged in window.__mock.explorerCalls
+// (RevealPath / OpenPath too; OpenPath of a file outside the backend's allowlist fails with open_refused like the backend).
 // ?browserfail (SVNList of /trunk/docs fails with a network error until window.__mock.browserOk is set), ?graphfail (SVNRevisionGraph fails once).
+// Project list: kept in localStorage (sh.mock.projects) so it survives a reload; seeded from the recent list (its
+// "thư viện tiện ích" folder does not exist: a missing project). ?nav=list starts in list navigation;
+// ?manyprojects adds eight more git repos (proj-01 … proj-08); window.__mock.pickFolder overrides PickFolder's answer.
+// Dock layouts (LayoutsLoad/LayoutSave*): kept in localStorage (sh.mock.layouts) so a reload restores the layout;
+// ?layout=<json> preloads the current layout (?layout=broken: malformed JSON); ?layoutsbackup: the first LayoutsLoad reports
+// a corrupt layouts.json moved to a backup; calls are counted in window.__mock.layoutSaves.
 // Errors follow the backend contract: known errors are JSON {"code","params","detail"} (internal/apperr).
-import { mockDiffs } from './dev-mock-data'
+import { mockDiffs, mockExplorerRemote, mockExplorerTree } from './dev-mock-data'
+import { layoutName as sharedLayoutName } from './lib/dock/layouts'
 
 const q = new URLSearchParams(location.search)
 const now = Math.floor(Date.now() / 1000)
-const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false, lineStaging: true, historyEdit: true, interactiveRebase: true, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: false, ignore: true, svnBranch: false, svnMerge: false, locks: false, changelists: false, properties: false, repoBrowser: false }
-const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false, historyEdit: false, interactiveRebase: false, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: true, ignore: true, svnBranch: true, svnMerge: true, locks: true, changelists: true, properties: true, repoBrowser: true }
+const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false, lineStaging: true, historyEdit: true, interactiveRebase: true, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: false, ignore: true, svnBranch: false, svnMerge: false, locks: false, changelists: false, properties: false, repoBrowser: false, explorer: true, explorerLastCommits: true }
+const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false, historyEdit: false, interactiveRebase: false, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: true, ignore: true, svnBranch: true, svnMerge: true, locks: true, changelists: true, properties: true, repoBrowser: true, explorer: true, explorerLastCommits: false }
 const SVN_ID = 'd:/work/legacy-svn'
+/** OpenPath's allowlist: the same list as internal/app SafeOpenExts (a Go test keeps them in step). */
+const OPEN_SAFE_EXTS = 'png jpg jpeg gif bmp webp svg ico tif tiff pdf txt md markdown log csv tsv rtf docx xlsx pptx odt ods odp json xml yml yaml toml ini cfg conf properties ts tsx java c h cpp hpp cc cs go rs kt swift css scss less sass svelte vue sql gradle proto'
+const OPEN_SAFE = new Set(OPEN_SAFE_EXTS.split(/\s+/))
+/** ExplorerPrefs per repo id (the backend keeps them in settings.json). */
+const explorerPrefs: Record<string, string> = q.get('explorerprefs') ? { 'd:/mashicode/sourcehub': q.get('explorerprefs')! } : {}
 
 const repos: Record<string, any> = {
   'd:/mashicode/sourcehub': { id: 'd:/mashicode/sourcehub', name: 'SourceHub', root: 'D:\\mashicode\\SourceHub', kind: 'git', capabilities: caps },
@@ -132,7 +149,7 @@ const remotes: Record<string, any[]> = {
 const lfsState: Record<string, { installed: boolean; tracked: string[]; files: number }> = {
   [SRC]: { installed: gitExtras && !q.has('lfsmissing'), tracked: gitExtras ? ['*.psd'] : [], files: gitExtras ? 3 : 0 },
 }
-const mock = { historyCalls: [] as string[], rebaseCalls: [] as { base: string; items: any[] }[], stashStaleDone: false, tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[], conflictCalls: [] as any[], svnCalls: [] as { kind: string; id: string; [k: string]: any }[], fileCalls: [] as { kind: string; id: string; paths?: string[]; from?: string; to?: string; keepLocal?: boolean; rev?: string }[], extraCalls: [] as { kind: string; id: string; [k: string]: any }[] }
+const mock = { pickFolder: null as string | null, historyCalls: [] as string[], rebaseCalls: [] as { base: string; items: any[] }[], stashStaleDone: false, tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[], conflictCalls: [] as any[], svnCalls: [] as { kind: string; id: string; [k: string]: any }[], fileCalls: [] as { kind: string; id: string; paths?: string[]; from?: string; to?: string; keepLocal?: boolean; rev?: string }[], extraCalls: [] as { kind: string; id: string; [k: string]: any }[], explorerCalls: [] as { kind: string; id: string; [k: string]: any }[], layoutSaves: 0 }
 ;(window as any).__mock = mock
 
 let theme = q.get('theme') || 'system'
@@ -172,9 +189,11 @@ function startOp(repoId: string, kind: 'fetch' | 'pull' | 'push' | 'update' | 's
   running.set(repoId, { opId, kind })
   if (repoId === SVN_ID && kind === 'pull' && !q.has('nosvnauth') && !svnAuthed) {
     const url = 'https://svn.example.com/legacy/trunk'
+    consoleProc(repoId, 'svn update --non-interactive', 'write', true, [], { ms: 350, code: 1 })
     setTimeout(() => finishOp(repoId, kind, opId, appErr('svn_auth_required', { url }, `svn: E170013: Unable to connect to a repository at URL '${url}'`)), 400)
     return delay(opId)
   }
+  consoleForOp(repoId, kind, q.has('opfail'))
   const lines = ['Enumerating objects: 12, done.', 'Counting objects: 100% (12/12), done.', 'Receiving objects: 100% (8/8), done.']
   const timers = lines.map((line, i) => setTimeout(() => emit('op:progress', { opId, repoId, line }), 300 * (i + 1)))
   timers.push(setTimeout(() => finishOp(repoId, kind, opId, q.has('opfail') ? appErr(kind === 'pull' ? 'no_upstream' : 'no_remote') : ''), 1200))
@@ -190,6 +209,54 @@ function finishOp(repoId: string, kind: string, opId: string, error: string) {
   if (!error && (kind === 'pull' || kind === 'update') && statuses[repoId] && repos[repoId]?.kind === 'svn') statuses[repoId].behind = 0
   emit('op:done', { opId, repoId, kind, error })
   changed(repoId, true)
+}
+// Console (console:lines + ConsoleHistory/ConsoleClear): the backend's ring of command lines, faked.
+// Lines are emitted in batches at most every 50 ms like the backend (one batch may carry thousands).
+const consoleRing: any[] = []
+let conSeq = 0
+let conProc = 0
+function consoleEmit(lines: any[]) {
+  consoleRing.push(...lines)
+  if (consoleRing.length > 5000) consoleRing.splice(0, consoleRing.length - 5000)
+  emit('console:lines', lines)
+}
+function consoleProc(repoId: string, text: string, cls: 'write' | 'network' | 'read', user: boolean, out: string[], o: { ms?: number; code?: number } = {}) {
+  const proc = ++conProc
+  const ms = o.ms ?? 0
+  const line = (kind: string, t = '', extra: object = {}) => ({ seq: ++conSeq, proc, repoId, kind, text: t, class: cls, user, code: 0, millis: 0, time: Date.now(), ...extra })
+  consoleEmit([line('cmd', text)])
+  const batches = Math.max(1, Math.floor(ms / 50))
+  const per = Math.ceil(out.length / batches)
+  for (let b = 0; b < batches && b * per < out.length; b++) {
+    const chunk = out.slice(b * per, (b + 1) * per)
+    setTimeout(() => consoleEmit(chunk.map((t) => line('out', t))), ms ? 50 * (b + 1) : 0)
+  }
+  setTimeout(() => consoleEmit([line('exit', '', { code: o.code ?? 0, millis: ms })]), ms + 50)
+}
+// The default stream names files of the SVN tab's mock explorer tree (svnSpecs / mockExplorerRemote.svn),
+// so a click on a console file line selects it in the explorer; ?consoleflood generates its 20 000 paths.
+const SVN_UPDATE_FILES = [
+  'U    src/util.c', 'A    docs/CHANGES.txt', 'D    assets/logo.psd', 'C    src/config.h', 'G    src/main.c', 'U    src/util.h',
+  'U    docs/README.txt', 'U    docs/manual.doc', ' U   Makefile', 'A    assets/tệp mới.bmp', 'U    src/renamed.c',
+]
+function svnUpdateLines(): string[] {
+  const out = ["Updating '.':"]
+  if (q.has('consoleflood')) {
+    const codes = ['U', 'A', 'D', 'C', 'G', 'U', 'U', 'A']
+    for (let i = 0; i < 20000; i++) out.push(`${codes[i % codes.length]}    src/module${i % 7}/file${String(i).padStart(5, '0')}.c`)
+  } else out.push(...SVN_UPDATE_FILES)
+  out.push('Updated to revision 1289.')
+  return out
+}
+function consoleForOp(repoId: string, kind: string, failed: boolean) {
+  if (repos[repoId]?.kind === 'svn') {
+    const cmd = kind === 'pull' || kind === 'update' ? 'svn update --non-interactive' : `svn ${kind} --non-interactive`
+    consoleProc(repoId, cmd, 'write', true, svnUpdateLines(), { ms: 1000, code: failed ? 1 : 0 })
+    return
+  }
+  const progress = ['Enumerating objects: 12, done.', 'Counting objects: 100% (12/12), done.', 'Receiving objects: 100% (8/8), done.']
+  const extra = kind === 'pull' ? ['Updating b1b3e2a..c4d5e6f', 'Fast-forward', ' src/b.ts | 4 ++--', ' create mode 100644 src/a.ts', ' 2 files changed, 3 insertions(+), 1 deletion(-)'] : []
+  consoleProc(repoId, `git ${kind} origin`, kind === 'fetch' || kind === 'push' ? 'network' : 'write', true, [...progress, ...extra], { ms: 900, code: failed ? 1 : 0 })
 }
 let svnAuthed = false
 const watchErrors: Record<string, string> = {}
@@ -271,14 +338,143 @@ function resolveConflictMock(id: string, path: string) {
   return delay(undefined)
 }
 
+// ---------------------------------------------------------------- project list
+type MockProject = { path: string; name: string; kind: string; group: string; order: number }
+type MockGroup = { id: string; name: string; order: number; collapsed: boolean }
+if (q.has('manyprojects')) {
+  for (let i = 1; i <= 8; i++) {
+    const n = `proj-${String(i).padStart(2, '0')}`
+    const id = `d:/work/${n}`
+    repos[id] = { id, name: n, root: `D:\\work\\${n}`, kind: 'git', capabilities: caps }
+    statuses[id] = { ...clone(statuses['d:/work/new-thing']), unstaged: [] }
+    branches[id] = []
+  }
+}
+const recentList = [
+  { path: 'D:\\mashicode\\SourceHub', name: 'SourceHub', kind: 'git', openedAt: now - 120 },
+  { path: 'D:\\work\\web-portal', name: 'web-portal', kind: 'git', openedAt: now - 3 * 3600 },
+  { path: 'D:\\work\\new-thing', name: 'new-thing', kind: 'git', openedAt: now - 86400 - 3600 },
+  { path: 'D:\\work\\legacy-svn', name: 'legacy-svn', kind: 'svn', openedAt: now - 2 * 86400 },
+  ...Object.values(repos)
+    .filter((r) => r.id.startsWith('d:/work/proj-'))
+    .map((r, i) => ({ path: r.root, name: r.name, kind: 'git', openedAt: now - (3 + i) * 86400 })),
+  { path: 'C:\\Users\\dev\\Projects\\thư viện tiện ích', name: 'thư viện tiện ích', kind: 'git', openedAt: now - 12 * 86400 },
+]
+const keyOf = (p: string) => p.replace(/\\/g, '/').toLowerCase()
+const PROJ_KEY = 'sh.mock.projects'
+const projState: { nav: string; projects: MockProject[]; groups: MockGroup[] } = (() => {
+  let saved: any = null
+  try {
+    saved = JSON.parse(localStorage.getItem(PROJ_KEY) ?? 'null')
+  } catch {
+    /* fresh list */
+  }
+  const st = saved ?? { nav: 'tabs', groups: [], projects: recentList.map((r, i) => ({ path: r.path, name: r.name, kind: r.kind, group: '', order: i })) }
+  if (q.get('nav') === 'list' || q.get('nav') === 'tabs') st.nav = q.get('nav')
+  return st
+})()
+function saveProjState() {
+  try {
+    localStorage.setItem(PROJ_KEY, JSON.stringify(projState))
+  } catch {
+    /* storage unavailable */
+  }
+}
+const projectsView = () => ({
+  nav: projState.nav,
+  groups: clone(projState.groups),
+  projects: projState.projects.map((p) => ({ ...clone(p), id: keyOf(p.path), missing: !repos[keyOf(p.path)] })),
+})
+/** Lists an opened repo (unsorted) unless known; true when the list changed. */
+function addProject(r: { root: string; name: string; kind: string }): boolean {
+  if (projState.projects.some((p) => keyOf(p.path) === keyOf(r.root))) return false
+  projState.projects.push({ path: r.root, name: r.name, kind: r.kind, group: '', order: projState.projects.filter((p) => !p.group).length })
+  saveProjState()
+  return true
+}
+
+const LAYOUT_KEY = 'sh.mock.layouts'
+let layoutsBackup = q.has('layoutsbackup') ? 'C:\\Users\\dev\\AppData\\Roaming\\SourceHub\\layouts.json.corrupt-20261216.bak' : ''
+const layoutState: { current: string; saved: Record<string, string> } = (() => {
+  let st: any = null
+  try {
+    st = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? 'null')
+  } catch {
+    /* fresh store */
+  }
+  st ??= { current: '', saved: {} }
+  const pre = q.get('layout')
+  if (pre !== null) st.current = pre === 'broken' ? '{"version":1,"dock":{"grid":' : pre
+  return st
+})()
+function saveLayoutState() {
+  try {
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify(layoutState))
+  } catch {
+    /* storage unavailable */
+  }
+}
+function layoutCheck(json: string) {
+  if (json.length > 256 * 1024) return reject('layout_too_large', { max: '256 KB' })
+  try {
+    const o = JSON.parse(json)
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return reject('invalid_request')
+  } catch {
+    return reject('invalid_request')
+  }
+  return null
+}
+// The backend's name rules (settings.LayoutName), shared with the UI.
+const layoutName = sharedLayoutName
+
 const App = {
+  LayoutsLoad: () => {
+    const backup = layoutsBackup
+    layoutsBackup = ''
+    return delay({ current: layoutState.current, saved: clone(layoutState.saved), backup }, 0)
+  },
+  LayoutSaveCurrent: (json: string) => {
+    const bad = layoutCheck(json)
+    if (bad) return bad
+    mock.layoutSaves = (mock.layoutSaves ?? 0) + 1
+    layoutState.current = json
+    saveLayoutState()
+    return delay(undefined, 0)
+  },
+  LayoutSaveAs: (name: string, json: string, overwrite: boolean) => {
+    const n = layoutName(name)
+    if (!n) return reject('layout_name_invalid', { max: 60 })
+    const bad = layoutCheck(json)
+    if (bad) return bad
+    if (layoutState.saved[n] !== undefined && !overwrite) return reject('layout_exists', { name: n })
+    layoutState.saved[n] = json
+    saveLayoutState()
+    return delay(undefined, 0)
+  },
+  LayoutDelete: (name: string) => {
+    delete layoutState.saved[name]
+    saveLayoutState()
+    return delay(undefined, 0)
+  },
+  LayoutRename: (oldName: string, newName: string) => {
+    const n = layoutName(newName)
+    if (!n) return reject('layout_name_invalid', { max: 60 })
+    if (layoutState.saved[oldName] === undefined) return reject('invalid_request')
+    if (n === oldName) return delay(undefined, 0)
+    if (layoutState.saved[n] !== undefined) return reject('layout_exists', { name: n })
+    layoutState.saved[n] = layoutState.saved[oldName]
+    delete layoutState.saved[oldName]
+    saveLayoutState()
+    return delay(undefined, 0)
+  },
   GitInfo: () => delay(q.has('nogit')
     ? { ok: false, version: '', error: appErr('git_not_found', {}, 'exec: "git": executable file not found in %PATH%') }
     : { ok: true, version: '2.47.1', error: '' }),
-  PickFolder: () => delay('D:\\work\\web-portal'),
+  PickFolder: () => delay(mock.pickFolder ?? 'D:\\work\\web-portal'),
   OpenRepo: (p: string) => {
     const key = Object.keys(repos).find((k) => repos[k].root.toLowerCase() === p.replace(/\//g, '\\').toLowerCase())
     if (!key) return reject('not_repo', { path: p })
+    if (addProject(repos[key])) setTimeout(() => emit('projects:changed', null), 0)
     return delay(openInfo(key))
   },
   // ?watcherror: the first repo's watcher fails at once, i.e. before the UI registered the tab
@@ -290,22 +486,61 @@ const App = {
     return delay(undefined)
   },
   RestoreTabs: () => (emitEarlyWatchError(), delay(q.has('welcome') ? [] : ['d:/mashicode/sourcehub', 'd:/work/web-portal', 'd:/work/new-thing', SVN_ID].map(openInfo))),
-  RecentRepos: () => delay([
-    { path: 'D:\\mashicode\\SourceHub', name: 'SourceHub', kind: 'git', openedAt: now - 120 },
-    { path: 'D:\\work\\web-portal', name: 'web-portal', kind: 'git', openedAt: now - 3 * 3600 },
-    { path: 'D:\\work\\new-thing', name: 'new-thing', kind: 'git', openedAt: now - 86400 - 3600 },
-    { path: 'D:\\work\\legacy-svn', name: 'legacy-svn', kind: 'svn', openedAt: now - 2 * 86400 },
-    { path: 'C:\\Users\\dev\\Projects\\thư viện tiện ích', name: 'thư viện tiện ích', kind: 'git', openedAt: now - 12 * 86400 },
-  ]),
+  RecentRepos: () => delay(clone(recentList)),
   // ?corruptsettings: the settings file was corrupt and moved to a backup at startup.
   SettingsNotice: () =>
     delay(q.has('corruptsettings') ? { backupPath: 'C:\\Users\\dev\\AppData\\Roaming\\SourceHub\\settings.json.corrupt-20261215T100000Z.bak', readOnly: false, readError: '' } : { backupPath: '', readOnly: false, readError: '' }),
-  GetSettings: () => delay({ recent: [], openTabs: [], kindChoice: {}, theme, language, githubLogin: ghLogin, githubSSH: ghSSH }),
+  GetSettings: () => delay({ recent: [], openTabs: [], kindChoice: {}, theme, language, githubLogin: ghLogin, githubSSH: ghSSH, projectNav: projState.nav, projects: clone(projState.projects), groups: clone(projState.groups) }),
+  Projects: () => delay(projectsView()),
+  SetProjectNav: (nav: string) => {
+    if (nav !== 'tabs' && nav !== 'list') return reject('invalid_request')
+    projState.nav = nav
+    saveProjState()
+    return delay(undefined)
+  },
+  SaveProjects: (ps: MockProject[], gs: MockGroup[]) => {
+    if (ps.some((p) => !p.path || (p.kind && p.kind !== 'git' && p.kind !== 'svn'))) return reject('invalid_request')
+    const ids = new Set<string>()
+    projState.groups = gs.filter((g) => g.id && !ids.has(g.id) && ids.add(g.id)).map((g) => ({ id: g.id, name: g.name, order: g.order, collapsed: !!g.collapsed }))
+    const seen = new Set<string>()
+    projState.projects = ps
+      .filter((p) => !seen.has(keyOf(p.path)) && seen.add(keyOf(p.path)))
+      .map((p) => ({ path: p.path, name: p.name, kind: p.kind, group: ids.has(p.group) ? p.group : '', order: p.order }))
+    saveProjState()
+    return delay(undefined)
+  },
+  RelocateProject: (oldPath: string, newPath: string) => {
+    const r = repos[keyOf(newPath)]
+    if (!r) return reject('not_a_repository')
+    const p = projState.projects.find((x) => keyOf(x.path) === keyOf(oldPath))
+    if (!p) return reject('invalid_request')
+    if (p.kind && p.kind !== r.kind) return reject('repo_kind_mismatch')
+    projState.projects = projState.projects.filter((x) => x === p || keyOf(x.path) !== keyOf(r.root))
+    p.path = r.root
+    p.kind = r.kind
+    saveProjState()
+    return delay(projectsView())
+  },
+  RevealProject: (path: string) => {
+    if (!projState.projects.some((p) => keyOf(p.path) === keyOf(path))) return reject('invalid_request')
+    console.info('[mock] reveal', path)
+    return delay(undefined)
+  },
   SetTheme: (t: string) => { theme = t; return delay(undefined) },
   SetLanguage: (l: string) => { language = l; return delay(undefined) },
   OpenInExplorer: (id: string) => { console.info('[mock] explorer', id); return delay(undefined) },
   OpenInTerminal: (id: string) => { console.info('[mock] terminal', id); return delay(undefined) },
-  Status: (id: string) => (statuses[id] ? delay(clone(statuses[id])) : reject('repo_not_open')),
+  Status: (id: string) => {
+    if (!statuses[id]) return reject('repo_not_open')
+    // A background read: only its command and exit line reach the console (like the backend).
+    consoleProc(id, repos[id].kind === 'svn' ? 'svn status --xml' : 'git status --porcelain=v2 -z', 'read', false, [])
+    return delay(clone(statuses[id]))
+  },
+  ConsoleHistory: () => delay(clone(consoleRing)),
+  ConsoleClear: () => {
+    consoleRing.length = 0
+    return delay(undefined)
+  },
   StashList: (id: string) => (repos[id]?.kind === 'git' ? delay(clone(stashes[id] ?? [])) : reject('unsupported')),
   StashSave: (id: string, message: string) => {
     if (repos[id]?.kind !== 'git') return reject('unsupported')
@@ -613,6 +848,57 @@ const App = {
     }))
     return delay(cs)
   },
+  // Project explorer (see mockExplorerTree in dev-mock-data.ts).
+  ExplorerTree: (id: string) => {
+    mock.explorerCalls.push({ kind: 'tree', id })
+    if (!repos[id]) return reject('repo_not_open')
+    const kind = id === SVN_ID ? 'svn' : id === 'd:/work/new-thing' ? 'new' : id === 'd:/work/web-portal' ? 'web' : 'git'
+    const big = q.has('bigexplorer') || q.has('bigtree')
+    return delay(mockExplorerTree(kind, kind === 'git' && big ? 10000 : 0), big ? 120 : 40)
+  },
+  ExplorerRemoteCancelable: (id: string, token: string, user = false) => {
+    mock.explorerCalls.push({ kind: 'remote', id, token, user })
+    if (!repos[id]) return reject('repo_not_open')
+    if (id === SVN_ID) return delay(clone(mockExplorerRemote.svn), 400) // svn status -u asks the server
+    return delay(id === 'd:/mashicode/sourcehub' ? clone(mockExplorerRemote.git) : [])
+  },
+  ExplorerRemote: (id: string) => App.ExplorerRemoteCancelable(id, '', false),
+  ExplorerRemoteCancel: (token: string) => { mock.explorerCalls.push({ kind: 'cancel', id: '', token }); return delay(undefined, 0) },
+  ExplorerLastCommits: (id: string, paths: string[]) => {
+    mock.explorerCalls.push({ kind: 'lastCommits', id, paths })
+    if (!repos[id]) return reject('repo_not_open')
+    if (repos[id].kind === 'svn') return reject('unsupported')
+    if (paths.length > 500) return reject('over_limit', { max: 500 })
+    if (id !== 'd:/mashicode/sourcehub') return delay({})
+    const noCommit = new Set(mockExplorerTree('git').entries.filter((e) => ['untracked', 'ignored', 'added'].includes(e.local)).map((e) => e.path))
+    const out: Record<string, any> = {}
+    for (const p of paths) {
+      if (noCommit.has(p)) continue
+      let h = 0
+      for (const ch of p) h = (h * 31 + ch.charCodeAt(0)) >>> 0
+      out[p] = { ...clone(log[h % log.length]), body: '', refs: [] }
+    }
+    return delay(out)
+  },
+  ExplorerPrefs: (id: string) => {
+    mock.explorerCalls.push({ kind: 'prefs', id })
+    return delay(explorerPrefs[id] ?? '', 0)
+  },
+  SetExplorerPrefs: (id: string, json: string) => {
+    mock.explorerCalls.push({ kind: 'setPrefs', id, json })
+    if (json.length > 8192) return reject('over_limit', { max: '8 KB' })
+    if (json) explorerPrefs[id] = json
+    else delete explorerPrefs[id]
+    return delay(undefined, 0)
+  },
+  RevealPath: (id: string, path: string) => { mock.explorerCalls.push({ kind: 'reveal', id, path }); return delay(undefined, 0) },
+  OpenPath: (id: string, path: string) => {
+    mock.explorerCalls.push({ kind: 'open', id, path })
+    const name = path.slice(path.lastIndexOf('/') + 1)
+    const ext = name.lastIndexOf('.') > 0 ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : ''
+    if (!OPEN_SAFE.has(ext)) return reject('open_refused', { path })
+    return delay(undefined, 0)
+  },
   StartFetch: (id: string) => startOp(id, 'fetch'),
   StartPull: (id: string) => startOp(id, 'pull'),
   StartPush: (id: string) => startOp(id, 'push'),
@@ -854,6 +1140,8 @@ const App = {
     cloneOp = { opId, timers }
     const lines = ["Cloning into '" + dir + "'...", 'remote: Counting objects: 100% (12/12), done.', 'Receiving objects: 45% (5/12)', 'Receiving objects: 100% (12/12), done.']
     lines.forEach((line, i) => timers.push(setTimeout(() => emit('op:progress', { opId, repoId: '', line }), 250 * (i + 1))))
+    // The backend's console sees the clone before any repo is open: repoId ''.
+    consoleProc('', `git clone --progress -- ${url} ${dir}`, 'network', true, lines, { ms: 250 * (lines.length + 1), code: q.has('clonefail') ? 128 : 0 })
     timers.push(setTimeout(() => {
       cloneOp = null
       if (q.has('clonefail')) return emit('op:done', { opId, repoId: '', kind: 'clone', error: appErr('git_auth_failed', { url }, 'fatal: Authentication failed') })

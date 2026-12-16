@@ -1,12 +1,16 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
-  import { mruTouch, tabDomIds } from './lib/tabs'
-  import { startApp, ui } from './lib/state.svelte'
-  import { applyStoredZoom, handleShortcut, host } from './lib/commands'
+  import { tabDomIds } from './lib/tabs'
+  import { setConsoleOpen, startApp, ui } from './lib/state.svelte'
+  import { applyStoredZoom, handleShortcut, host, type PaletteMode } from './lib/commands'
   import TitleBar from './lib/components/TitleBar.svelte'
   import TabBar from './lib/components/TabBar.svelte'
   import Welcome from './lib/components/Welcome.svelte'
-  import RepoView from './lib/components/RepoView.svelte'
+  import AppBar from './lib/components/AppBar.svelte'
+  import OpProgress from './lib/components/OpProgress.svelte'
+  import OperationBanner from './lib/components/OperationBanner.svelte'
+  import DockHost from './lib/dock/DockHost.svelte'
+  import { keptRepos, touchKept } from './lib/dock/keep.svelte'
   import Dialogs from './lib/components/Dialogs.svelte'
   import Toasts from './lib/components/Toasts.svelte'
   import ShortcutsDialog from './lib/components/ShortcutsDialog.svelte'
@@ -32,21 +36,30 @@
   import { historyDialog, rebaseDialog } from './lib/history-edit.svelte'
   import InteractiveRebaseDialog from './lib/components/InteractiveRebaseDialog.svelte'
   import CommandPalette from './lib/components/CommandPalette.svelte'
+  import LayoutDialog from './lib/components/LayoutDialog.svelte'
+  import { closeLayoutDialog, layoutStore } from './lib/dock/saved-layouts.svelte'
+  import type { PanelId } from './lib/dock/layouts'
   import ActivityLog from './lib/components/ActivityLog.svelte'
   import { signIn } from './lib/auth.svelte'
   import { commitReview } from './lib/commit-review.svelte'
+  import SplitPane from './lib/components/SplitPane.svelte'
+  import ProjectsPanel from './lib/components/ProjectsPanel.svelte'
+  import { loadProjects, projects, touchMru } from './lib/projects.svelte'
+  import { wireConsoleToExplorer } from './lib/console-explorer'
+  import ConsolePanel from './lib/components/ConsolePanel.svelte'
+  import { t } from './lib/i18n/index.svelte'
 
   let ready = $state(false)
 
-  // Only the most recently visited repo tabs keep their views mounted (diff editors, history
-  // lists); others are unmounted and rebuilt from the per-repo stores when shown again.
-  const KEEP_MOUNTED = 3
-  let recent = $state<string[]>([])
+  // Only the most recently visited repos keep their views mounted (see dock/keep.svelte.ts).
   $effect(() => {
     const id = ui.activeId
-    if (id) untrack(() => (recent = mruTouch(recent, id, KEEP_MOUNTED)))
+    if (id) untrack(() => (touchKept(id), touchMru(id)))
   })
-  const mounted = $derived(new Set(recent))
+  /** List navigation: the Projects panel replaces the tab bar (ui.tabs stays the open-repo truth). */
+  const listNav = $derived(projects.nav === 'list')
+  const active = $derived(ui.tabs.find((r) => r.id === ui.activeId))
+  const activeIds = $derived(active ? tabDomIds(active.id) : null)
   let modal = $state<'shortcuts' | 'about' | 'checkout' | 'clone' | 'github' | 'activity' | null>(null)
 
   host.showShortcuts = () => (modal = 'shortcuts')
@@ -57,8 +70,9 @@
   host.showClone = (source = 'url') => ((cloneSource = source), (modal = 'clone'))
   host.showGitHubAccount = () => (modal = 'github')
   host.showActivity = () => (modal = 'activity')
-  let paletteMode = $state<'commands' | 'branches' | null>(null)
-  host.showPalette = (m = 'commands') => (paletteMode = m)
+  let paletteMode = $state<PaletteMode | null>(null)
+  let palettePanel = $state<PanelId | undefined>(undefined)
+  host.showPalette = (m = 'commands', panel) => ((palettePanel = panel), (paletteMode = m))
   // One list of every dialog store: a dialog missing here would let global shortcuts and Alt menus fire
   // underneath it. Add new dialog stores here (and nowhere else).
   const openDialogs: Array<() => unknown> = [
@@ -74,12 +88,15 @@
     () => fileDialog.current,
     () => extras.dialog,
     () => revInfoDialog.current,
+    () => layoutStore.dialog,
   ]
   host.modalOpen = () => openDialogs.some((d) => d() != null)
 
+  wireConsoleToExplorer()
   applyStoredZoom()
 
   onMount(() => {
+    void loadProjects()
     startApp().finally(() => (ready = true))
   })
 
@@ -93,25 +110,50 @@
 
 <div class="flex h-full flex-col bg-surface-0 text-fg">
   <TitleBar />
-  <TabBar />
+  {#if !listNav}<TabBar />{/if}
   <div class="relative min-h-0 flex-1">
-    {#if ui.tabs.length === 0}
-      {#if ready}<Welcome />{/if}
-    {:else}
-      {#each ui.tabs as repo (repo.id)}
-        {@const ids = tabDomIds(repo.id)}
-        <div
-          class="absolute inset-0 {repo.id === ui.activeId ? '' : 'hidden'}"
-          role="tabpanel"
-          id={ids.panel}
-          aria-labelledby={ids.tab}
-          hidden={repo.id !== ui.activeId}
-        >
-          {#if repo.id === ui.activeId || mounted.has(repo.id)}
-            <RepoView {repo} />
-          {/if}
+    <!-- The workspace: the active repo's toolbar, then the app-wide dock (spec §5.4). It stays mounted
+         (and sized) while no repo is open; the welcome screen covers it then. -->
+    <div
+      class="absolute inset-0 flex flex-col {active ? '' : 'invisible'}"
+      role="tabpanel"
+      id={activeIds?.panel}
+      aria-labelledby={active && !listNav ? activeIds?.tab : undefined}
+      aria-label={active && listNav ? active.name : undefined}
+      inert={!active}
+      aria-hidden={active ? undefined : 'true'}
+    >
+      {#each keptRepos() as repo (repo.id)}
+        <div class="fade-in shrink-0 {repo.id === ui.activeId ? '' : 'hidden'}" hidden={repo.id !== ui.activeId}>
+          <AppBar {repo} />
+          <OpProgress {repo} />
+          <OperationBanner {repo} />
         </div>
       {/each}
+      <div class="min-h-0 flex-1 border-t border-line">
+        <DockHost />
+      </div>
+    </div>
+    {#if !active}
+      <!-- No repo open: the dock is hidden, so View ▸ Console (Ctrl+Shift+Y) shows the console under the
+           welcome screen instead (clone / checkout output arrives before their repo is open). -->
+      <div class="absolute inset-0 bg-surface-0" data-welcome-area>
+        <SplitPane name="welcome-console" direction="v" sized="b" initial={220} min={120} solo={!ui.consoleOpen} label={t('split.console-height')}>
+          {#snippet a()}
+            {#if listNav}
+              <div class="h-full border-t border-line">
+                <SplitPane name="projects" initial={260} min={180}>
+                  {#snippet a()}<ProjectsPanel />{/snippet}
+                  {#snippet b()}{#if ready}<Welcome />{/if}{/snippet}
+                </SplitPane>
+              </div>
+            {:else if ready}
+              <Welcome />
+            {/if}
+          {/snippet}
+          {#snippet b()}<ConsolePanel onclose={() => setConsoleOpen(false)} />{/snippet}
+        </SplitPane>
+      </div>
     {/if}
   </div>
 </div>
@@ -121,7 +163,8 @@
 {#if modal === 'checkout'}<CheckoutDialog initialUrl={checkoutUrl} onclose={() => (modal = null)} />{/if}
 {#if modal === 'clone'}<CloneDialog initialSource={cloneSource} onclose={() => (modal = null)} />{/if}
 {#if modal === 'github'}<GitHubAccountDialog onclose={() => (modal = null)} />{/if}
-{#if paletteMode}<CommandPalette mode={paletteMode} onclose={() => (paletteMode = null)} />{/if}
+{#if paletteMode}<CommandPalette mode={paletteMode} panel={palettePanel} onclose={() => (paletteMode = null)} />{/if}
+{#if layoutStore.dialog}{#key layoutStore.dialog}<LayoutDialog mode={layoutStore.dialog.mode} onclose={closeLayoutDialog} />{/key}{/if}
 {#if modal === 'activity'}<ActivityLog onclose={() => (modal = null)} />{/if}
 {#if refDialog.current}
   {#key refDialog.current}<BranchDialog request={refDialog.current} onclose={() => (refDialog.current = null)} />{/key}

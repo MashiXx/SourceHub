@@ -28,8 +28,12 @@ export type FileLock = vcs.FileLock
 export type ConflictSides = vcs.ConflictSides
 export type BlameLine = vcs.BlameLine
 export type RemoteEntry = vcs.RemoteEntry
+export type ConsoleLine = app.ConsoleLine
 export type RevGraph = vcs.RevGraph
 export type RevisionInfo = vcs.RevisionInfo
+export type ExplorerEntry = vcs.ExplorerEntry
+export type ExplorerRemote = vcs.ExplorerRemote
+export type ExplorerSnapshot = vcs.ExplorerSnapshot
 export type ConflictSide = 'ours' | 'theirs'
 export type ChangeKind =
   | 'modified' | 'added' | 'deleted' | 'renamed' | 'copied' | 'typechange' | 'untracked' | 'conflicted'
@@ -52,6 +56,10 @@ export interface EventPayloads {
   'repo:changed': RepoChanged
   'watch:error': WatchError
   'settings:error': SettingsError
+  /** The backend changed the project list (an open added a project); reload it with Projects(). */
+  'projects:changed': null
+  /** Console lines since the last event (batched ≤ every 50 ms; may carry thousands). */
+  'console:lines': ConsoleLine[]
 }
 export type EventName = keyof EventPayloads
 
@@ -72,6 +80,14 @@ export const api = {
   setLanguage: (lang: 'vi' | 'en') => App.SetLanguage(lang),
   openInExplorer: (id: string) => App.OpenInExplorer(id),
   openInTerminal: (id: string) => App.OpenInTerminal(id),
+  /** Project list, its groups and the navigation mode ("tabs" | "list"). */
+  projects: () => App.Projects(),
+  setProjectNav: (nav: 'tabs' | 'list') => App.SetProjectNav(nav),
+  saveProjects: (projects: { path: string; name: string; kind: string; group: string; order: number }[], groups: { id: string; name: string; order: number; collapsed: boolean }[]) =>
+    App.SaveProjects(projects as any, groups as any),
+  /** Points a (missing) project at another folder; returns the new list. */
+  relocateProject: (oldPath: string, newPath: string) => App.RelocateProject(oldPath, newPath),
+  revealProject: (path: string) => App.RevealProject(path),
   status: (id: string) => App.Status(id),
   stage: (id: string, paths: string[]) => App.Stage(id, paths),
   unstage: (id: string, paths: string[]) => App.Unstage(id, paths),
@@ -191,6 +207,25 @@ export const api = {
   /** One repository revision (log entry + changed paths) for the path `url`; works outside the working copy's history. */
   svnRevisionInfo: (id: string, url: string, rev: string, token = '') => App.SVNRevisionInfo(id, url, rev, token),
   svnBrowseCancel: (token: string) => App.SVNBrowseCancel(token),
+  // Project explorer (caps.explorer; last commits: caps.explorerLastCommits, Git, ≤ 500 paths, only paths in HEAD).
+  explorerTree: (id: string) => App.ExplorerTree(id),
+  /** Paths the next update/pull changes (SVN asks the server). `token` lets explorerRemoteCancel stop it ("" = not cancellable); `user` shows its commands in the console as user commands. */
+  explorerRemote: (id: string, token = '', user = false) => App.ExplorerRemoteCancelable(id, token, user),
+  explorerRemoteCancel: (token: string) => App.ExplorerRemoteCancel(token),
+  explorerLastCommits: (id: string, paths: string[]) => App.ExplorerLastCommits(id, paths) as Promise<Record<string, Commit>>,
+  /** Per-repo explorer preferences (a JSON object, "" = none); at most 8 KB. */
+  explorerPrefs: (id: string) => App.ExplorerPrefs(id),
+  setExplorerPrefs: (id: string, json: string) => App.SetExplorerPrefs(id, json),
+  // Dock layouts (layouts.json): raw JSON strings; see lib/dock/layouts.ts.
+  layoutsLoad: () => App.LayoutsLoad(),
+  layoutSaveCurrent: (json: string) => App.LayoutSaveCurrent(json),
+  layoutSaveAs: (name: string, json: string, overwrite: boolean) => App.LayoutSaveAs(name, json, overwrite),
+  layoutDelete: (name: string) => App.LayoutDelete(name),
+  layoutRename: (oldName: string, newName: string) => App.LayoutRename(oldName, newName),
+  /** Show a file/folder of the repo in the file manager. */
+  revealPath: (id: string, path: string) => App.RevealPath(id, path),
+  /** Open a file of the repo with its default app (programs and scripts are refused: open_refused). */
+  openPath: (id: string, path: string) => App.OpenPath(id, path),
   // SVN
   svnInfo: () => App.SVNInfo(),
   resolve: (id: string, paths: string[]) => App.Resolve(id, paths),
@@ -220,6 +255,9 @@ export const api = {
   githubRepos: (refresh: boolean) => App.GitHubRepos(refresh),
   setGitHubSSH: (ssh: boolean) => App.SetGitHubSSH(ssh),
   openURL: (url: string) => BrowserOpenURL(url),
+  // Console: the app-wide ring of command lines (redacted by the backend).
+  consoleHistory: () => App.ConsoleHistory(),
+  consoleClear: () => App.ConsoleClear(),
 }
 
 export function onEvent<N extends EventName>(name: N, cb: (p: EventPayloads[N]) => void): () => void {

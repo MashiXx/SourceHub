@@ -119,13 +119,19 @@ func (r Runner) Run(ctx context.Context, dir string, args ...string) ([]byte, er
 // RunInput executes with stdin and returns stdout.
 func (r Runner) RunInput(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error) {
 	cmd, tree := r.command(ctx, dir, args)
+	obs := observeStart(ctx, r.Bin, dir, args)
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := runCmd(cmd, tree); err != nil {
+	var flushOut, flushErr func()
+	cmd.Stdout, flushOut = obs.tee(&stdout, "out")
+	cmd.Stderr, flushErr = obs.tee(&stderr, "err")
+	err := runCmd(cmd, tree)
+	flushOut()
+	flushErr()
+	obs.exit(cmd, err)
+	if err != nil {
 		return stdout.Bytes(), r.wrap(ctx, args, err, stderr.String(), lastLines(stdout.String(), tailLines))
 	}
 	return stdout.Bytes(), nil
@@ -133,9 +139,11 @@ func (r Runner) RunInput(ctx context.Context, dir string, stdin []byte, args ...
 
 // Stream executes and calls onLine for each stderr line (split on \r or \n).
 // The last lines of stdout are kept for the error. Cancelling ctx kills the
-// whole process tree and returns an error matching ctx.Err().
+// whole process tree and returns an error matching ctx.Err(). The observer
+// sees stderr (progress) lines as "out", like stdout.
 func (r Runner) Stream(ctx context.Context, dir string, onLine func(string), args ...string) error {
 	cmd, tree := r.command(ctx, dir, args)
+	obs := observeStart(ctx, r.Bin, dir, args)
 	errTail := &tail{n: tailLines}
 	outTail := &tail{n: tailLines}
 	errW := &lineWriter{onLine: func(line string) {
@@ -147,11 +155,16 @@ func (r Runner) Stream(ctx context.Context, dir string, onLine func(string), arg
 	outW := &lineWriter{onLine: outTail.add}
 	// Writers (not StderrPipe) so os/exec copies in its own goroutines and
 	// WaitDelay can stop the copy if a grandchild holds the pipe open.
-	cmd.Stderr = errW
-	cmd.Stdout = outW
+	// The observer splits its own (length-capped) copy of each stream.
+	var obsErrFlush, obsOutFlush func()
+	cmd.Stderr, obsErrFlush = obs.tee(errW, "out")
+	cmd.Stdout, obsOutFlush = obs.tee(outW, "out")
 	err := runCmd(cmd, tree)
 	errW.flush()
 	outW.flush()
+	obsErrFlush()
+	obsOutFlush()
+	obs.exit(cmd, err)
 	if err != nil {
 		return r.wrap(ctx, args, err, errTail.String(), outTail.String())
 	}
@@ -168,6 +181,7 @@ func (r Runner) StreamStdout(ctx context.Context, dir string, onLine func(string
 // so a secret never appears on the command line). nil stdin = no input.
 func (r Runner) StreamStdoutInput(ctx context.Context, dir string, stdin []byte, onLine func(string), args ...string) error {
 	cmd, tree := r.command(ctx, dir, args)
+	obs := observeStart(ctx, r.Bin, dir, args)
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
@@ -180,11 +194,15 @@ func (r Runner) StreamStdoutInput(ctx context.Context, dir string, stdin []byte,
 		}
 	}}
 	errW := &lineWriter{onLine: errTail.add}
-	cmd.Stdout = outW
-	cmd.Stderr = errW
+	var obsOutFlush, obsErrFlush func()
+	cmd.Stdout, obsOutFlush = obs.tee(outW, "out")
+	cmd.Stderr, obsErrFlush = obs.tee(errW, "err")
 	err := runCmd(cmd, tree)
 	outW.flush()
 	errW.flush()
+	obsOutFlush()
+	obsErrFlush()
+	obs.exit(cmd, err)
 	if err != nil {
 		return r.wrap(ctx, args, err, errTail.String(), outTail.String())
 	}
@@ -204,9 +222,22 @@ func (r Runner) wrap(ctx context.Context, args []string, err error, stderr, stdo
 
 // lineWriter splits written bytes on \r or \n and calls onLine for each
 // non-empty line. Not safe for concurrent Write (os/exec uses one goroutine per stream).
+// limit > 0 keeps at most limit bytes of a line and drops the rest of it
+// (the observer truncates the kept part); 0 flushes every maxLine bytes.
 type lineWriter struct {
 	onLine func(string)
 	buf    []byte
+	limit  int
+}
+
+// keep appends p to the line buffer, honouring limit.
+func (w *lineWriter) keep(p []byte) {
+	if w.limit > 0 {
+		if room := w.limit - len(w.buf); room < len(p) {
+			p = p[:max(room, 0)]
+		}
+	}
+	w.buf = append(w.buf, p...)
 }
 
 const maxLine = 1024 * 1024
@@ -216,13 +247,13 @@ func (w *lineWriter) Write(p []byte) (int, error) {
 	for len(p) > 0 {
 		i := bytes.IndexAny(p, "\r\n")
 		if i < 0 {
-			w.buf = append(w.buf, p...)
-			if len(w.buf) >= maxLine {
+			w.keep(p)
+			if w.limit == 0 && len(w.buf) >= maxLine {
 				w.flush()
 			}
 			break
 		}
-		w.buf = append(w.buf, p[:i]...)
+		w.keep(p[:i])
 		w.flush()
 		p = p[i+1:]
 	}

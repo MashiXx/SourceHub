@@ -3,6 +3,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 
 	"sourcehub/internal/apperr"
 	"sourcehub/internal/detect"
+	"sourcehub/internal/execx"
 	"sourcehub/internal/fsx"
 	"sourcehub/internal/github"
 	"sourcehub/internal/settings"
@@ -166,16 +168,23 @@ type App struct {
 	ghRunner  func(silent bool) github.GitRunner
 	newGitHub func(token string) githubAPI
 
+	// console: process lines for the Console panel (see console.go).
+	console *console
+
 	checkoutMu     sync.Mutex
 	checkoutCancel context.CancelFunc // non-nil while a checkout runs
 
-	mu     sync.Mutex
-	ctx    context.Context // Wails runtime context (nil until startup); guarded by mu
-	set    *settings.Settings
-	repos  map[string]*openedRepo
-	ops    map[string]*runningOp
-	opSeq  int
-	genSeq int // last RepoInfo.Generation handed out
+	mu  sync.Mutex
+	ctx context.Context // Wails runtime context (nil until startup); guarded by mu
+	set *settings.Settings
+	// layouts is the dock layout store (layouts.json), read on first use; see layouts.go.
+	layouts         *settings.Layouts
+	layoutsReadOnly bool
+	layoutsBackup   string // corrupt layouts.json moved here; reported once by LayoutsLoad
+	repos           map[string]*openedRepo
+	ops             map[string]*runningOp
+	opSeq           int
+	genSeq          int // last RepoInfo.Generation handed out
 
 	// Injectable for tests.
 	findGit  func() (path, version string, err error)
@@ -197,6 +206,7 @@ func NewApp(settingsPath string, emit func(name string, data any)) *App {
 		findSVN:      svn.FindSVN,
 	}
 	a.root, a.rootCancel = context.WithCancel(context.Background())
+	a.console = newConsole(func(lines []ConsoleLine) { a.send(EventConsoleLines, lines) }, a.consoleRepoFor, realClock{})
 	a.set, a.settingsReadOnly, a.settingsBackup, a.settingsReadErr = loadSettings(settingsPath)
 	a.openRepo = a.openVCSRepo
 	a.watch = defaultWatch
@@ -251,11 +261,15 @@ func (a *App) startup(ctx context.Context) {
 	a.mu.Lock()
 	a.ctx = ctx
 	a.mu.Unlock()
+	// One process observer app-wide: every git/svn run feeds the console.
+	execx.SetObserverFiltered(a.console.observe, consoleWants)
+	go a.console.run(a.root)
 	a.ensureGit()
 }
 
 // shutdown is called by Wails on exit.
 func (a *App) shutdown(context.Context) {
+	execx.SetObserver(nil)
 	a.rootCancel()
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -400,6 +414,14 @@ func (a *App) open(path string, forced vcs.Kind) (RepoInfo, error) {
 	}
 	root := res.Root
 	id := repoID(root)
+	// Every successful open lists the repository as a project (unsorted, when
+	// absent); the event is sent after a.mu is released.
+	projectsChanged := false
+	defer func() {
+		if projectsChanged {
+			a.send(EventProjectsChanged, nil)
+		}
+	}()
 
 	a.mu.Lock()
 	kind := res.Kind
@@ -421,6 +443,9 @@ func (a *App) open(path string, forced vcs.Kind) (RepoInfo, error) {
 		kind = k
 	}
 	if r, ok := a.repos[id]; ok {
+		if projectsChanged = a.addProjectLocked(r.info); projectsChanged {
+			a.saveBackgroundLocked()
+		}
 		a.mu.Unlock()
 		return r.info, nil
 	}
@@ -446,6 +471,7 @@ func (a *App) open(path string, forced vcs.Kind) (RepoInfo, error) {
 	if !containsFold(a.set.OpenTabs, root) {
 		a.set.OpenTabs = append(a.set.OpenTabs, root)
 	}
+	projectsChanged = a.addProjectLocked(info)
 	a.saveBackgroundLocked()
 	if a.watch != nil {
 		ctx, cancel := context.WithCancel(a.root)
@@ -620,9 +646,15 @@ func (a *App) GetSettings() settings.Settings {
 	s := *a.set
 	s.Recent = append([]settings.RecentRepo{}, a.set.Recent...)
 	s.OpenTabs = append([]string{}, a.set.OpenTabs...)
+	s.Projects = append([]settings.Project{}, a.set.Projects...)
+	s.Groups = append([]settings.ProjectGroup{}, a.set.Groups...)
 	s.KindChoice = make(map[string]vcs.Kind, len(a.set.KindChoice))
 	for k, v := range a.set.KindChoice {
 		s.KindChoice[k] = v
+	}
+	s.ExplorerPrefs = make(map[string]json.RawMessage, len(a.set.ExplorerPrefs))
+	for k, v := range a.set.ExplorerPrefs {
+		s.ExplorerPrefs[k] = append(json.RawMessage(nil), v...)
 	}
 	return s
 }
@@ -868,7 +900,7 @@ func (a *App) Checkout(url, dir, user, pass string) (RepoInfo, error) {
 		a.checkoutMu.Unlock()
 		return RepoInfo{}, apperr.New("busy")
 	}
-	ctx, cancel := context.WithCancel(a.root)
+	ctx, cancel := context.WithCancel(execx.WithUser(a.root))
 	a.checkoutCancel = cancel
 	a.checkoutMu.Unlock()
 	defer func() {

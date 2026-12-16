@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronRight, Cloud, FileDiff, Folder, FolderTree, Archive, GitBranch, GitFork, HardDrive, History, Package, Tag } from '@lucide/svelte'
+  import { ChevronRight, Cloud, FileDiff, Folder, FolderOpen, FolderTree, Archive, GitBranch, GitFork, HardDrive, History, Package, Tag } from '@lucide/svelte'
   import { SvelteSet } from 'svelte/reactivity'
   import { api, errText, type Branch, type RepoInfo, type Stash } from '../api'
   import { ui, type View } from '../state.svelte'
@@ -337,6 +337,12 @@
       <History size={15} class="shrink-0" />
       <span class="truncate">{t('nav.history')}</span>
     </button>
+    {#if caps.explorer}
+      <button class="nav {view === 'explorer' ? 'on' : ''}" onclick={() => setView('explorer')} title={t('nav.explorerTip')}>
+        <FolderOpen size={15} class="shrink-0" />
+        <span class="truncate">{t('nav.explorer')}</span>
+      </button>
+    {/if}
     {#if caps.repoBrowser}
       <button class="nav {view === 'repoBrowser' ? 'on' : ''}" onclick={() => setView('repoBrowser')} title={t('nav.browserTip')}>
         <FolderTree size={15} class="shrink-0" />

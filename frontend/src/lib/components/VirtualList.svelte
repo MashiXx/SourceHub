@@ -8,6 +8,9 @@
     row,
     onEndReached,
     scrollToIndex = -1,
+    onscroll,
+    onRange,
+    scrollKey,
   }: {
     count: number
     rowHeight?: number
@@ -18,7 +21,20 @@
      * it mounted while scrolled away, so aria-activedescendant always resolves.
      */
     scrollToIndex?: number
+    /** After every scroll of the viewport (user or programmatic), with the scrolling element. */
+    onscroll?: (el: HTMLDivElement) => void
+    /** Called with the rows on screen [start, end) (no overscan) whenever they change. */
+    onRange?: (start: number, end: number) => void
+    /** Changing it scrolls scrollToIndex into view again (even when the index is unchanged). */
+    scrollKey?: unknown
   } = $props()
+
+  /** Scrolls the viewport to `px` from the top (e.g. to keep the same row in view when rows above change). */
+  export function setScrollTop(px: number) {
+    if (!el) return
+    el.scrollTop = px
+    scrollTop = el.scrollTop
+  }
 
   let el: HTMLDivElement
   let scrollTop = $state(0)
@@ -31,6 +47,13 @@
   })
 
   $effect(() => {
+    if (!onRange) return
+    const first = Math.min(count, Math.floor(scrollTop / rowHeight))
+    onRange(first, Math.min(count, first + Math.ceil(viewport / rowHeight) + 1))
+  })
+
+  $effect(() => {
+    void scrollKey
     if (scrollToIndex < 0 || !el) return
     const top = scrollToIndex * rowHeight
     if (top < el.scrollTop) el.scrollTop = top
@@ -45,7 +68,7 @@
 </script>
 
 <!-- Wrappers are presentational so rows (role=option/row) stay owned by the parent listbox/grid. -->
-<div bind:this={el} class="h-full overflow-y-auto relative" role="none" onscroll={() => (scrollTop = el.scrollTop)}>
+<div bind:this={el} class="h-full overflow-y-auto relative" role="none" onscroll={() => ((scrollTop = el.scrollTop), onscroll?.(el))}>
   <div role="none" style="height: {count * rowHeight}px; position: relative">
     {#each indices as i (i)}
       <div role="none" style="position:absolute; top:{i * rowHeight}px; left:0; right:0; height:{rowHeight}px">

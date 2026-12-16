@@ -1,25 +1,33 @@
 <script lang="ts">
   // Command palette (Ctrl+Shift+P): fuzzy search over the command registry (enabled commands only,
-  // recently used first) and a "Go to branch" list (local + remote branches → checkout).
+  // recently used first), a "Go to branch" list (local + remote branches → checkout) and a
+  // "Switch project" list (Ctrl+Shift+O: the project list, open ones most recent first) and the
+  // "Move panel … to…" targets (every side of each other visible panel, or a tab with it).
   import { tick, untrack } from 'svelte'
-  import { Search, GitBranch, Clock, LoaderCircle, TriangleAlert } from '@lucide/svelte'
+  import { Search, GitBranch, Clock, LoaderCircle, TriangleAlert, FolderGit2, Move } from '@lucide/svelte'
   import { dialogT, fadeT } from '../motion'
   import { api, errText, type Branch } from '../api'
-  import { activeRepo } from '../state.svelte'
-  import { commandLabel, commands, menus, shortcutKeys, type Command } from '../commands'
+  import { activeRepo, ui } from '../state.svelte'
+  import { groupTree, mruRank, openProject, projects } from '../projects.svelte'
+  import { commandLabel, commands, menus, shortcutKeys, type Command, type PaletteMode } from '../commands'
+  import { dock } from '../dock/dock.svelte'
+  import type { PanelId } from '../dock/layouts'
   import { highlightSegments, rank } from '../fuzzy'
   import { loadRecent, paletteCommands, saveRecent, touchRecent } from '../palette'
   import { checkoutBranch } from '../ref-actions.svelte'
   import { t, translateError } from '../i18n/index.svelte'
   import { focusTrap } from '../a11y/focus-trap'
 
-  let { mode = 'commands', onclose }: { mode?: 'commands' | 'branches'; onclose: () => void } = $props()
+  type Mode = PaletteMode
+  let { mode = 'commands', panel, onclose }: { mode?: Mode; panel?: PanelId; onclose: () => void } = $props()
 
   const uid = $props.id()
   const listId = `${uid}-list`
   const optId = (i: number) => `${uid}-opt-${i}`
 
-  let view = $state<'commands' | 'branches'>(untrack(() => mode))
+  let view = $state<Mode>(untrack(() => mode))
+  /** The panel "Move panel to…" moves. */
+  let moving = $state<PanelId | undefined>(untrack(() => panel))
   let q = $state('')
   let active = $state(0)
   let recent = $state(loadRecent())
@@ -35,6 +43,8 @@
     section?: string
     keys: string[]
     current?: boolean
+    /** Muted text at the end of the row (project: its group, or "open"). */
+    hint?: string
     positions: number[]
     run: () => void
   }
@@ -44,13 +54,16 @@
     return m ? t(m.labelKey) : ''
   }
 
+  /** A command's text here: some menu items need their submenu's context ("Console" → "Show/hide panel: Console"). */
+  const paletteLabel = (c: Command) => c.paletteLabel?.() ?? commandLabel(c)
+
   const commandEntries = $derived.by((): Entry[] => {
     const list = paletteCommands(commands)
-    const ranked = rank(list, q, commandLabel, (c) => recent.indexOf(c.id))
+    const ranked = rank(list, q, paletteLabel, (c) => recent.indexOf(c.id))
     const empty = q.trim() === ''
     return ranked.map((r) => ({
       key: r.item.id,
-      label: commandLabel(r.item),
+      label: paletteLabel(r.item),
       section: empty ? (recent.includes(r.item.id) ? t('palette.recent') : t('palette.commands')) : groupTitle(r.item),
       keys: shortcutKeys(r.item.shortcut),
       positions: r.positions,
@@ -96,7 +109,50 @@
     }))
   })
 
-  const entries = $derived(view === 'commands' ? commandEntries : branchEntries)
+  // ------------------------------------------------------------------ projects view
+  const projectEntries = $derived.by((): Entry[] => {
+    // Panel order (groups, then unsorted); with no query, open projects first, most recent first.
+    const sections = groupTree(projects, '')
+    const list = sections.flatMap((s) => s.items.filter((p) => !p.missing).map((p) => ({ p, group: s.group?.name ?? '' })))
+    return rank(list, q, (x) => x.p.name, (x) => mruRank(x.p.id)).map((r) => {
+      const open = ui.tabs.some((tab) => tab.id === r.item.p.id)
+      return {
+        key: 'p:' + r.item.p.path,
+        label: r.item.p.name,
+        keys: [],
+        current: r.item.p.id === ui.activeId,
+        hint: [open ? t('palette.projectOpen') : '', r.item.group].filter(Boolean).join(' · '),
+        positions: r.positions,
+        run: () => {
+          onclose()
+          void openProject(r.item.p)
+        },
+      }
+    })
+  })
+
+  // ------------------------------------------------------------------ move view
+  const movingName = $derived(moving ? t(`dock.panel.${moving}`) : '')
+  const moveEntries = $derived.by((): Entry[] => {
+    const id = moving
+    if (!id) return []
+    void dock.state.version
+    const targets = dock.moveTargets(id).map((x) => ({ ...x, label: t(`palette.move.${x.position}`, { name: t(`dock.panel.${x.ref}`) }) }))
+    return rank(targets, q, (x) => x.label).map((r) => ({
+      key: `m:${r.item.position}:${r.item.ref}`,
+      label: r.item.label,
+      keys: [],
+      positions: r.positions,
+      run: () => {
+        onclose()
+        dock.movePanel(id, r.item.position, r.item.ref)
+      },
+    }))
+  })
+
+  const entries = $derived(view === 'commands' ? commandEntries : view === 'branches' ? branchEntries : view === 'move' ? moveEntries : projectEntries)
+  const title = $derived(view === 'move' ? t('palette.moveTitle', { name: movingName }) : t(view === 'commands' ? 'palette.title' : view === 'branches' ? 'palette.branchTitle' : 'palette.projectTitle'))
+  const placeholder = $derived(view === 'move' ? t('palette.movePlaceholder', { name: movingName }) : t(view === 'commands' ? 'palette.placeholder' : view === 'branches' ? 'palette.branchPlaceholder' : 'palette.projectPlaceholder'))
 
   // The highlighted row follows the result list; typing resets it to the top.
   $effect(() => {
@@ -115,9 +171,15 @@
   })
 
   function runCommand(c: Command) {
-    if (c.id === 'palette.gotoBranch') {
+    const move = c.id.startsWith('view.move.') ? (c.id.slice('view.move.'.length) as PanelId) : undefined
+    if (c.id === 'palette.gotoBranch' || c.id === 'project.switch' || move) {
       // Switch lists inside the open palette instead of closing and reopening it.
-      view = 'branches'
+      if (move) {
+        recent = touchRecent(recent, c.id)
+        saveRecent(recent)
+        moving = move
+      }
+      view = c.id === 'project.switch' ? 'projects' : move ? 'move' : 'branches'
       q = ''
       void tick().then(() => input?.focus())
       return
@@ -169,12 +231,12 @@
     role="dialog"
     tabindex="-1"
     aria-modal="true"
-    aria-label={t(view === 'commands' ? 'palette.title' : 'palette.branchTitle')}
+    aria-label={title}
     use:focusTrap={{ initial: '[data-palette-input]' }}
   >
     <div class="shrink-0 border-b border-line p-2">
      <div class="field flex h-10 items-center gap-2 rounded-lg bg-surface-1 px-3">
-      {#if view === 'branches'}<GitBranch size={15} class="shrink-0 text-muted" />{:else}<Search size={15} class="shrink-0 text-muted" />{/if}
+      {#if view === 'branches'}<GitBranch size={15} class="shrink-0 text-muted" />{:else if view === 'projects'}<FolderGit2 size={15} class="shrink-0 text-muted" />{:else if view === 'move'}<Move size={15} class="shrink-0 text-muted" />{:else}<Search size={15} class="shrink-0 text-muted" />{/if}
       <input
         bind:this={input}
         data-palette-input
@@ -184,8 +246,8 @@
         aria-controls={listId}
         aria-autocomplete="list"
         aria-activedescendant={entries.length ? optId(active) : undefined}
-        aria-label={t(view === 'commands' ? 'palette.placeholder' : 'palette.branchPlaceholder')}
-        placeholder={t(view === 'commands' ? 'palette.placeholder' : 'palette.branchPlaceholder')}
+        aria-label={placeholder}
+        {placeholder}
         spellcheck="false"
         autocomplete="off"
         bind:value={q}
@@ -213,6 +275,8 @@
             <Clock size={13} class="shrink-0 text-muted" aria-hidden="true" />
           {:else if view === 'branches'}
             <GitBranch size={13} class="shrink-0 text-muted" aria-hidden="true" />
+          {:else if view === 'projects'}
+            <FolderGit2 size={13} class="shrink-0 text-muted" aria-hidden="true" />
           {:else}
             <span class="w-[13px] shrink-0"></span>
           {/if}
@@ -221,6 +285,8 @@
           </span>
           {#if en.current}
             <span class="shrink-0 rounded bg-surface-3 px-1.5 text-[12px] text-muted">{t('palette.current')}</span>
+          {:else if en.hint}
+            <span class="max-w-[40%] shrink-0 truncate text-[12px] text-muted">{en.hint}</span>
           {:else if q.trim() !== '' && en.section}
             <span class="shrink-0 text-[12px] text-muted">{en.section}</span>
           {/if}
@@ -238,7 +304,7 @@
     {:else if view === 'branches' && branchError}
       <div class="flex items-center justify-center gap-2 px-4 py-8 text-deleted" role="alert"><TriangleAlert size={14} />{t('palette.branchFailed')}: {branchError}</div>
     {:else if !entries.length}
-      <div class="py-8 text-center text-muted" role="status">{t(view === 'commands' ? 'palette.empty' : 'palette.branchEmpty')}</div>
+      <div class="py-8 text-center text-muted" role="status">{t(view === 'commands' ? 'palette.empty' : view === 'branches' ? 'palette.branchEmpty' : view === 'move' ? 'palette.moveEmpty' : 'palette.projectEmpty')}</div>
     {/if}
 
     <div class="flex h-8 shrink-0 items-center border-t border-line px-3.5 text-[12px] text-muted" aria-hidden="true">{t('palette.hint')}</div>

@@ -28,15 +28,18 @@ export function saveRecent(list: string[], storage: Pick<Storage, 'setItem'> | u
   }
 }
 
-/** Commands that open the palette itself (never listed in it). */
-const SELF = new Set(['palette.open'])
+/**
+ * Never listed: the palette's own opener, and View ▸ Layout ▸ Restore Default (the same action as
+ * View ▸ Panels ▸ Reset to Default Layout, whose label says what it resets on its own).
+ */
+const SELF = new Set(['palette.open', 'view.layout.reset'])
 
 /**
  * Registry commands the palette offers: enabled ones only. Left out:
  *  - scoped commands (diff selection / hunk keys): they act on the focused diff, which the
  *    modal palette takes focus away from, so running them from here would be wrong;
  *  - native edit commands (Cut/Copy/Paste…): they act on the element focused before the menu;
- *  - the palette's own opener.
+ *  - the palette's own opener (and one duplicate, see SELF).
  */
 export function paletteCommands(all: Command[]): Command[] {
   return all.filter((c) => !c.scope && !c.native && !SELF.has(c.id) && (!c.enabled || c.enabled()))

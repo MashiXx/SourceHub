@@ -486,3 +486,99 @@ export const mockDiffs: Record<string, { old: string; new: string }> = {
   'notes.txt': { old: '', new: notesNew },
   'README.md': { old: '', new: '# new-thing\n\nA fresh repository without commits yet.\n' },
 }
+
+// ---- Project explorer (App.ExplorerTree / ExplorerRemote / ExplorerLastCommits) ----
+// Mirrors vcs.ExplorerEntry / vcs.ExplorerRemote. Like the backend, every parent folder has
+// its own entry and the list is sorted by path (a folder precedes its contents).
+
+export interface MockExplorerEntry { path: string; dir: boolean; local: string; lastRev: string; author: string; lockOwner: string; size: number }
+export interface MockExplorerRemote { path: string; state: string; rev: string }
+
+type Spec = [path: string, local?: string, o?: { dir?: boolean; rev?: string; author?: string; lock?: string }]
+
+const sizeOf = (p: string) => 120 + ((p.length * 2654435761) >>> 0) % 48000
+
+function buildTree(specs: Spec[]): MockExplorerEntry[] {
+  const m = new Map<string, MockExplorerEntry>()
+  for (const [path, local = 'unchanged', o = {}] of specs) {
+    const dir = !!o.dir
+    const gone = local === 'missing' || local === 'deleted'
+    m.set(path, { path, dir, local, lastRev: o.rev ?? '', author: o.author ?? '', lockOwner: o.lock ?? '', size: dir || gone ? 0 : sizeOf(path) })
+  }
+  const synth = new Set<string>()
+  for (const p of [...m.keys()]) {
+    for (let d = p.slice(0, Math.max(0, p.lastIndexOf('/'))); d; d = d.slice(0, Math.max(0, d.lastIndexOf('/')))) {
+      const e = m.get(d)
+      if (e) { e.dir = true; e.size = 0; break }
+      m.set(d, { path: d, dir: true, local: 'unchanged', lastRev: '', author: '', lockOwner: '', size: 0 })
+      synth.add(d)
+    }
+  }
+  const sorted = [...m.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+  // A synthesised folder holding only untracked (or ignored) content is untracked, like the backend.
+  for (const e of [...sorted].reverse()) {
+    if (!synth.has(e.path)) continue
+    const kids = sorted.filter((k) => k.path.startsWith(e.path + '/') && !k.path.slice(e.path.length + 1).includes('/'))
+    e.local = kids.some((k) => k.local === 'untracked') && kids.every((k) => k.local === 'untracked' || k.local === 'ignored') ? 'untracked' : 'unchanged'
+  }
+  return sorted
+}
+
+/** Git (the SourceHub tab): every Git local state; files match the mock Status where they overlap. */
+const gitSpecs: Spec[] = [
+  ['.gitignore'], ['README.md'], ['go.mod'], ['go.sum', 'modified'], ['main.go'], ['wails.json'], ['-dash.txt'], ['a@b.txt'],
+  ['with space/x.txt'], ['thư mục/tệp mới.txt', 'untracked'], ['thư mục/ghi chú.md', 'untracked'],
+  ['internal/app/app.go', 'modified'], ['internal/app/ops.go'], ['internal/app/legacy.go', 'deleted'], ['internal/app/explorer.go', 'added'],
+  ['internal/vcs/types.go', 'conflicted'], ['internal/vcs/git/status.go'], ['internal/vcs/git/log.go'], ['internal/vcs/svn/status.go'],
+  ['docs/guide.md', 'renamed'], ['docs/old-notes.md', 'missing'], ['docs/spec.pdf'],
+  ['assets/logo.png'], ['assets/icon.ico'], ['assets/banner.svg', 'modified'],
+  ['frontend/package.json'], ['frontend/src/App.svelte', 'modified'], ['frontend/src/dev-mock.ts', 'added'], ['frontend/src/main.ts'],
+  ['frontend/src/lib/api.ts'], ['frontend/src/lib/components/Sidebar.svelte'], ['frontend/src/lib/i18n/messages.ts'],
+  ['frontend/node_modules', 'ignored', { dir: true }], ['build', 'ignored', { dir: true }], ['debug.log', 'ignored'], ['scratch.tmp', 'untracked'],
+  // More file types (the explorer's type menu and icons): ≈ 60 files in all.
+  ['LICENSE'], ['Makefile'], ['.editorconfig'], ['config/app.yml'], ['config/settings.xml'], ['config/local.yml', 'untracked'],
+  ['tools/gen/Main.java'], ['tools/gen/Util.java', 'modified'], ['tools/gen/build.gradle'], ['tools/scripts/release.sh'],
+  ['web/index.html'], ['web/style.css', 'modified'], ['web/app.js'], ['web/vendor.min.js', 'ignored'],
+  ['docs/api.md'], ['docs/diagram.svg'], ['assets/photo.jpg'], ['assets/fonts/Inter.woff2'], ['dist/app.zip', 'ignored'],
+  ['internal/vcs/git/blame.go'], ['internal/vcs/svn/xml.go'], ['frontend/src/lib/state.svelte.ts'], ['frontend/tsconfig.json'],
+]
+
+/** SVN (the legacy-svn tab): every SVN local state, last revision/author, a lock of this working copy. */
+const svnSpecs: Spec[] = [
+  ['Makefile', 'replaced', { rev: '1201', author: 'bob' }],
+  ['notes.txt', 'untracked'], ['out.log', 'ignored'], ['build', 'ignored', { dir: true }],
+  ['docs', 'unchanged', { dir: true, rev: '1280', author: 'alice' }],
+  ['docs/README.txt', 'modified', { rev: '1280', author: 'alice' }], ['docs/manual.doc', 'unchanged', { rev: '1102', author: 'carol' }],
+  ['src', 'unchanged', { dir: true, rev: '1287', author: 'you' }],
+  ['src/main.c', 'modified', { rev: '1287', author: 'you', lock: 'you' }], ['src/config.h', 'conflicted', { rev: '1284', author: 'bob' }],
+  ['src/util.c', 'unchanged', { rev: '1279', author: 'alice' }], ['src/util.h', 'unchanged', { rev: '1279', author: 'alice' }],
+  ['src/legacy.c', 'deleted', { rev: '1100', author: 'carol' }], ['src/gone.c', 'missing', { rev: '1150', author: 'bob' }],
+  ['src/new_feature.c', 'added'], ['src/renamed.c', 'renamed', { rev: '1260', author: 'you' }],
+  ['assets', 'unchanged', { dir: true, rev: '1200', author: 'carol' }],
+  ['assets/logo.psd', 'unchanged', { rev: '1200', author: 'carol' }], ['assets/tệp mới.bmp', 'unchanged', { rev: '1200', author: 'carol' }],
+]
+
+/** ?bigtree (alias ?bigexplorer): 10 000 generated files under gen/ (every 97th modified) on the Git tab. */
+const bigSpecs = (n: number): Spec[] =>
+  Array.from({ length: n }, (_, i) => [`gen/m${String(Math.floor(i / 100)).padStart(2, '0')}/file${String(i % 100).padStart(2, '0')}.${['ts', 'go', 'md', 'json', 'png'][i % 5]}`, i % 97 === 0 ? 'modified' : 'unchanged'] as Spec)
+
+export function mockExplorerTree(kind: 'git' | 'svn' | 'web' | 'new', big = 0): { entries: MockExplorerEntry[]; truncated: boolean } {
+  if (kind === 'svn') return { entries: buildTree(svnSpecs), truncated: false }
+  if (kind === 'new') return { entries: buildTree([['README.md', 'untracked']]), truncated: false }
+  if (kind === 'web') return { entries: buildTree([['index.html'], ['src/app.js'], ['src/style.css'], ['package.json']]), truncated: false }
+  return { entries: buildTree([...gitSpecs, ...bigSpecs(big)]), truncated: false }
+}
+
+export const mockExplorerRemote: Record<'git' | 'svn', MockExplorerRemote[]> = {
+  git: [
+    { path: 'go.mod', state: 'modified', rev: 'c0ffee1' },
+    { path: 'internal/app/ops.go', state: 'modified', rev: 'c0ffee1' },
+    { path: 'docs/changelog.md', state: 'added', rev: 'c0ffee1' },
+    { path: 'docs/spec.pdf', state: 'deleted', rev: 'c0ffee1' },
+  ],
+  svn: [
+    { path: 'src/util.c', state: 'modified', rev: '1289' },
+    { path: 'docs/CHANGES.txt', state: 'added', rev: '1289' },
+    { path: 'assets/logo.psd', state: 'deleted', rev: '1289' },
+  ],
+}

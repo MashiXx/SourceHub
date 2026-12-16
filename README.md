@@ -14,6 +14,12 @@
 - Lịch sử một tệp và blame
 - Bảng lệnh (Ctrl+Shift+P), nhảy tới nhánh (Ctrl+P)
 
+**Không gian làm việc (Git + SVN)**
+- Console (Ctrl+Shift+Y): chữ chạy liên tục khi lệnh đang chạy, mỗi lệnh một khối có ✓/✗ và thời gian; dòng tệp của update/pull tô màu theo loại, bấm vào thì nhảy tới tệp trong Explorer; tìm, lọc theo dự án, hiện cả lệnh nền. Mật khẩu, token và URL có thông tin đăng nhập luôn được che
+- Project explorer (Ctrl+3): cây thư mục + bảng tệp kiểu SmartSVN với trạng thái local / remote, revision cuối, thư mục tương đối (SVN: tác giả, khóa); lọc theo tên, trạng thái, loại tệp, lưu riêng từng dự án; mượt với 10 000 tệp. Bấm đúp chỉ mở các loại tệp an toàn, tệp chạy được thì chỉ hiện trong thư mục
+- Quản lý dự án: chọn kiểu Tab hoặc Danh sách (Xem ▸ Điều hướng dự án); danh sách có nhóm, kéo thả, tìm không dấu; giữ tối đa 10 dự án chạy ngầm; Chuyển dự án (Ctrl+Shift+O)
+- Bố cục kéo thả: 9 khung kéo thả / gộp tab tự do; 3 mẫu (Cổ điển, Kiểu SmartSVN, Tập trung diff), lưu / đổi tên / xóa bố cục riêng (Xem ▸ Bố cục); ẩn / hiện từng khung, hiện lại đúng chỗ cũ (Xem ▸ Khung); bấm đúp tab để phóng to; F6 chuyển giữa các khung
+
 **Git**
 - Fetch / pull (merge hoặc rebase) / push (force-with-lease có xác nhận), có tiến độ và nút hủy
 - Stage / unstage / hủy theo hunk hoặc từng dòng
@@ -87,7 +93,12 @@ Trên macOS, `Ctrl` đổi thành `⌘` (trừ Ctrl+Tab và Ctrl+\`). Xem toàn 
 | Ctrl+O | Mở thư mục repo |
 | Ctrl+W | Đóng tab |
 | Ctrl+Tab / Ctrl+Shift+Tab | Chuyển tab |
-| Ctrl+1 / Ctrl+2 | Thay đổi cục bộ / Lịch sử |
+| Ctrl+1 / Ctrl+2 / Ctrl+3 | Thay đổi cục bộ / Lịch sử / Duyệt tệp (Explorer) |
+| Ctrl+Shift+O | Chuyển dự án |
+| Ctrl+Shift+Y | Mở / đóng Console |
+| F6 / Shift+F6 | Khung tiếp / trước |
+| Bấm đúp tab khung | Phóng to / khôi phục khung (Esc cũng khôi phục) |
+| Delete (trên tab khung) | Ẩn khung |
 | Ctrl+Shift+P | Bảng lệnh |
 | Ctrl+P | Nhảy tới nhánh |
 | F5 | Làm mới |
@@ -110,7 +121,7 @@ Trên macOS, `Ctrl` đổi thành `⌘` (trừ Ctrl+Tab và Ctrl+\`). Xem toàn 
 - `internal/execx` — chạy tiến trình (Windows: Job Object để hủy cả cây tiến trình), hàng đợi ghi theo repo
 - `internal/vcs` — kiểu dữ liệu chung và các interface mở rộng (`ext.go`); `internal/vcs/git`, `internal/vcs/svn` — cài đặt bằng CLI
 - `internal/github` — gọi GitHub API (chỉ tới https://api.github.com)
-- `internal/detect` — nhận loại repo; `internal/watch` — theo dõi thay đổi tệp; `internal/settings` — `%APPDATA%\SourceHub\settings.json` (macOS: `~/Library/Application Support/SourceHub`)
+- `internal/detect` — nhận loại repo; `internal/watch` — theo dõi thay đổi tệp; `internal/settings` — `%APPDATA%\SourceHub\settings.json` và `layouts.json` (bố cục), macOS: `~/Library/Application Support/SourceHub`
 - `internal/app` — service được Wails bind cho frontend
 - `frontend/src` — giao diện Svelte
 

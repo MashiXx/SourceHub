@@ -70,3 +70,9 @@ export async function scrollToEnd(list: import('@playwright/test').Locator) {
     el.dispatchEvent(new Event('scroll'))
   })
 }
+
+/** The repository tabs of the tab bar (the dock's panel tabs are tabs too). */
+export const repoTabs = (page: Page) => page.getByRole('tablist', { name: /^Open repositories/ }).getByRole('tab')
+
+/** A dock panel's landmark ("History panel", "Changes panel"…). */
+export const dockPanel = (page: Page, name: string) => page.getByRole('region', { name: `${name} panel`, exact: true })

@@ -1,12 +1,12 @@
 // User flows against the dev mock. The mock does not move files between lists on
 // Stage/Unstage, so those flows assert the backend call the UI made (see helpers.spy).
 import { expect, test } from '@playwright/test'
-import { activeName, calls, open, scrollToEnd, sidebarNav, spy, tapAlt, waitCalls } from './helpers'
+import { activeName, calls, open, repoTabs, scrollToEnd, sidebarNav, spy, tapAlt, waitCalls } from './helpers'
 
 test.describe('workspace', () => {
   test('welcome → open a recent repository as a tab', async ({ page }) => {
     const errors = await open(page, 'welcome')
-    await expect(page.getByRole('tab')).toHaveCount(0)
+    await expect(repoTabs(page)).toHaveCount(0)
     await page.getByRole('button', { name: /^SourceHub D:\\mashicode\\SourceHub/ }).click()
     const tab = page.getByRole('tab', { name: /SourceHub/ })
     await expect(tab).toHaveAttribute('aria-selected', 'true')

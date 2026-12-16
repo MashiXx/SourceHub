@@ -1,5 +1,5 @@
 // Per-file views: "File history" (commits of one file + its diff) and "Blame" (author per line).
-// Both are views of RepoView, kept alive like the others; this module holds which file each
+// Both are views of the history panel, kept alive like the others; this module holds which file each
 // shows, the view to return to, and the one-shot request to select a commit in History.
 import type { FileChange, RepoInfo } from './api'
 import { ui, type View } from './state.svelte'
@@ -38,6 +38,19 @@ export const fileViews = $state<{
   /** File selected in a file list per view that hosts one, for the file.history / file.blame commands. */
   focus: Record<string, Partial<Record<View, FocusedFile>> | undefined>
 }>({ history: {}, blame: {}, back: {}, jump: {}, focus: {} })
+
+/**
+ * One-shot request for Local Changes (consumed by it): select `path` (in the staged list when
+ * `staged`), and with `discard` start its discard flow (revalidation + confirmation) for those
+ * unstaged paths. Set by the project explorer (double-click, "Discard…").
+ */
+export const changesJump = $state<Record<string, { path: string; staged: boolean; discard?: string[] } | undefined>>({})
+
+/** Shows Local Changes with the file selected (and optionally asks to discard `discard`). */
+export function showInChanges(repoId: string, path: string, staged: boolean, discard?: string[]) {
+  changesJump[repoId] = { path, staged, discard }
+  ui.view[repoId] = 'changes'
+}
 
 const isFileView = (v: View | undefined) => v === 'fileHistory' || v === 'blame'
 
@@ -112,4 +125,5 @@ export function forgetFileViews(repoId: string) {
   delete fileViews.back[repoId]
   delete fileViews.jump[repoId]
   delete fileViews.focus[repoId]
+  delete changesJump[repoId]
 }

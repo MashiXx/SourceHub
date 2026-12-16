@@ -24,6 +24,7 @@ import { mergeTargets } from './merge-targets.svelte'
 import { openUpdateDialog } from './file-ops.svelte'
 import { openSvnDialog, type SvnDialogMode } from './svn-ops.svelte'
 import type { LineAction } from './components/line-select'
+import { projects, setNav } from './projects.svelte'
 
 export type MenuId = 'file' | 'edit' | 'view' | 'repo' | 'window' | 'help'
 
@@ -60,8 +61,8 @@ export const host = {
   showClone: (_source?: string) => {},
   showGitHubAccount: () => {},
   showActivity: () => {},
-  /** Opens the command palette: the command list, or the "Go to branch" list. */
-  showPalette: (_mode: 'commands' | 'branches' = 'commands') => {},
+  /** Opens the command palette: the command list, the "Go to branch" list or the "Switch project" list. */
+  showPalette: (_mode: 'commands' | 'branches' | 'projects' = 'commands') => {},
   /** True while one of the app's own modal dialogs (shortcuts/about) is open. */
   modalOpen: () => false,
   maximised: false,
@@ -339,6 +340,10 @@ export const commands: Command[] = [
   ...(['split', 'unified'] as const).map((m): Command => ({
     id: `view.diff.${m}`, group: 'view', labelKey: `cmd.view.diff.${m}`, radio: true, checked: () => diffMode.value === m, run: () => setDiffMode(m),
   })),
+  // Project navigation: the tab bar or the Projects panel (switching never closes a repo).
+  ...(['tabs', 'list'] as const).map((n): Command => ({
+    id: `view.nav.${n}`, group: 'view', labelKey: `cmd.view.nav.${n}`, radio: true, checked: () => projects.nav === n, run: () => setNav(n),
+  })),
   { id: 'view.zoomIn', group: 'view', labelKey: 'cmd.view.zoomIn', shortcut: 'Ctrl+=', run: () => stepZoom(1) },
   { id: 'view.zoomOut', group: 'view', labelKey: 'cmd.view.zoomOut', shortcut: 'Ctrl+-', run: () => stepZoom(-1) },
   { id: 'view.zoomReset', group: 'view', labelKey: 'cmd.view.zoomReset', shortcut: 'Ctrl+0', run: () => setZoom(1) },
@@ -405,6 +410,7 @@ export const commands: Command[] = [
   // Window
   { id: 'window.nextTab', group: 'window', labelKey: 'cmd.window.nextTab', shortcut: 'Ctrl+Tab', enabled: () => ui.tabs.length > 1, run: () => cycleTab(1) },
   { id: 'window.prevTab', group: 'window', labelKey: 'cmd.window.prevTab', shortcut: 'Ctrl+Shift+Tab', enabled: () => ui.tabs.length > 1, run: () => cycleTab(-1) },
+  { id: 'project.switch', group: 'window', labelKey: 'cmd.project.switch', shortcut: 'Ctrl+Shift+O', enabled: () => projects.projects.some((p) => !p.missing), run: () => host.showPalette('projects') },
   { id: 'window.minimize', group: 'window', labelKey: 'cmd.window.minimize', run: windowCtl.minimise },
   { id: 'window.maximize', group: 'window', labelKey: 'cmd.window.maximize', label: () => t(host.maximised ? 'cmd.window.restore' : 'cmd.window.maximize'), run: windowCtl.toggleMaximise },
 
@@ -523,6 +529,7 @@ export const menus: MenuDef[] = [
       { kind: 'sub', labelKey: 'menu.view.theme', items: () => [c('view.theme.system'), c('view.theme.dark'), c('view.theme.light')] },
       { kind: 'sub', labelKey: 'menu.view.language', items: () => [c('view.lang.vi'), c('view.lang.en')] },
       { kind: 'sub', labelKey: 'menu.view.diff', items: () => [c('view.diff.split'), c('view.diff.unified')] },
+      { kind: 'sub', labelKey: 'menu.view.projectNav', items: () => [c('view.nav.tabs'), c('view.nav.list')] },
       sep, c('view.zoomIn'), c('view.zoomOut'), c('view.zoomReset'), sep, c('view.fullscreen'), sep, c('view.refresh'), sep, c('palette.open'),
     ],
   },
@@ -545,7 +552,7 @@ export const menus: MenuDef[] = [
   {
     id: 'window', labelKey: 'menu.window', accessKey: 'w',
     items: () => [
-      c('window.nextTab'), c('window.prevTab'), sep,
+      c('window.nextTab'), c('window.prevTab'), c('project.switch'), sep,
       ...(ui.tabs.length
         ? ui.tabs.map((tab): MenuItem => ({ kind: 'dyn', label: tab.name, hint: tab.root, radio: true, checked: tab.id === ui.activeId, run: () => (ui.activeId = tab.id) }))
         : [{ kind: 'dyn', label: t('menu.window.noTabs'), enabled: false, run: () => {} } as MenuItem]),

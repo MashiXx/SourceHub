@@ -35,6 +35,9 @@
   import ActivityLog from './lib/components/ActivityLog.svelte'
   import { signIn } from './lib/auth.svelte'
   import { commitReview } from './lib/commit-review.svelte'
+  import SplitPane from './lib/components/SplitPane.svelte'
+  import ProjectsPanel from './lib/components/ProjectsPanel.svelte'
+  import { loadProjects, projects, touchMru } from './lib/projects.svelte'
 
   let ready = $state(false)
 
@@ -44,8 +47,10 @@
   let recent = $state<string[]>([])
   $effect(() => {
     const id = ui.activeId
-    if (id) untrack(() => (recent = mruTouch(recent, id, KEEP_MOUNTED)))
+    if (id) untrack(() => ((recent = mruTouch(recent, id, KEEP_MOUNTED)), touchMru(id)))
   })
+  /** List navigation: the Projects panel replaces the tab bar (ui.tabs stays the open-repo truth). */
+  const listNav = $derived(projects.nav === 'list')
   const mounted = $derived(new Set(recent))
   let modal = $state<'shortcuts' | 'about' | 'checkout' | 'clone' | 'github' | 'activity' | null>(null)
 
@@ -57,7 +62,7 @@
   host.showClone = (source = 'url') => ((cloneSource = source), (modal = 'clone'))
   host.showGitHubAccount = () => (modal = 'github')
   host.showActivity = () => (modal = 'activity')
-  let paletteMode = $state<'commands' | 'branches' | null>(null)
+  let paletteMode = $state<'commands' | 'branches' | 'projects' | null>(null)
   host.showPalette = (m = 'commands') => (paletteMode = m)
   // One list of every dialog store: a dialog missing here would let global shortcuts and Alt menus fire
   // underneath it. Add new dialog stores here (and nowhere else).
@@ -80,6 +85,7 @@
   applyStoredZoom()
 
   onMount(() => {
+    void loadProjects()
     startApp().finally(() => (ready = true))
   })
 
@@ -93,8 +99,22 @@
 
 <div class="flex h-full flex-col bg-surface-0 text-fg">
   <TitleBar />
-  <TabBar />
-  <div class="relative min-h-0 flex-1">
+  {#if !listNav}<TabBar />{/if}
+  {#if listNav}
+    <!-- Temporary host of the Projects panel until the dock layout owns it. -->
+    <div class="min-h-0 flex-1 border-t border-line">
+      <SplitPane name="projects" initial={260} min={180}>
+        {#snippet a()}<ProjectsPanel />{/snippet}
+        {#snippet b()}{@render workspace()}{/snippet}
+      </SplitPane>
+    </div>
+  {:else}
+    {@render workspace()}
+  {/if}
+</div>
+
+{#snippet workspace()}
+  <div class="relative h-full min-h-0 flex-1">
     {#if ui.tabs.length === 0}
       {#if ready}<Welcome />{/if}
     {:else}
@@ -104,7 +124,8 @@
           class="absolute inset-0 {repo.id === ui.activeId ? '' : 'hidden'}"
           role="tabpanel"
           id={ids.panel}
-          aria-labelledby={ids.tab}
+          aria-labelledby={listNav ? undefined : ids.tab}
+          aria-label={listNav ? repo.name : undefined}
           hidden={repo.id !== ui.activeId}
         >
           {#if repo.id === ui.activeId || mounted.has(repo.id)}
@@ -114,7 +135,7 @@
       {/each}
     {/if}
   </div>
-</div>
+{/snippet}
 
 {#if modal === 'shortcuts'}<ShortcutsDialog onclose={() => (modal = null)} />{/if}
 {#if modal === 'about'}<AboutDialog onclose={() => (modal = null)} />{/if}

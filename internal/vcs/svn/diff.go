@@ -106,8 +106,7 @@ func (r *Repo) FileDiff(ctx context.Context, req vcs.DiffRequest) (vcs.FileDiff,
 		return res, nil
 	}
 	if imgMIME != "" {
-		res.OldImage = vcs.ImageDataURL(imgMIME, oldData)
-		res.NewImage = vcs.ImageDataURL(imgMIME, newData)
+		res.FillImages(imgMIME, oldData, newData, req.KnownImageKey)
 		// An SVG is also text: keep the text diff when it is small enough.
 		if imgMIME != vcs.MIMESVG || len(oldData) > maxDiffBytes || len(newData) > maxDiffBytes || isBinary(oldData) || isBinary(newData) {
 			res.Binary = true

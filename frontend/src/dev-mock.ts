@@ -497,7 +497,7 @@ const App = {
   CommitFiles: () => delay([fc('internal/app/app.go', 'modified', false), fc('frontend/src/App.svelte', 'modified', false), fc('frontend/src/lib/i18n/messages.ts', 'modified', false), fc('frontend/src/dev-mock.ts', 'added', false)]),
   FileDiff: (_id: string, r: any) => {
     // Image files (e.g. assets/logo.png from ?blamefiles): a 64x48 red "before" and a 96x64 green "after".
-    if (/\.png$/i.test(r.path)) return delay({ path: r.path, old: '', new: '', binary: true, tooLarge: false, notUtf8: false, notRegular: false, oldImage: IMG_OLD, newImage: IMG_NEW })
+    if (/\.png$/i.test(r.path)) return delay({ path: r.path, old: '', new: '', binary: true, tooLarge: false, notUtf8: false, notRegular: false, imageKey: 'mock-img', ...(r.knownImageKey === 'mock-img' ? { imageUnchanged: true, oldImage: '', newImage: '' } : { oldImage: IMG_OLD, newImage: IMG_NEW }) })
     if (mock.diffFail) return Promise.reject(`fatal: unable to read tree object for ${r.path}\nerror: inflate: data stream error (incorrect header check)`)
     const d = mockDiffs[r.path] ?? { old: '', new: `// ${r.path}\n` }
     return delay({ path: r.path, old: d.old, new: d.new, binary: false, tooLarge: false, notUtf8: q.has('notutf8'), notRegular: false })

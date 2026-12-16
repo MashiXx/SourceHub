@@ -21,6 +21,7 @@
   import type { MutationKind } from '../mutation'
   import { confirm } from '../dialogs.svelte'
   import { toast } from '../toast.svelte'
+  import { imageKeyFor, reuseImages } from '../image-cache'
   import { discardPaths, nextSelection, pathSummary, revalidateDiscard } from './changes-logic'
   import { saveSelection, savedSelection } from './changes-store'
   import { errorCode, errorParams, t, tn, translateError } from '../i18n/index.svelte'
@@ -119,10 +120,13 @@
     // An error panel for another file goes away; for this file it stays while retrying.
     if (untrack(() => diffError?.key) !== key) diffError = null
     diffLoading = true
+    // A status refresh of the same image file: tell the backend which images we hold so it does not resend them.
+    const knownKey = untrack(() => imageKeyFor(diff, f.path))
     api
-      .fileDiff(repo.id, { path: f.path, oldPath: f.oldPath || undefined, staged: s.staged })
-      .then((d) => {
+      .fileDiff(repo.id, { path: f.path, oldPath: f.oldPath || undefined, staged: s.staged, knownImageKey: knownKey })
+      .then((d0) => {
         if (my !== seq) return
+        const d = reuseImages(d0, untrack(() => diff))
         diffError = null
         // Keep the same object when nothing changed so the editor (and its scroll) is not rebuilt.
         const cur = untrack(() => diff)

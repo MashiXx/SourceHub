@@ -256,3 +256,26 @@ func TestImageDiffSizeCaps(t *testing.T) {
 func ImageDataURLForTest(mime, s string) string {
 	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString([]byte(s))
 }
+
+func TestImageDiffKnownKeySkipsPayload(t *testing.T) {
+	dir, run := newTestRepo(t)
+	writeFile(t, dir, "a.png", "\x89PNG\x00one")
+	run("add", "-A")
+	run("commit", "-q", "-m", "one")
+	writeFile(t, dir, "a.png", "\x89PNG\x00two")
+	r := openTest(t, dir)
+	first, err := r.FileDiff(bg, vcs.DiffRequest{Path: "a.png"})
+	if err != nil || first.ImageKey == "" || first.OldImage == "" || first.ImageUnchanged {
+		t.Fatalf("first = %#v, %v", first, err)
+	}
+	same, err := r.FileDiff(bg, vcs.DiffRequest{Path: "a.png", KnownImageKey: first.ImageKey})
+	if err != nil || !same.ImageUnchanged || same.OldImage != "" || same.NewImage != "" || same.ImageKey != first.ImageKey {
+		t.Fatalf("unchanged = %#v, %v", same, err)
+	}
+	// Same path, new content: the key differs, so the images are sent again.
+	writeFile(t, dir, "a.png", "\x89PNG\x00three")
+	chg, err := r.FileDiff(bg, vcs.DiffRequest{Path: "a.png", KnownImageKey: first.ImageKey})
+	if err != nil || chg.ImageUnchanged || chg.NewImage == "" || chg.ImageKey == first.ImageKey {
+		t.Fatalf("changed = %#v, %v", chg, err)
+	}
+}

@@ -442,6 +442,7 @@ export namespace vcs {
 	    oldPath: string;
 	    staged: boolean;
 	    commit: string;
+	    knownImageKey: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new DiffRequest(source);
@@ -453,6 +454,7 @@ export namespace vcs {
 	        this.oldPath = source["oldPath"];
 	        this.staged = source["staged"];
 	        this.commit = source["commit"];
+	        this.knownImageKey = source["knownImageKey"];
 	    }
 	}
 	export class FileChange {
@@ -483,6 +485,8 @@ export namespace vcs {
 	    notRegular: boolean;
 	    oldImage: string;
 	    newImage: string;
+	    imageKey: string;
+	    imageUnchanged: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new FileDiff(source);
@@ -499,6 +503,8 @@ export namespace vcs {
 	        this.notRegular = source["notRegular"];
 	        this.oldImage = source["oldImage"];
 	        this.newImage = source["newImage"];
+	        this.imageKey = source["imageKey"];
+	        this.imageUnchanged = source["imageUnchanged"];
 	    }
 	}
 	export class LogQuery {

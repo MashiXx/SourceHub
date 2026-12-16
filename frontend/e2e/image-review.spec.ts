@@ -1,6 +1,6 @@
 // Image diff (side by side / swipe / onion skin, never line selection) and the pre-commit review dialog.
 import { expect, test } from '@playwright/test'
-import { open, spy, waitCalls } from './helpers'
+import { calls, open, spy, waitCalls } from './helpers'
 
 const fileRow = (page: import('@playwright/test').Page, name: string | RegExp) => page.getByRole('option', { name })
 
@@ -21,6 +21,20 @@ test.describe('image diff', () => {
     // No text editor, no line selection for an image.
     await expect(page.locator('.cm-editor')).toHaveCount(0)
     expect(errors).toEqual([])
+  })
+
+  test('a status refresh does not re-transfer an unchanged image', async ({ page }) => {
+    await open(page, 'blamefiles')
+    await spy(page, ['FileDiff'])
+    await fileRow(page, /logo\.png/).click()
+    const view = page.locator('[data-image-diff]')
+    await expect(view.getByRole('img', { name: /After/ })).toBeVisible()
+    await page.keyboard.press('F5')
+    await expect.poll(async () => (await calls(page, 'FileDiff')).length).toBeGreaterThanOrEqual(2)
+    const reqs = (await calls(page, 'FileDiff')).map((a) => a[1] as { knownImageKey: string })
+    expect(reqs[0].knownImageKey).toBe('')
+    expect(reqs[reqs.length - 1].knownImageKey).toBe('mock-img')
+    await expect(view.getByRole('img', { name: /After/ })).toBeVisible() // still shown from the held images
   })
 })
 

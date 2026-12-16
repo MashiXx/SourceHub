@@ -139,6 +139,9 @@ type DiffRequest struct {
 	OldPath string `json:"oldPath"`
 	Staged  bool   `json:"staged"`
 	Commit  string `json:"commit"`
+	// KnownImageKey: the ImageKey of the image diff the caller already holds. When the file's
+	// images still hash to it, FileDiff omits the (large) data URLs and sets ImageUnchanged.
+	KnownImageKey string `json:"knownImageKey"`
 }
 
 type FileDiff struct {
@@ -155,6 +158,10 @@ type FileDiff struct {
 	// image (png/jpg/gif/bmp/webp/svg/ico, each side up to MaxImageBytes). "" = absent side.
 	OldImage string `json:"oldImage"`
 	NewImage string `json:"newImage"`
+	// ImageKey identifies the two image sides (hash of their bytes); ImageUnchanged: it equals
+	// the request's KnownImageKey, so OldImage/NewImage were left empty (reuse the held ones).
+	ImageKey       string `json:"imageKey"`
+	ImageUnchanged bool   `json:"imageUnchanged"`
 }
 
 type LogQuery struct {

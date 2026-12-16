@@ -914,3 +914,24 @@ func TestImageDiffReturnsDataURLs(t *testing.T) {
 		t.Fatalf("11MB png tooLarge=%v err=%v", d.TooLarge, err)
 	}
 }
+
+func TestImageDiffKnownKeySkipsPayload(t *testing.T) {
+	f := newFixture(t)
+	writeFile(t, f.wc, "a.png", "\x89PNG\x00one")
+	commitAll(t, f.wc, "png")
+	writeFile(t, f.wc, "a.png", "\x89PNG\x00two")
+	r := f.repo
+	first, err := r.FileDiff(bg, vcs.DiffRequest{Path: "a.png"})
+	if err != nil || first.ImageKey == "" || first.OldImage == "" {
+		t.Fatalf("first %+v %v", first, err)
+	}
+	same, err := r.FileDiff(bg, vcs.DiffRequest{Path: "a.png", KnownImageKey: first.ImageKey})
+	if err != nil || !same.ImageUnchanged || same.OldImage != "" || same.NewImage != "" {
+		t.Fatalf("unchanged %+v %v", same, err)
+	}
+	writeFile(t, f.wc, "a.png", "\x89PNG\x00three")
+	chg, err := r.FileDiff(bg, vcs.DiffRequest{Path: "a.png", KnownImageKey: first.ImageKey})
+	if err != nil || chg.ImageUnchanged || chg.NewImage == "" {
+		t.Fatalf("changed %+v %v", chg, err)
+	}
+}

@@ -87,8 +87,8 @@ export const api = {
   log: (id: string, skip: number, limit: number, q: { all?: boolean; search?: string; searchKind?: string } = {}) =>
     App.Log(id, { skip, limit, all: !!q.all, search: q.search ?? '', searchKind: q.searchKind ?? '' } as any),
   commitFiles: (id: string, hash: string) => App.CommitFiles(id, hash),
-  fileDiff: (id: string, req: { path: string; oldPath?: string; staged?: boolean; commit?: string }) =>
-    App.FileDiff(id, { path: req.path, oldPath: req.oldPath ?? '', staged: !!req.staged, commit: req.commit ?? '' } as any),
+  fileDiff: (id: string, req: { path: string; oldPath?: string; staged?: boolean; commit?: string; knownImageKey?: string }) =>
+    App.FileDiff(id, { path: req.path, oldPath: req.oldPath ?? '', staged: !!req.staged, commit: req.commit ?? '', knownImageKey: req.knownImageKey ?? '' } as any),
   branches: (id: string) => App.Branches(id),
   // Branch & tag management (Git)
   createBranch: (id: string, name: string, start: string, checkout: boolean) => App.CreateBranch(id, name, start, checkout),

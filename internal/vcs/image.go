@@ -1,7 +1,9 @@
 package vcs
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"path"
 	"strings"
 )
@@ -35,4 +37,24 @@ func ImageDataURL(mime string, data []byte) string {
 		return ""
 	}
 	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)
+}
+
+// FillImages sets d's image fields from the two sides' raw bytes. With a known key that still
+// matches, the data URLs are not built (nothing large is copied or sent) and ImageUnchanged is set.
+func (d *FileDiff) FillImages(mime string, oldData, newData []byte, known string) {
+	h := sha256.New()
+	var n [8]byte
+	for i := range n { // length prefix: ("ab","c") must differ from ("a","bc")
+		n[i] = byte(uint64(len(oldData)) >> (8 * i))
+	}
+	h.Write(n[:])
+	h.Write(oldData)
+	h.Write(newData)
+	d.ImageKey = hex.EncodeToString(h.Sum(nil))
+	if known != "" && known == d.ImageKey {
+		d.ImageUnchanged = true
+		return
+	}
+	d.OldImage = ImageDataURL(mime, oldData)
+	d.NewImage = ImageDataURL(mime, newData)
 }

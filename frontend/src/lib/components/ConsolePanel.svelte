@@ -9,8 +9,9 @@
   function attach(): () => void {
     if (attached++ === 0) {
       detach = onEvent('console:lines', (ls) => consoleStore.pushLines(ls))
-      // History and live events can overlap; pushLines merges by seq.
-      api.consoleHistory().then((ls) => consoleStore.pushLines(ls), (e) => console.warn('console history', e))
+      // History and live events can overlap (merged by seq); a reply that races a Clear is dropped.
+      const token = consoleStore.historyToken()
+      api.consoleHistory().then((ls) => consoleStore.pushHistory(ls, token), (e) => console.warn('console history', e))
     }
     return () => {
       if (--attached === 0) {
@@ -22,7 +23,7 @@
 </script>
 
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import { ArrowDownToLine, Eye, Search, Trash2, X } from '@lucide/svelte'
   import VirtualList from './VirtualList.svelte'
   import { t } from '../i18n/index.svelte'
@@ -58,6 +59,27 @@
   })
 
   onMount(attach)
+
+  // Follow tracks the scroll position: scrolling up away from the bottom turns it off, reaching
+  // the bottom turns it on. While off, the row at the top of the viewport stays put when lines are
+  // added (or the oldest ones dropped by the cap).
+  let list = $state<VirtualList>()
+  let anchor: { seq: number; offset: number } | null = null
+  function onListScroll(el: HTMLDivElement) {
+    const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - ROW / 2
+    if (atBottom !== store.follow) store.follow = atBottom
+    const i = Math.floor(el.scrollTop / ROW)
+    anchor = rows[i] ? { seq: rows[i].seq, offset: el.scrollTop - i * ROW } : null
+  }
+  $effect(() => {
+    const r = rows
+    untrack(() => {
+      if (store.follow || !anchor || !list) return
+      const seq = anchor.seq
+      const i = r.findIndex((l) => l.seq === seq)
+      if (i >= 0) list.setScrollTop(i * ROW + anchor.offset)
+    })
+  })
 
   function clearAll() {
     store.clear()
@@ -132,7 +154,7 @@
     {#if rows.length === 0}
       <p class="p-3 text-muted" data-console-empty>{store.lines.length === 0 ? t('console.empty') : t('console.noMatch')}</p>
     {:else}
-      <VirtualList count={rows.length} rowHeight={ROW} row={line} scrollToIndex={store.follow ? rows.length - 1 : -1} />
+      <VirtualList bind:this={list} count={rows.length} rowHeight={ROW} row={line} scrollToIndex={store.follow ? rows.length - 1 : -1} onscroll={onListScroll} />
     {/if}
   </div>
 </section>

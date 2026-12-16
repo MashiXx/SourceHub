@@ -26,6 +26,8 @@ class ConsoleStore implements ConsoleView {
   query = $state('')
   /** Lines with seq ≤ floor were cleared; a late history reply must not bring them back. */
   private floor = 0
+  /** Bumped by clear(): a history request started before it must not bring cleared lines back. */
+  private epoch = 0
 
   pushLines(ls: ConsoleLine[] | null | undefined) {
     if (!ls?.length) return
@@ -49,7 +51,18 @@ class ConsoleStore implements ConsoleView {
   clear() {
     const cur = this.lines
     if (cur.length) this.floor = Math.max(this.floor, cur[cur.length - 1].seq)
+    this.epoch++
     this.lines = []
+  }
+
+  /** Token to pass to pushHistory with the reply of a ConsoleHistory() call started now. */
+  historyToken(): number {
+    return this.epoch
+  }
+
+  /** A ConsoleHistory() reply: dropped when Clear was pressed while it was in flight. */
+  pushHistory(ls: ConsoleLine[] | null | undefined, token: number) {
+    if (token === this.epoch) this.pushLines(ls)
   }
 }
 
@@ -104,7 +117,7 @@ const GIT_STAT = /^\s*(\S.*?)\s+\|\s+(?:\d+(?: [+-]*)?|Bin\b.*)$/
 /** "a => b" → "b"; "src/{a.ts => b.ts}" → "src/b.ts" (git's rename notation, new side). */
 function renamedTo(s: string): string {
   const brace = s.match(/^(.*)\{(.*) => (.*)\}(.*)$/)
-  if (brace) return (brace[1] + brace[3] + brace[4]).replace(/\/\//g, '/')
+  if (brace) return (brace[1] + brace[3] + brace[4]).replace(/\/\//g, '/').replace(/^\//, '')
   const i = s.indexOf(' => ')
   return i >= 0 ? s.slice(i + 4) : s
 }

@@ -113,6 +113,50 @@ test.describe('console', () => {
     await expect(panel.getByText('Updated to revision 1289.')).toBeVisible({ timeout: 15_000 })
   })
 
+  test('console gets a usable height on a short window', async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 600 })
+    await openSvnWithConsole(page)
+    const box = await consolePanel(page).boundingBox()
+    expect(box!.height).toBeGreaterThanOrEqual(120)
+    // Shrinking the window further keeps the console at its minimum instead of hiding it.
+    await page.setViewportSize({ width: 1000, height: 420 })
+    await expect.poll(async () => (await consolePanel(page).boundingBox())!.height).toBeGreaterThanOrEqual(119)
+  })
+
+  test('scrolling up turns Follow off and keeps the view still; the bottom turns it on', async ({ page }) => {
+    await openSvnWithConsole(page, 'nosvnauth&consoleflood')
+    await runUpdate(page)
+    const panel = consolePanel(page)
+    await expect(panel.getByText('Updated to revision 1289.')).toBeVisible({ timeout: 15_000 })
+    const follow = panel.getByRole('button', { name: 'Follow' })
+    await expect(follow).toHaveAttribute('aria-pressed', 'true')
+    const scroller = panel.locator('.lines > div').first()
+    const topRow = () =>
+      scroller.evaluate((el) => {
+        const r = el.getBoundingClientRect()
+        return document.elementFromPoint(r.left + 40, r.top + 4)?.closest('[data-kind]')?.textContent?.trim() ?? ''
+      })
+    await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight / 2))
+    await expect(follow).toHaveAttribute('aria-pressed', 'false')
+    const before = await topRow()
+    expect(before).not.toBe('')
+    // 600 new lines: the 5000-line cap drops the oldest ones above the viewport.
+    await page.evaluate(() => {
+      const lines = Array.from({ length: 600 }, (_, i) => ({ seq: 1e9 + i, proc: 1e6, repoId: 'd:/work/legacy-svn', kind: i ? 'out' : 'cmd', text: i ? `U    late/file${i}.c` : 'svn update late', class: 'write', user: true, code: 0, millis: 0, time: Date.now() }))
+      ;(window as any).__mockEmit('console:lines', lines)
+    })
+    await expect(panel.getByText('U    late/file599.c')).toHaveCount(0) // not scrolled to the new lines
+    await page.waitForTimeout(200)
+    expect(await topRow()).toBe(before)
+    await expect(follow).toHaveAttribute('aria-pressed', 'false')
+    // Back at the bottom: Follow is on again and new lines are followed.
+    await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight))
+    await expect(follow).toHaveAttribute('aria-pressed', 'true')
+    await expect(panel.getByText('U    late/file599.c')).toBeVisible()
+    await page.evaluate(() => (window as any).__mockEmit('console:lines', [{ seq: 2e9, proc: 1e6, repoId: 'd:/work/legacy-svn', kind: 'out', text: 'U    late/last.c', class: 'write', user: true, code: 0, millis: 0, time: Date.now() }]))
+    await expect(panel.getByText('U    late/last.c')).toBeVisible()
+  })
+
   test('shortcut blocked while a dialog is open', async ({ page }) => {
     await open(page)
     await page.keyboard.press('Control+Shift+P')

@@ -26,6 +26,9 @@ describe('parseFileLine', () => {
     [' img.png | Bin 10 -> 20 bytes', { code: 'M', path: 'img.png' }],
     [' rename old.ts => new.ts (100%)', { code: 'R', path: 'new.ts' }],
     [' rename src/{a.ts => b.ts} (90%)', { code: 'R', path: 'src/b.ts' }],
+    [' rename {old => }/a.ts (100%)', { code: 'R', path: 'a.ts' }],
+    [' rename src/{old => }/a.ts (100%)', { code: 'R', path: 'src/a.ts' }],
+    [' {old => new}/a.ts | 0', { code: 'R', path: 'new/a.ts' }],
   ])('%j', (text, want) => {
     expect(parseFileLine(text)).toEqual(want)
   })
@@ -116,6 +119,18 @@ describe('consoleStore', () => {
     expect(consoleStore.lines).toEqual([])
     consoleStore.pushLines([line({ text: 'new' })])
     expect(consoleStore.lines.map((l) => l.text)).toEqual(['new'])
+  })
+  it('a history reply in flight during Clear is dropped', () => {
+    const a = line({ text: 'a' })
+    const b = line({ text: 'b' })
+    const token = consoleStore.historyToken() // ConsoleHistory() requested
+    consoleStore.clear() // user clears before the reply arrives (nothing was shown yet)
+    consoleStore.pushHistory([a, b], token)
+    expect(consoleStore.lines).toEqual([])
+    // A request made after the clear is kept.
+    const c = line({ text: 'c' })
+    consoleStore.pushHistory([c], consoleStore.historyToken())
+    expect(consoleStore.lines.map((l) => l.text)).toEqual(['c'])
   })
 })
 

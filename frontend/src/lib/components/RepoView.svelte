@@ -32,7 +32,7 @@
   <OperationBanner {repo} />
   <!-- Temporary console host (bottom split) until the dock layout hosts ConsolePanel as a panel. -->
   <div class="min-h-0 flex-1">
-    <SplitPane name="console" direction="v" initial={440} min={120} solo={!ui.consoleOpen}>
+    <SplitPane name="console-height" direction="v" sized="b" initial={240} min={120} solo={!ui.consoleOpen}>
       {#snippet a()}{@render workspace()}{/snippet}
       {#snippet b()}<ConsolePanel onclose={() => setConsoleOpen(false)} />{/snippet}
     </SplitPane>

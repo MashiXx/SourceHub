@@ -381,6 +381,7 @@ export namespace settings {
 	    projectNav: string;
 	    projects: Project[];
 	    groups: ProjectGroup[];
+	    explorerPrefs: Record<string, Array<number>>;
 	
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
@@ -398,6 +399,7 @@ export namespace settings {
 	        this.projectNav = source["projectNav"];
 	        this.projects = this.convertValues(source["projects"], Project);
 	        this.groups = this.convertValues(source["groups"], ProjectGroup);
+	        this.explorerPrefs = source["explorerPrefs"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -501,6 +503,8 @@ export namespace vcs {
 	    lfs: boolean;
 	    remotes: boolean;
 	    repoBrowser: boolean;
+	    explorer: boolean;
+	    explorerLastCommits: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Capabilities(source);
@@ -539,6 +543,8 @@ export namespace vcs {
 	        this.lfs = source["lfs"];
 	        this.remotes = source["remotes"];
 	        this.repoBrowser = source["repoBrowser"];
+	        this.explorer = source["explorer"];
+	        this.explorerLastCommits = source["explorerLastCommits"];
 	    }
 	}
 	export class Commit {
@@ -630,6 +636,78 @@ export namespace vcs {
 	        this.commit = source["commit"];
 	        this.knownImageKey = source["knownImageKey"];
 	    }
+	}
+	export class ExplorerEntry {
+	    path: string;
+	    dir: boolean;
+	    local: string;
+	    lastRev: string;
+	    author: string;
+	    lockOwner: string;
+	    size: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ExplorerEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.dir = source["dir"];
+	        this.local = source["local"];
+	        this.lastRev = source["lastRev"];
+	        this.author = source["author"];
+	        this.lockOwner = source["lockOwner"];
+	        this.size = source["size"];
+	    }
+	}
+	export class ExplorerRemote {
+	    path: string;
+	    state: string;
+	    rev: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ExplorerRemote(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.state = source["state"];
+	        this.rev = source["rev"];
+	    }
+	}
+	export class ExplorerSnapshot {
+	    entries: ExplorerEntry[];
+	    truncated: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ExplorerSnapshot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.entries = this.convertValues(source["entries"], ExplorerEntry);
+	        this.truncated = source["truncated"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class FileChange {
 	    path: string;

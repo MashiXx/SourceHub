@@ -63,6 +63,18 @@ export function DiscardChecked(arg1:string,arg2:number,arg3:Array<vcs.FileChange
 
 export function DiscardLines(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
+export function ExplorerLastCommits(arg1:string,arg2:Array<string>):Promise<Record<string, vcs.Commit>>;
+
+export function ExplorerPrefs(arg1:string):Promise<string>;
+
+export function ExplorerRemote(arg1:string):Promise<Array<vcs.ExplorerRemote>>;
+
+export function ExplorerRemoteCancel(arg1:string):Promise<void>;
+
+export function ExplorerRemoteCancelable(arg1:string,arg2:string):Promise<Array<vcs.ExplorerRemote>>;
+
+export function ExplorerTree(arg1:string):Promise<vcs.ExplorerSnapshot>;
+
 export function FileDiff(arg1:string,arg2:vcs.DiffRequest):Promise<vcs.FileDiff>;
 
 export function FileLog(arg1:string,arg2:string,arg3:vcs.LogQuery):Promise<Array<vcs.Commit>>;
@@ -115,6 +127,8 @@ export function OpenInExplorer(arg1:string):Promise<void>;
 
 export function OpenInTerminal(arg1:string):Promise<void>;
 
+export function OpenPath(arg1:string,arg2:string):Promise<void>;
+
 export function OpenRepo(arg1:string):Promise<app.RepoInfo>;
 
 export function OpenRepoAs(arg1:string,arg2:vcs.Kind):Promise<app.RepoInfo>;
@@ -159,6 +173,8 @@ export function ResolveConflictSide(arg1:string,arg2:string,arg3:string,arg4:str
 
 export function RestoreTabs():Promise<Array<app.RepoInfo>>;
 
+export function RevealPath(arg1:string,arg2:string):Promise<void>;
+
 export function RevealProject(arg1:string):Promise<void>;
 
 export function Revert(arg1:string,arg2:Array<string>):Promise<void>;
@@ -184,6 +200,8 @@ export function SVNRevisionInfo(arg1:string,arg2:string,arg3:string,arg4:string)
 export function SaveProjects(arg1:Array<settings.Project>,arg2:Array<settings.ProjectGroup>):Promise<void>;
 
 export function SetCredentials(arg1:string,arg2:number,arg3:string,arg4:string):Promise<void>;
+
+export function SetExplorerPrefs(arg1:string,arg2:string):Promise<void>;
 
 export function SetGitHubSSH(arg1:boolean):Promise<void>;
 

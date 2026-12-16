@@ -39,6 +39,19 @@ export const fileViews = $state<{
   focus: Record<string, Partial<Record<View, FocusedFile>> | undefined>
 }>({ history: {}, blame: {}, back: {}, jump: {}, focus: {} })
 
+/**
+ * One-shot request for Local Changes (consumed by it): select `path` (in the staged list when
+ * `staged`), and with `discard` start its discard flow (revalidation + confirmation) for those
+ * unstaged paths. Set by the project explorer (double-click, "Discard…").
+ */
+export const changesJump = $state<Record<string, { path: string; staged: boolean; discard?: string[] } | undefined>>({})
+
+/** Shows Local Changes with the file selected (and optionally asks to discard `discard`). */
+export function showInChanges(repoId: string, path: string, staged: boolean, discard?: string[]) {
+  changesJump[repoId] = { path, staged, discard }
+  ui.view[repoId] = 'changes'
+}
+
 const isFileView = (v: View | undefined) => v === 'fileHistory' || v === 'blame'
 
 function remember(repoId: string) {
@@ -112,4 +125,5 @@ export function forgetFileViews(repoId: string) {
   delete fileViews.back[repoId]
   delete fileViews.jump[repoId]
   delete fileViews.focus[repoId]
+  delete changesJump[repoId]
 }

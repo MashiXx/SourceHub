@@ -15,12 +15,14 @@
   import Blame from '../views/Blame.svelte'
   import RepoBrowser from '../views/RepoBrowser.svelte'
   import RevGraph from '../views/RevGraph.svelte'
+  import ExplorerDirs from './ExplorerDirs.svelte'
+  import ExplorerFiles from './ExplorerFiles.svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
 
   const view = $derived(ui.view[repo.id] ?? 'changes')
   // Mount each view on first visit, then keep it alive (hidden) so selection/scroll survive switches.
-  let seen = $state({ changes: false, history: false, stash: false, merge: false, fileHistory: false, blame: false, repoBrowser: false, revGraph: false })
+  let seen = $state({ changes: false, history: false, stash: false, merge: false, fileHistory: false, blame: false, repoBrowser: false, revGraph: false, explorer: false })
   $effect(() => {
     if (!seen[view]) seen[view] = true
   })
@@ -67,6 +69,19 @@
           {/if}
           {#if seen.repoBrowser || view === 'repoBrowser'}
             <div class="fade-in absolute inset-0 {view === 'repoBrowser' ? '' : 'hidden'}"><RepoBrowser {repo} /></div>
+          {/if}
+          {#if seen.explorer || view === 'explorer'}
+            <!-- Temporary host of the explorer panels (Task 6 moves them into dock panels). -->
+            <div class="fade-in absolute inset-0 {view === 'explorer' ? '' : 'hidden'}" data-explorer>
+              <SplitPane name="explorer" direction="h" initial={260} min={160}>
+                {#snippet a()}
+                  <ExplorerDirs {repo} shown={view === 'explorer'} />
+                {/snippet}
+                {#snippet b()}
+                  <ExplorerFiles {repo} shown={view === 'explorer'} />
+                {/snippet}
+              </SplitPane>
+            </div>
           {/if}
           {#if seen.revGraph || view === 'revGraph'}
             <div class="fade-in absolute inset-0 {view === 'revGraph' ? '' : 'hidden'}"><RevGraph {repo} /></div>

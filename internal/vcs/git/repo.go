@@ -26,7 +26,11 @@ type Repo struct {
 	opPathCache map[string]string // see opPaths
 }
 
-var _ vcs.Repository = (*Repo)(nil)
+var (
+	_ vcs.Repository        = (*Repo)(nil)
+	_ vcs.Explorer          = (*Repo)(nil)
+	_ vcs.ExplorerHistorian = (*Repo)(nil)
+)
 
 // sshCommand makes ssh fail fast instead of waiting on a prompt nobody can
 // see (passphrase, unknown host key); new host keys are accepted, changed ones rejected.
@@ -60,7 +64,8 @@ func (r *Repo) Capabilities() vcs.Capabilities {
 		Amend: true, Push: true, Fetch: true, Branches: true, BranchOps: true, Tags: true, LineStaging: true,
 		HistoryEdit: true, InteractiveRebase: true, Conflicts3: true, Blame: true, FileHistory: true,
 		FileOps: true, Ignore: true,
-		Submodules: true, Worktrees: true, LFS: true, Remotes: true}
+		Submodules: true, Worktrees: true, LFS: true, Remotes: true,
+		Explorer: true, ExplorerLastCommits: true}
 }
 
 // Close releases the write queue; later writes fail with execx.ErrQueueClosed.

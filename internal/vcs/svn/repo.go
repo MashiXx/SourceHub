@@ -73,6 +73,7 @@ var (
 	_ vcs.Changelister     = (*Repo)(nil)
 	_ vcs.PropertyEditor   = (*Repo)(nil)
 	_ vcs.Ignorer          = (*Repo)(nil)
+	_ vcs.Explorer         = (*Repo)(nil)
 )
 
 // NewRunner returns a Runner for the svn binary whose messages are stable
@@ -102,6 +103,7 @@ func (r *Repo) Capabilities() vcs.Capabilities {
 		Fetch: true, Branches: true, Cleanup: true, Resolve: true, Conflicts3: true, Blame: true, FileHistory: true,
 		FileOps: true, UpdateToRev: true, Ignore: true,
 		SVNBranch: true, SVNMerge: true, Locks: true, Changelists: true, Properties: true, RepoBrowser: true,
+		Explorer: true,
 	}
 }
 

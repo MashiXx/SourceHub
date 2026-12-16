@@ -118,6 +118,30 @@ export function DiscardLines(arg1, arg2, arg3, arg4) {
   return window['go']['app']['App']['DiscardLines'](arg1, arg2, arg3, arg4);
 }
 
+export function ExplorerLastCommits(arg1, arg2) {
+  return window['go']['app']['App']['ExplorerLastCommits'](arg1, arg2);
+}
+
+export function ExplorerPrefs(arg1) {
+  return window['go']['app']['App']['ExplorerPrefs'](arg1);
+}
+
+export function ExplorerRemote(arg1) {
+  return window['go']['app']['App']['ExplorerRemote'](arg1);
+}
+
+export function ExplorerRemoteCancel(arg1) {
+  return window['go']['app']['App']['ExplorerRemoteCancel'](arg1);
+}
+
+export function ExplorerRemoteCancelable(arg1, arg2) {
+  return window['go']['app']['App']['ExplorerRemoteCancelable'](arg1, arg2);
+}
+
+export function ExplorerTree(arg1) {
+  return window['go']['app']['App']['ExplorerTree'](arg1);
+}
+
 export function FileDiff(arg1, arg2) {
   return window['go']['app']['App']['FileDiff'](arg1, arg2);
 }
@@ -222,6 +246,10 @@ export function OpenInTerminal(arg1) {
   return window['go']['app']['App']['OpenInTerminal'](arg1);
 }
 
+export function OpenPath(arg1, arg2) {
+  return window['go']['app']['App']['OpenPath'](arg1, arg2);
+}
+
 export function OpenRepo(arg1) {
   return window['go']['app']['App']['OpenRepo'](arg1);
 }
@@ -310,6 +338,10 @@ export function RestoreTabs() {
   return window['go']['app']['App']['RestoreTabs']();
 }
 
+export function RevealPath(arg1, arg2) {
+  return window['go']['app']['App']['RevealPath'](arg1, arg2);
+}
+
 export function RevealProject(arg1) {
   return window['go']['app']['App']['RevealProject'](arg1);
 }
@@ -360,6 +392,10 @@ export function SaveProjects(arg1, arg2) {
 
 export function SetCredentials(arg1, arg2, arg3, arg4) {
   return window['go']['app']['App']['SetCredentials'](arg1, arg2, arg3, arg4);
+}
+
+export function SetExplorerPrefs(arg1, arg2) {
+  return window['go']['app']['App']['SetExplorerPrefs'](arg1, arg2);
 }
 
 export function SetGitHubSSH(arg1) {

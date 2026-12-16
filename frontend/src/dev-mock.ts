@@ -14,18 +14,27 @@
 // ?blamefiles (the SourceHub tab lists a .png and a latin1.txt row), ?bigblame (Blame of any .ts file returns 6,000 lines). Blame of *.png / latin1.txt / new tracked files fails like the backend (binary / not UTF-8 / untracked).
 // ?gitextras: the SourceHub repo has two submodules (one not initialised), a linked worktree and Git LFS with a tracked pattern, and origin has a separate push URL; without it there are none (the sidebar shows no such sections). ?lfsmissing: git-lfs is not installed. ?wtdirty: removing the linked worktree first fails with worktree_dirty. Calls are logged in window.__mock.extraCalls.
 // ?consoleflood: the SVN repo's Update streams 20 000 console lines (instead of ~45) in 50 ms batches, like the backend.
+// Project explorer: ExplorerTree/ExplorerRemote/ExplorerLastCommits answer for every tab (Git tab: all Git states, SVN tab: all SVN states, revisions,
+// authors and a lock); ?bigtree (or ?bigexplorer) adds 10 000 generated files to the SourceHub tab. ExplorerPrefs / SetExplorerPrefs keep the
+// per-repo preferences in memory (?explorerprefs=<json> preloads the SourceHub tab's). Calls are logged in window.__mock.explorerCalls
+// (RevealPath / OpenPath too; OpenPath of a file outside the backend's allowlist fails with open_refused like the backend).
 // ?browserfail (SVNList of /trunk/docs fails with a network error until window.__mock.browserOk is set), ?graphfail (SVNRevisionGraph fails once).
 // Project list: kept in localStorage (sh.mock.projects) so it survives a reload; seeded from the recent list (its
 // "thư viện tiện ích" folder does not exist: a missing project). ?nav=list starts in list navigation;
 // ?manyprojects adds eight more git repos (proj-01 … proj-08); window.__mock.pickFolder overrides PickFolder's answer.
 // Errors follow the backend contract: known errors are JSON {"code","params","detail"} (internal/apperr).
-import { mockDiffs } from './dev-mock-data'
+import { mockDiffs, mockExplorerRemote, mockExplorerTree } from './dev-mock-data'
 
 const q = new URLSearchParams(location.search)
 const now = Math.floor(Date.now() / 1000)
-const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false, lineStaging: true, historyEdit: true, interactiveRebase: true, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: false, ignore: true, svnBranch: false, svnMerge: false, locks: false, changelists: false, properties: false, repoBrowser: false }
-const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false, historyEdit: false, interactiveRebase: false, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: true, ignore: true, svnBranch: true, svnMerge: true, locks: true, changelists: true, properties: true, repoBrowser: true }
+const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false, lineStaging: true, historyEdit: true, interactiveRebase: true, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: false, ignore: true, svnBranch: false, svnMerge: false, locks: false, changelists: false, properties: false, repoBrowser: false, explorer: true, explorerLastCommits: true }
+const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false, historyEdit: false, interactiveRebase: false, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: true, ignore: true, svnBranch: true, svnMerge: true, locks: true, changelists: true, properties: true, repoBrowser: true, explorer: true, explorerLastCommits: false }
 const SVN_ID = 'd:/work/legacy-svn'
+/** OpenPath's allowlist: the same list as internal/app SafeOpenExts (a Go test keeps them in step). */
+const OPEN_SAFE_EXTS = 'png jpg jpeg gif bmp webp svg ico tif tiff pdf txt md markdown log csv tsv rtf doc docx xls xlsx ppt pptx odt ods odp json xml yml yaml toml ini cfg conf properties ts tsx java c h cpp hpp cc cs go rs kt swift css scss less sass svelte vue sql gradle proto'
+const OPEN_SAFE = new Set(OPEN_SAFE_EXTS.split(/\s+/))
+/** ExplorerPrefs per repo id (the backend keeps them in settings.json). */
+const explorerPrefs: Record<string, string> = q.get('explorerprefs') ? { 'd:/mashicode/sourcehub': q.get('explorerprefs')! } : {}
 
 const repos: Record<string, any> = {
   'd:/mashicode/sourcehub': { id: 'd:/mashicode/sourcehub', name: 'SourceHub', root: 'D:\\mashicode\\SourceHub', kind: 'git', capabilities: caps },
@@ -136,7 +145,7 @@ const remotes: Record<string, any[]> = {
 const lfsState: Record<string, { installed: boolean; tracked: string[]; files: number }> = {
   [SRC]: { installed: gitExtras && !q.has('lfsmissing'), tracked: gitExtras ? ['*.psd'] : [], files: gitExtras ? 3 : 0 },
 }
-const mock = { pickFolder: null as string | null, historyCalls: [] as string[], rebaseCalls: [] as { base: string; items: any[] }[], stashStaleDone: false, tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[], conflictCalls: [] as any[], svnCalls: [] as { kind: string; id: string; [k: string]: any }[], fileCalls: [] as { kind: string; id: string; paths?: string[]; from?: string; to?: string; keepLocal?: boolean; rev?: string }[], extraCalls: [] as { kind: string; id: string; [k: string]: any }[] }
+const mock = { pickFolder: null as string | null, historyCalls: [] as string[], rebaseCalls: [] as { base: string; items: any[] }[], stashStaleDone: false, tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[], conflictCalls: [] as any[], svnCalls: [] as { kind: string; id: string; [k: string]: any }[], fileCalls: [] as { kind: string; id: string; paths?: string[]; from?: string; to?: string; keepLocal?: boolean; rev?: string }[], extraCalls: [] as { kind: string; id: string; [k: string]: any }[], explorerCalls: [] as { kind: string; id: string; [k: string]: any }[] }
 ;(window as any).__mock = mock
 
 let theme = q.get('theme') || 'system'
@@ -754,6 +763,57 @@ const App = {
       ...c, parents: i + 1 < all.length ? [all[i + 1].hash] : [], path: i < 5 ? path : 'frontend/src/old-name.ts', oldPath: i === 4 ? 'frontend/src/old-name.ts' : '',
     }))
     return delay(cs)
+  },
+  // Project explorer (see mockExplorerTree in dev-mock-data.ts).
+  ExplorerTree: (id: string) => {
+    mock.explorerCalls.push({ kind: 'tree', id })
+    if (!repos[id]) return reject('repo_not_open')
+    const kind = id === SVN_ID ? 'svn' : id === 'd:/work/new-thing' ? 'new' : id === 'd:/work/web-portal' ? 'web' : 'git'
+    const big = q.has('bigexplorer') || q.has('bigtree')
+    return delay(mockExplorerTree(kind, kind === 'git' && big ? 10000 : 0), big ? 120 : 40)
+  },
+  ExplorerRemoteCancelable: (id: string, token: string) => {
+    mock.explorerCalls.push({ kind: 'remote', id, token })
+    if (!repos[id]) return reject('repo_not_open')
+    if (id === SVN_ID) return delay(clone(mockExplorerRemote.svn), 400) // svn status -u asks the server
+    return delay(id === 'd:/mashicode/sourcehub' ? clone(mockExplorerRemote.git) : [])
+  },
+  ExplorerRemote: (id: string) => App.ExplorerRemoteCancelable(id, ''),
+  ExplorerRemoteCancel: (token: string) => { mock.explorerCalls.push({ kind: 'cancel', id: '', token }); return delay(undefined, 0) },
+  ExplorerLastCommits: (id: string, paths: string[]) => {
+    mock.explorerCalls.push({ kind: 'lastCommits', id, paths })
+    if (!repos[id]) return reject('repo_not_open')
+    if (repos[id].kind === 'svn') return reject('unsupported')
+    if (paths.length > 500) return reject('over_limit', { max: 500 })
+    if (id !== 'd:/mashicode/sourcehub') return delay({})
+    const noCommit = new Set(mockExplorerTree('git').entries.filter((e) => ['untracked', 'ignored', 'added'].includes(e.local)).map((e) => e.path))
+    const out: Record<string, any> = {}
+    for (const p of paths) {
+      if (noCommit.has(p)) continue
+      let h = 0
+      for (const ch of p) h = (h * 31 + ch.charCodeAt(0)) >>> 0
+      out[p] = { ...clone(log[h % log.length]), body: '', refs: [] }
+    }
+    return delay(out)
+  },
+  ExplorerPrefs: (id: string) => {
+    mock.explorerCalls.push({ kind: 'prefs', id })
+    return delay(explorerPrefs[id] ?? '', 0)
+  },
+  SetExplorerPrefs: (id: string, json: string) => {
+    mock.explorerCalls.push({ kind: 'setPrefs', id, json })
+    if (json.length > 8192) return reject('over_limit', { max: '8 KB' })
+    if (json) explorerPrefs[id] = json
+    else delete explorerPrefs[id]
+    return delay(undefined, 0)
+  },
+  RevealPath: (id: string, path: string) => { mock.explorerCalls.push({ kind: 'reveal', id, path }); return delay(undefined, 0) },
+  OpenPath: (id: string, path: string) => {
+    mock.explorerCalls.push({ kind: 'open', id, path })
+    const name = path.slice(path.lastIndexOf('/') + 1)
+    const ext = name.lastIndexOf('.') > 0 ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : ''
+    if (!OPEN_SAFE.has(ext)) return reject('open_refused', { path })
+    return delay(undefined, 0)
   },
   StartFetch: (id: string) => startOp(id, 'fetch'),
   StartPull: (id: string) => startOp(id, 'pull'),

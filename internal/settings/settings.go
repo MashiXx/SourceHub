@@ -44,6 +44,9 @@ func (s *Settings) normalize() {
 	if s.KindChoice == nil {
 		s.KindChoice = map[string]vcs.Kind{}
 	}
+	if s.ExplorerPrefs == nil {
+		s.ExplorerPrefs = map[string]json.RawMessage{}
+	}
 	if s.Language != "en" {
 		s.Language = "vi"
 	}

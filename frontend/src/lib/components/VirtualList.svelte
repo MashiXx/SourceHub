@@ -9,6 +9,8 @@
     onEndReached,
     scrollToIndex = -1,
     onscroll,
+    onRange,
+    scrollKey,
   }: {
     count: number
     rowHeight?: number
@@ -21,6 +23,10 @@
     scrollToIndex?: number
     /** After every scroll of the viewport (user or programmatic), with the scrolling element. */
     onscroll?: (el: HTMLDivElement) => void
+    /** Called with the rows on screen [start, end) (no overscan) whenever they change. */
+    onRange?: (start: number, end: number) => void
+    /** Changing it scrolls scrollToIndex into view again (even when the index is unchanged). */
+    scrollKey?: unknown
   } = $props()
 
   /** Scrolls the viewport to `px` from the top (e.g. to keep the same row in view when rows above change). */
@@ -41,6 +47,13 @@
   })
 
   $effect(() => {
+    if (!onRange) return
+    const first = Math.min(count, Math.floor(scrollTop / rowHeight))
+    onRange(first, Math.min(count, first + Math.ceil(viewport / rowHeight) + 1))
+  })
+
+  $effect(() => {
+    void scrollKey
     if (scrollToIndex < 0 || !el) return
     const top = scrollToIndex * rowHeight
     if (top < el.scrollTop) el.scrollTop = top

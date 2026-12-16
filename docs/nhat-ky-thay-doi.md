@@ -7,6 +7,85 @@ Bạn yêu cầu làm hết phần còn thiếu và chỉ kiểm tra ở giai đ
 
 ---
 
+## Tổng kết (đọc phần này trước)
+
+**Trạng thái:** đã làm xong toàn bộ lộ trình: Git giai đoạn 1, SVN giai đoạn 2 và 3, các tính năng của giai đoạn 3, cùng ba yêu cầu bạn thêm giữa chừng (icon ứng dụng, clone từ GitHub, bản macOS). Nhánh `feat/complete-roadmap` có khoảng 60 commit và thay đổi hơn 300 file (khoảng +41k / −0.8k dòng). Nhánh này đã được merge vào `main` và push lên GitHub.
+
+| Phần | Nội dung chính | Đã review |
+|---|---|---|
+| Task 1 | Nhánh / tag: tạo, checkout, đổi tên, xóa, upstream, push tag | ✔ |
+| Task 2 | Đồ thị commit có màu, tìm theo message / tác giả / hash | ✔ |
+| Task 3 | Stage / unstage / hủy theo hunk và từng dòng | ✔ |
+| Task 4 | Stash | ✔ |
+| Task 5 | Merge, rebase, cherry-pick, revert, reset + thanh "đang dở thao tác" | ✔ |
+| Task 6 | Trình gộp xung đột 3 chiều (Git + SVN) | ✔ |
+| Task 7 | Lịch sử tệp, blame | ✔ |
+| Task 8 / 8B | Clone, init; kết nối GitHub và clone từ danh sách repo | ✔ |
+| Task 9 | Bảng lệnh, diff ảnh, xem lại trước khi commit | ✔ |
+| Task 10 | SVN: update tới revision bất kỳ, thêm / xóa / đổi tên tệp | ✔ |
+| Task 11 | SVN: branch/tag, switch, merge, lock, changelist, thuộc tính | ✔ |
+| Task 12 | SVN: trình duyệt repository, đồ thị revision | ✔ |
+| Task 13 | Git: rebase tương tác | ✔ (3 vòng sửa) |
+| Task 14 | Git: submodule, worktree, LFS, remote | ✔ |
+| Task 16 | Sẵn sàng cho macOS: CI build `.dmg`, phím ⌘, Finder | ✔ (chưa chạy trên Mac thật) |
+| Review toàn nhánh | Sửa: chặn phím tắt khi có hộp thoại mở, giao thức clone/submodule, che URL trong lỗi | ✔ |
+| Codex vòng 4 | Sửa an toàn khi hủy thay đổi, xem lại trước commit, trình gộp, theme mới | ✔ |
+
+**Điểm Codex qua các vòng** (một reviewer độc lập, chấm thang 10):
+
+| Vòng | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| Điểm | 6.1 | 6.7 | 7.0 | 7.2 | 7.5 |
+
+Vòng 5 được **7.5/10**, chưa tới 8. Theo giới hạn 5 vòng bạn đặt, mình dừng vòng lặp sửa–chấm ở đây. Sau vòng 5, mình chỉ sửa thêm 2 lỗi rõ ràng và rẻ:
+- Một job trong hàng đợi ghi bị panic có thể làm sập app. Giờ panic được trả về thành lỗi `internal`, và hàng đợi vẫn chạy tiếp các job sau.
+- Ô chọn giới hạn của đồ thị revision dùng `id` trùng nhau khi mở nhiều tab.
+
+Các điểm theo từng mảng ở vòng 5:
+
+| Mảng | Điểm |
+|---|---|
+| Giao diện tổng | 6.5 (tối 7.0, sáng 6.0) |
+| Trải nghiệm | 7.3 |
+| Backend | 7.8 |
+| Frontend | 7.2 |
+| Hiệu năng | 8.0 |
+| Kiểm thử | 7.9 |
+| Đa ngôn ngữ / trợ năng | 7.4 |
+
+Báo cáo đầy đủ: [docs/reviews/codex-review-5.md](reviews/codex-review-5.md).
+
+**Việc còn mở theo Codex vòng 5** (mình chưa làm, bạn chọn cái nào muốn làm tiếp):
+1. **Xem lại trước commit chưa "khóa" đúng nội dung sẽ commit.** Khi amend, hộp thoại hiện các thay đổi của HEAD và phần đã stage thành hai nhóm riêng, chưa hiện kết quả gộp. Cũng chưa có bước kiểm tra lại trong hàng đợi ghi để chắc rằng index không đổi giữa lúc xem và lúc commit.
+2. **Giao diện màn hình làm việc vẫn hơi phẳng**, nhất là theme sáng: các vùng gần như cùng màu nhau. Codex đề xuất đổi `--surface-0` và `--surface-2`, bỏ nền của các thanh tiêu đề pane, dùng chung kiểu nút cho mọi hộp thoại, và làm ô chọn dòng trong diff to hơn (14px). Phần này cần bạn nhìn và quyết, vì đẹp hay không là ý kiến của bạn.
+3. **Kích thước pane đã lưu có thể vượt quá cửa sổ** khi thu nhỏ cửa sổ hoặc chuyển sang màn hình nhỏ hơn (`SplitPane.svelte`).
+4. **Nút "Xem trong Lịch sử" của revision SVN** vẫn bật cả khi revision không thuộc lịch sử working copy. Lúc đó bấm vào không có gì xảy ra, cũng không có thông báo.
+5. **Lệnh trong menu và bảng lệnh không kiểm tra lại điều kiện ngay lúc chạy.** Backend vẫn kiểm tra nên không hỏng dữ liệu, nhưng có thể hiện lỗi thay vì báo "lệnh không còn dùng được".
+6. **Kiểm thử trên máy thật:** bản đóng gói, máy Mac, trình đọc màn hình, và `go test -race` (xem danh sách "Chưa kiểm chứng" bên dưới).
+
+**Kiểm thử ở lần chạy cuối:**
+- `go build`, `go vet` và `go test ./...` đều qua, cả khi biên dịch cho macOS.
+- `svelte-check`: 0 lỗi.
+- vitest: 421 test qua.
+- Playwright: 186 e2e qua, trong đó có 12 ảnh so sánh giao diện và kiểm tra độ tương phản.
+
+**Chưa kiểm chứng được** (ở đây không có môi trường để thử, bạn nên thử khi duyệt):
+- Chạy bản `.exe` đóng gói thật trong cửa sổ WebView2. e2e chạy giao diện trên trình duyệt với dữ liệu giả lập, còn test Go chạy với git/svn thật.
+- macOS trên máy thật: cửa sổ, đèn giao thông, phím ⌘, Keychain. Hiện mới chỉ biên dịch và build trong CI.
+- Đăng nhập GitHub thật qua Git Credential Manager hoặc PAT, và tài khoản có rất nhiều repo.
+- Server SVN qua `http(s)://` và `svn+ssh://`. Test chỉ dùng repo `file://` cục bộ.
+- Trình đọc màn hình (Narrator, NVDA) và chế độ High Contrast của Windows.
+- Màn hình được Windows phóng to thật 125% / 150%. Ảnh chụp chỉ dùng hệ số phóng của trình duyệt.
+- Go race detector: trên máy này không có cgo nên không chạy được `-race`.
+
+**Cách làm:**
+- Mỗi task do một agent riêng viết, sau đó một agent khác review. Nếu review thấy lỗi thì sửa rồi review lại, tối đa 5 vòng.
+- Cuối cùng có một review toàn nhánh trên model mạnh nhất, rồi đến Codex chấm.
+- Khi bạn yêu cầu làm nhanh hơn, các task độc lập được chạy song song trên git worktree riêng, rồi mình merge lại và chạy lại toàn bộ test sau mỗi lần merge.
+- Theo giới hạn bạn đặt, Codex chỉ chạy tối đa 5 vòng; vòng 5 là vòng cuối.
+
+---
+
 ## Quyết định chung (trước khi bắt đầu)
 
 **Q0.1 — Commit phần sửa vòng review Codex 3 trước khi làm tính năng mới.**
@@ -752,3 +831,18 @@ Ma trận đầy đủ (scratch `contrast2.mjs`) và `e2e/contrast.spec.ts` (c�
 
 **Kiểm thử:** `go build/vet` + `GOOS=darwin go vet` xanh; `npm run check` 0 lỗi; vitest 47 tệp / 420 test xanh; Playwright (trừ perf) xanh sau khi cập nhật ảnh nền. Ảnh trước/sau, kể cả tiếng Việt ở 125%/150% (deviceScaleFactor, cửa sổ vật lý 1600×1000): xem báo cáo `codex4-c-report.md`.
 **Chưa kiểm chứng:** chưa xem trên WebView2 đóng gói và màn hình DPI thật; độ "đẹp" vẫn cần người dùng duyệt.
+
+### Codex vòng 5 (vòng cuối) — 7.5/10
+
+**Thay đổi:**
+- `internal/execx/queue.go`: panic trong một job của hàng đợi giờ được trả về cho người gọi thành lỗi `internal` (có log stack) và không làm chết worker. Test: `TestQueuePanicIsErrorAndWorkerSurvives`.
+- `RevGraph.svelte`: `id` của ô chọn giới hạn sinh bằng `$props.id()`, nên mỗi tab có một id riêng.
+- `CommandPalette.svelte`: ô tìm kiếm có thêm outline trong suốt. Ở chế độ High Contrast của Windows, `box-shadow` bị bỏ, khi đó outline này hiện ra làm viền focus.
+- README viết lại: danh sách đầy đủ tính năng, cách cài trên macOS (bản chưa ký số), bảng phím tắt.
+
+**Quyết định:** dừng vòng lặp Codex ở vòng 5 dù chưa đạt 8.
+**Lý do:** bạn đã đặt giới hạn tối đa 5 vòng. Những việc còn lại đã ghi ở mục "Việc còn mở" trong phần Tổng kết đầu file. Phần lớn trong đó là quyết định thiết kế (theme) hoặc cần máy thật để kiểm, chứ không phải lỗi hỏng dữ liệu.
+
+**Quyết định:** vẫn sửa 2 lỗi nhỏ sau vòng 5.
+**Lý do:** đây là lỗi thật, mỗi lỗi chỉ vài dòng và có test, nên không tính là một vòng sửa mới. Lỗi panic có thể làm sập cả app nên không nên để lại.
+

@@ -475,3 +475,7 @@ Cách đăng nhập (Git Credential Manager qua `git credential fill`, PAT dự 
 
 **Kiểm thử:** Go: svn `TestSVNUpdateToRevision`, `TestSVNUpdateBackwardAfterCommit`, `TestSVNUpdateConflictShowsInStatus`, `TestSVNAddDeleteMove` (gồm kiểm tra đích), `TestSVNRemoveKeepLocal`, `TestSVNLeadingDashPaths`, `TestLogSearchPathCreatedLater`; git `TestGitMoveRename`, `TestRemoveKeepLocal`, `TestGitAddAndIgnore`, `TestIgnoreLine`. Vitest `file-ops-logic.test.ts`. Playwright `file-ops.spec.ts` (7 ca: Add, Delete có xác nhận/giữ tệp, kiểm tra đích đổi tên + lỗi backend, Ignore của Git, hộp thoại cập nhật, HEAD, menu lịch sử). Đã chạy: `go build/vet/test ./...`, `GOOS=darwin GOARCH=arm64 go vet ./...`, `npm run check`, `npm test` (372), Playwright `--grep-invert perf` (135 ca, không cần cập nhật ảnh nền).
 **Chưa kiểm chứng:** svn+ssh thật; cập nhật SVN với server http(s) thật (chỉ file://); Windows case-only rename của SVN (chỉ thử với Git); menu mới chưa kiểm tra bằng trình đọc màn hình.
+
+**Sửa sau review Task 10 (vòng 1):**
+**Quyết định:** Tìm kiếm log SVN chỉ coi lỗi "không có vị trí ở revision này" là hết lịch sử với cửa sổ CŨ HƠN cửa sổ đầu; lỗi ở cửa sổ đầu (đường dẫn đã mất tại peg, WC cũ) được trả về — **Lý do:** tránh nuốt lỗi thật thành "không có kết quả" (test `TestLogSearchFirstWindowErrorSurfaces`).
+**Quyết định:** Đích của `svn move` KHÔNG thêm "@" cuối — **Lý do:** thử với svn 1.14.2 cho thấy đích không bị đọc như peg; thêm "@" sẽ làm tên tệp có "@" thừa. Chỉ nguồn cần "@". Thêm test `TestSVNMoveNamesWithAt`.

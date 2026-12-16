@@ -174,13 +174,17 @@ func (r *Repo) searchLog(ctx context.Context, u string, wcRev int64, term, kind 
 	for hi := newest; hi >= 1 && len(es) < skip+limit; hi -= searchWindow {
 		lo := max(hi-searchWindow+1, 1)
 		part, err := r.searchWindowLog(ctx, u, newest, hi, lo, term)
-		if err != nil && pathMissingAtRev(ctx, err) {
-			// The window reaches back before the path's first revision (a folder
-			// created, not copied, at some revision N): svn can't resolve the path
-			// there. The window's older half, if any, is the end of the history.
+		if err != nil && hi < newest && pathMissingAtRev(ctx, err) {
+			// An older window reaches back before the path's first revision (a folder
+			// created, not copied, at some revision N): svn fails the whole range with
+			// E195012 even when part of it is valid. `-r hi:1` pegged at newest works
+			// (observed with svn 1.14): svn walks the history and stops where the path
+			// was created, so the straddling window's valid part is still searched.
+			// A failure on the FIRST window (hi == newest) is a real error (path gone
+			// at the peg, stale WC) and is returned below.
 			part, err = r.searchWindowLog(ctx, u, newest, hi, 1, term)
 			if err != nil && pathMissingAtRev(ctx, err) {
-				break // the whole window is older than the path
+				break // the whole window is older than the path: end of history
 			}
 			done = true
 		}

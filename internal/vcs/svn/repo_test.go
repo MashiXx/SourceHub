@@ -966,3 +966,22 @@ func TestLogSearchPathCreatedLater(t *testing.T) {
 		}
 	}
 }
+
+// A path missing at the newest revision itself (first window) is an error, not "no matches".
+func TestLogSearchFirstWindowErrorSurfaces(t *testing.T) {
+	f := newFixture(t)
+	writeFile(t, f.wc, "a.txt", "1\n")
+	commitAll(t, f.wc, "needle one")
+	rec := &recorder{inner: f.repo.exec, fail: func(args []string) error {
+		for _, a := range args {
+			if strings.HasPrefix(a, "--search=") {
+				return &execx.CmdError{Stderr: "svn: E195012: Unable to find repository location for 'x' in revision 2"}
+			}
+		}
+		return nil
+	}}
+	f.repo.exec = rec
+	if _, err := f.repo.Log(bg, vcs.LogQuery{Search: "needle"}); err == nil {
+		t.Fatal("first-window path-missing error was swallowed")
+	}
+}

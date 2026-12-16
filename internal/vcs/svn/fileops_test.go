@@ -229,3 +229,20 @@ func TestSVNLeadingDashPaths(t *testing.T) {
 		t.Fatalf("-m %q", k)
 	}
 }
+
+// "@" in names is literal on both sides of a move (the destination is never read as a peg).
+func TestSVNMoveNamesWithAt(t *testing.T) {
+	f := newFixture(t)
+	writeFile(t, f.wc, "a@b.txt", "x\n")
+	writeFile(t, f.wc, "plain.txt", "y\n")
+	commitAll(t, f.wc, "base")
+	r := f.repo
+	for _, mv := range [][2]string{{"a@b.txt", "c@d.txt"}, {"c@d.txt", "e@"}, {"plain.txt", "p@q/r@s.txt"}, {"e@", "plain2.txt"}} {
+		if err := r.Move(bg, mv[0], mv[1]); err != nil {
+			t.Fatalf("%v: %v", mv, err)
+		}
+		if k := kindOf(t, r, mv[1]); k != vcs.Renamed && k != vcs.Added {
+			t.Fatalf("%v: kind %q (disk rename fallback?)", mv, k)
+		}
+	}
+}

@@ -783,6 +783,63 @@ export namespace vcs {
 		    return a;
 		}
 	}
+	export class RevisionPath {
+	    action: string;
+	    kind: string;
+	    path: string;
+	    copyFromPath: string;
+	    copyFromRev: number;
+	    inSelection: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new RevisionPath(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.action = source["action"];
+	        this.kind = source["kind"];
+	        this.path = source["path"];
+	        this.copyFromPath = source["copyFromPath"];
+	        this.copyFromRev = source["copyFromRev"];
+	        this.inSelection = source["inSelection"];
+	    }
+	}
+	export class RevisionInfo {
+	    commit: Commit;
+	    paths: RevisionPath[];
+	    selection: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RevisionInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.commit = this.convertValues(source["commit"], Commit);
+	        this.paths = this.convertValues(source["paths"], RevisionPath);
+	        this.selection = source["selection"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 	export class SVNLayout {
 	    repoRoot: string;
 	    url: string;

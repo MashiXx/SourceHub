@@ -165,6 +165,8 @@ export function SVNMergePreview(arg1:string,arg2:string,arg3:string,arg4:string)
 
 export function SVNRevisionGraph(arg1:string,arg2:number,arg3:string):Promise<vcs.RevGraph>;
 
+export function SVNRevisionInfo(arg1:string,arg2:string,arg3:string,arg4:string):Promise<vcs.RevisionInfo>;
+
 export function SetCredentials(arg1:string,arg2:number,arg3:string,arg4:string):Promise<void>;
 
 export function SetGitHubSSH(arg1:boolean):Promise<void>;

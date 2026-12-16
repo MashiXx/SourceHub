@@ -128,6 +128,12 @@ type untrackedTarget struct {
 // cannot close, the window in which an outside process could swap a
 // directory for a link between the check and the delete.
 func (r *Repo) Discard(ctx context.Context, changes []vcs.FileChange) error {
+	return r.DiscardChecked(ctx, changes, nil)
+}
+
+// DiscardChecked is Discard with verify run first inside the queue job (see
+// vcs.CheckedDiscarder).
+func (r *Repo) DiscardChecked(ctx context.Context, changes []vcs.FileChange, verify func(context.Context) error) error {
 	var restore []string
 	var remove []untrackedTarget
 	for _, c := range changes {
@@ -156,6 +162,11 @@ func (r *Repo) Discard(ctx context.Context, changes []vcs.FileChange) error {
 	}
 	// One queue job: verification and deletion can't interleave with other writes.
 	return r.queue.DoCtx(ctx, func() error {
+		if verify != nil {
+			if err := verify(ctx); err != nil {
+				return err
+			}
+		}
 		var untracked map[string]bool
 		if len(remove) > 0 {
 			var err error

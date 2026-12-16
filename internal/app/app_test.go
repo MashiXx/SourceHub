@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"sourcehub/internal/apperr"
+	"sourcehub/internal/fsx"
 	"sourcehub/internal/settings"
 	"sourcehub/internal/vcs"
 )
@@ -827,5 +828,28 @@ func TestWatchStaleFailureIgnoredAfterReopen(t *testing.T) {
 	}
 	if ws := a.WatchStatus(info2.ID); ws != "" {
 		t.Fatalf("WatchStatus = %q", ws)
+	}
+}
+
+func TestRepoIDFollowsVolumeCaseSensitivity(t *testing.T) {
+	old := fsx.CaseInsensitive
+	t.Cleanup(func() { fsx.CaseInsensitive = old })
+	fsx.CaseInsensitive = func(string) bool { return false }
+	if repoID(filepath.Join("r", "Repo")) == repoID(filepath.Join("r", "repo")) {
+		t.Fatal("case-distinct repos must get different ids on a case-sensitive volume")
+	}
+	a := &App{set: &settings.Settings{KindChoice: map[string]vcs.Kind{filepath.Join("r", "Repo"): vcs.KindGit}}}
+	if _, ok := a.kindChoiceLocked(filepath.Join("r", "repo")); ok {
+		t.Fatal("kind choice of Repo must not apply to repo")
+	}
+	if containsFold([]string{filepath.Join("r", "Repo")}, filepath.Join("r", "repo")) {
+		t.Fatal("tab list must keep case-distinct repos apart")
+	}
+	fsx.CaseInsensitive = func(string) bool { return true }
+	if repoID(filepath.Join("r", "Repo")) != repoID(filepath.Join("r", "repo")) {
+		t.Fatal("same repo on a case-insensitive volume must share an id")
+	}
+	if _, ok := a.kindChoiceLocked(filepath.Join("r", "repo")); !ok {
+		t.Fatal("kind choice must apply case-insensitively there")
 	}
 }

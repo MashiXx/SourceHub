@@ -134,7 +134,13 @@ test.describe('repository browser', () => {
 
     await item(page, /^trunk/).click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Show log (last changed revision)' }).click()
-    await expect(page.locator('[data-repo-browser]')).toBeHidden()
+    // Opens the revision itself for the entry's URL (not through the working copy's History).
+    const info = page.getByRole('dialog', { name: /^Revision r/ })
+    await expect(info.locator('[data-revinfo-paths] li')).toHaveCount(2)
+    await expect(info.locator('li[data-in-selection="false"]')).toHaveCount(1)
+    await page.keyboard.press('Escape')
+    await expect(info).toBeHidden()
+    await expect(page.locator('[data-repo-browser]')).toBeVisible()
   })
 })
 
@@ -146,7 +152,7 @@ test.describe('revision graph', () => {
     return errors
   }
 
-  test('draws lanes, copies and merges; a node opens its revision in History', async ({ page }) => {
+  test('draws lanes, copies and merges; a node opens its revision details', async ({ page }) => {
     const errors = await openGraph(page)
     const g = page.locator('[data-rev-graph]')
     await expect(g.locator('g[data-kind="merge"]')).toHaveCount(1)
@@ -159,7 +165,11 @@ test.describe('revision graph', () => {
     await expect(merge).toHaveAttribute('aria-label', /r1250 — Merge — trunk — from feature-x/)
     await merge.focus()
     await page.keyboard.press('Enter')
-    await expect(g).toBeHidden()
+    const info = page.getByRole('dialog', { name: 'Revision r1250' })
+    await expect(info).toContainText('Path being viewed: /trunk')
+    await expect(info.locator('[data-revinfo-paths] li').first()).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(g).toBeVisible()
     expect(errors).toEqual([])
   })
 

@@ -29,6 +29,7 @@ export type ConflictSides = vcs.ConflictSides
 export type BlameLine = vcs.BlameLine
 export type RemoteEntry = vcs.RemoteEntry
 export type RevGraph = vcs.RevGraph
+export type RevisionInfo = vcs.RevisionInfo
 export type ConflictSide = 'ours' | 'theirs'
 export type ChangeKind =
   | 'modified' | 'added' | 'deleted' | 'renamed' | 'copied' | 'typechange' | 'untracked' | 'conflicted'
@@ -186,6 +187,8 @@ export const api = {
   /** The file at url@rev as a diff with New = its content (binary / tooLarge / image fields as in a diff). */
   svnCat: (id: string, url: string, rev: string, token = '') => App.SVNCat(id, url, rev, token),
   svnRevisionGraph: (id: string, limit: number, token = '') => App.SVNRevisionGraph(id, limit, token),
+  /** One repository revision (log entry + changed paths) for the path `url`; works outside the working copy's history. */
+  svnRevisionInfo: (id: string, url: string, rev: string, token = '') => App.SVNRevisionInfo(id, url, rev, token),
   svnBrowseCancel: (token: string) => App.SVNBrowseCancel(token),
   // SVN
   svnInfo: () => App.SVNInfo(),

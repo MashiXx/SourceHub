@@ -675,6 +675,19 @@ const App = {
     return delay({ ...base, new: name.endsWith('.c') ? '#include <stdio.h>\n\nint main(void) {\n  puts("hello");\n  return 0;\n}\n' : `# ${name}\n\nr${rev || 'HEAD'} content of ${name}\n${d ? d.new.split('\n').slice(0, 12).join('\n') : ''}\n` }, 150)
   },
   SVNBrowseCancel: (token: string) => { mock.svnCalls.push({ kind: 'cancel', id: '', token }); return delay(undefined, 0) },
+  SVNRevisionInfo: (id: string, url: string, rev: string) => {
+    mock.svnCalls.push({ kind: 'revinfo', id, url, rev })
+    if (rev === '99999') return reject('svn_revision_not_found', { rev })
+    const sel = url.replace(/^\^/, '') || '/trunk'
+    return delay({
+      commit: { hash: rev, shortHash: 'r' + rev, parents: [], author: 'alice', time: now - 3600, subject: `Change r${rev}`, body: '', refs: [] },
+      selection: sel,
+      paths: [
+        { action: 'M', kind: 'file', path: sel + '/src/main.c', copyFromPath: '', copyFromRev: 0, inSelection: true },
+        { action: 'A', kind: 'file', path: '/branches/other/new.txt', copyFromPath: '', copyFromRev: 0, inSelection: false },
+      ],
+    }, 100)
+  },
   SVNRevisionGraph: (id: string, limit: number) => {
     mock.svnCalls.push({ kind: 'graph', id, limit })
     if (q.has('graphfail') && !(mock as any).graphOk) { (mock as any).graphOk = true; return Promise.reject('svn: E175002: Unable to connect to a repository') }

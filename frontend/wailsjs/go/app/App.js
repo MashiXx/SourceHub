@@ -322,6 +322,10 @@ export function SVNRevisionGraph(arg1, arg2, arg3) {
   return window['go']['app']['App']['SVNRevisionGraph'](arg1, arg2, arg3);
 }
 
+export function SVNRevisionInfo(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['SVNRevisionInfo'](arg1, arg2, arg3, arg4);
+}
+
 export function SetCredentials(arg1, arg2, arg3, arg4) {
   return window['go']['app']['App']['SetCredentials'](arg1, arg2, arg3, arg4);
 }

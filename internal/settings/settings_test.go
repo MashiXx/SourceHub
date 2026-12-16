@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sourcehub/internal/fsx"
 	"strconv"
 	"testing"
 	"time"
@@ -215,5 +216,22 @@ func TestCorruptFileBackupFailureIsError(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(path); string(b) != "{broken" {
 		t.Fatalf("original changed: %q", b)
+	}
+}
+
+func TestTouchKeepsCaseDistinctPathsOnCaseSensitiveVolume(t *testing.T) {
+	old := fsx.CaseInsensitive
+	t.Cleanup(func() { fsx.CaseInsensitive = old })
+	fsx.CaseInsensitive = func(string) bool { return false }
+	s := &Settings{}
+	s.Touch(RecentRepo{Path: "/r/Foo", Name: "Foo"})
+	s.Touch(RecentRepo{Path: "/r/foo", Name: "foo"})
+	if len(s.Recent) != 2 {
+		t.Fatalf("recent = %+v", s.Recent)
+	}
+	fsx.CaseInsensitive = func(string) bool { return true }
+	s.Touch(RecentRepo{Path: "/r/FOO", Name: "FOO"})
+	if len(s.Recent) != 1 || s.Recent[0].Name != "FOO" {
+		t.Fatalf("recent = %+v", s.Recent)
 	}
 }

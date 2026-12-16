@@ -17,19 +17,18 @@ import (
 	"sourcehub/internal/vcs"
 )
 
-const (
-	// fingerprintHashMax: files up to this size are identified by a SHA-256 of
-	// their content; larger ones by size and modification time only.
-	fingerprintHashMax = 8 << 20
-	// fingerprintDirMax bounds the entries a directory fingerprint walks.
-	fingerprintDirMax = 20000
-)
+// fingerprintDirMax bounds the entries a directory fingerprint walks; beyond
+// it the fingerprint fails closed (fingerprint_limit) instead of being
+// truncated. A variable so tests can lower it.
+var fingerprintDirMax = 200000
 
 // Fingerprints returns a cheap identity per repo-relative path (slash or
 // backslash separated) for the discard confirmation: "absent", "dir:…"
-// (entry names/sizes/mtimes of the tree, bounded), "link:<target>", or
-// "file:<size>:<mtime>:<sha256>" (content hash only for files ≤ 8 MB).
-// DiscardChecked compares them again right before discarding.
+// (names, types and content hashes of the tree), "link:<target>", or
+// "file:<size>:<sha256>". Everything is a streamed full-content hash (no
+// size/mtime shortcuts); unreadable entries or a directory with more than
+// fingerprintDirMax entries fail with fingerprint_failed / fingerprint_limit
+// rather than weakening the check. DiscardChecked compares them again right before discarding.
 func (a *App) Fingerprints(id string, paths []string) (map[string]string, error) {
 	r, err := a.repo(id)
 	if err != nil {
@@ -37,7 +36,7 @@ func (a *App) Fingerprints(id string, paths []string) (map[string]string, error)
 	}
 	out := make(map[string]string, len(paths))
 	for _, p := range paths {
-		fp, err := fingerprint(r.Root(), p)
+		fp, err := fingerprint(a.root, r.Root(), p)
 		if err != nil {
 			return nil, apperr.Public(err)
 		}
@@ -58,7 +57,13 @@ func (a *App) Fingerprints(id string, paths []string) (map[string]string, error)
 // VCS discard itself. It closes the much larger window of an open dialog.
 func (a *App) DiscardChecked(id string, generation int, changes []vcs.FileChange, fingerprints map[string]string) error {
 	return a.withRepoGen(id, generation, writeWorktree, func(ctx context.Context, r vcs.Repository) error {
-		if err := verifyUnchanged(ctx, r, changes, fingerprints); err != nil {
+		verify := func(ctx context.Context) error { return verifyUnchanged(ctx, r, changes, fingerprints) }
+		if cd, ok := r.(vcs.CheckedDiscarder); ok {
+			// Verification and discard share one write-queue job, so a queued
+			// mutation cannot change the target in between.
+			return cd.DiscardChecked(ctx, changes, verify)
+		}
+		if err := verify(ctx); err != nil {
 			return err
 		}
 		return r.Discard(ctx, changes)
@@ -99,7 +104,7 @@ func verifyUnchanged(ctx context.Context, r vcs.Repository, changes []vcs.FileCh
 				mark(c.Path)
 				break
 			}
-			got, err := fingerprint(r.Root(), p)
+			got, err := fingerprint(ctx, r.Root(), p)
 			if err != nil {
 				return err
 			}
@@ -117,7 +122,7 @@ func verifyUnchanged(ctx context.Context, r vcs.Repository, changes []vcs.FileCh
 }
 
 // fingerprint computes the identity of one repo-relative path (see Fingerprints).
-func fingerprint(root, rel string) (string, error) {
+func fingerprint(ctx context.Context, root, rel string) (string, error) {
 	abs, err := insideRoot(root, rel)
 	if err != nil {
 		return "", err
@@ -131,65 +136,96 @@ func fingerprint(root, rel string) (string, error) {
 	}
 	switch {
 	case fi.Mode()&fs.ModeSymlink != 0:
-		target, _ := os.Readlink(abs)
+		target, err := os.Readlink(abs)
+		if err != nil {
+			return "", apperr.Wrap("fingerprint_failed", err, "path", rel)
+		}
 		return "link:" + target, nil
 	case fi.IsDir():
-		return dirFingerprint(abs)
+		return dirFingerprint(ctx, abs, rel)
 	case !fi.Mode().IsRegular():
-		return fmt.Sprintf("other:%v:%d", fi.Mode().Type(), fi.ModTime().UnixNano()), nil
+		return fmt.Sprintf("other:%v", fi.Mode().Type()), nil
 	}
-	head := fmt.Sprintf("file:%d:%d", fi.Size(), fi.ModTime().UnixNano())
-	if fi.Size() > fingerprintHashMax {
-		return head + ":large", nil
-	}
-	f, err := os.Open(abs)
-	if err != nil {
-		return "", apperr.Wrap("fingerprint_failed", err, "path", rel)
-	}
-	defer f.Close()
 	h := sha256.New()
-	if _, err := io.Copy(h, io.LimitReader(f, fingerprintHashMax+1)); err != nil {
+	n, err := hashFile(ctx, h, abs)
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
 		return "", apperr.Wrap("fingerprint_failed", err, "path", rel)
 	}
-	return head + ":" + hex.EncodeToString(h.Sum(nil)), nil
+	return fmt.Sprintf("file:%d:%s", n, hex.EncodeToString(h.Sum(nil))), nil
 }
 
-// dirFingerprint hashes the names, types, sizes and mtimes of a directory
-// tree (not following links), bounded by fingerprintDirMax entries.
-func dirFingerprint(abs string) (string, error) {
+// ctxReader aborts reads once ctx is done.
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c ctxReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(p)
+}
+
+// hashFile streams the whole file into h and returns its size.
+func hashFile(ctx context.Context, h io.Writer, abs string) (int64, error) {
+	f, err := os.Open(abs)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	return io.Copy(h, ctxReader{ctx, f})
+}
+
+// dirFingerprint hashes the names, types and full contents of a directory
+// tree (not following links). More than fingerprintDirMax entries, or any
+// unreadable entry, fails closed.
+func dirFingerprint(ctx context.Context, abs, rel string) (string, error) {
 	h := sha256.New()
 	n := 0
-	errStop := errors.New("stop")
 	err := filepath.WalkDir(abs, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			fmt.Fprintf(h, "%s\x00err\n", p)
-			if d != nil && d.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
+			return apperr.Wrap("fingerprint_failed", err, "path", rel)
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		if n++; n > fingerprintDirMax {
-			return errStop
+			return apperr.New("fingerprint_limit", "path", rel, "limit", fingerprintDirMax)
 		}
-		var size, mtime int64
-		if fi, e := d.Info(); e == nil {
-			size, mtime = fi.Size(), fi.ModTime().UnixNano()
-			if d.IsDir() {
-				size = 0
+		sub, _ := filepath.Rel(abs, p)
+		sub = filepath.ToSlash(sub)
+		switch {
+		case d.Type()&fs.ModeSymlink != 0:
+			target, err := os.Readlink(p)
+			if err != nil {
+				return apperr.Wrap("fingerprint_failed", err, "path", rel+"/"+sub)
 			}
+			fmt.Fprintf(h, "%s\x00link\x00%s\n", sub, target)
+		case d.IsDir():
+			fmt.Fprintf(h, "%s\x00dir\n", sub)
+		case d.Type().IsRegular():
+			fh := sha256.New()
+			size, err := hashFile(ctx, fh, p)
+			if err != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				return apperr.Wrap("fingerprint_failed", err, "path", rel+"/"+sub)
+			}
+			fmt.Fprintf(h, "%s\x00file\x00%d\x00%x\n", sub, size, fh.Sum(nil))
+		default:
+			fmt.Fprintf(h, "%s\x00other\x00%v\n", sub, d.Type())
 		}
-		rel, _ := filepath.Rel(abs, p)
-		fmt.Fprintf(h, "%s\x00%v\x00%d\x00%d\n", filepath.ToSlash(rel), d.Type(), size, mtime)
 		return nil
 	})
-	if err != nil && err != errStop {
+	if err != nil {
 		return "", err
 	}
-	suffix := ""
-	if n > fingerprintDirMax {
-		suffix = ":truncated"
-	}
-	return "dir:" + hex.EncodeToString(h.Sum(nil)) + suffix, nil
+	return "dir:" + hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // insideRoot resolves a repo-relative path and refuses absolute paths and

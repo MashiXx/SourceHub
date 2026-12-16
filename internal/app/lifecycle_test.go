@@ -403,3 +403,106 @@ func TestBackgroundSettingsSaveFailureEmitted(t *testing.T) {
 		t.Fatalf("SetTheme err = %v", err)
 	}
 }
+
+func TestFingerprintDetectsSameSizeEditWithRestoredMtime(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "big.bin")
+	writeFile(t, p, strings.Repeat("a", 9<<20))
+	fi, _ := os.Stat(p)
+	before, err := fingerprint(context.Background(), dir, "big.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(p)
+	b[len(b)-5] = 'Z'
+	if err := os.WriteFile(p, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(p, fi.ModTime(), fi.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := fingerprint(context.Background(), dir, "big.bin")
+	if before == after {
+		t.Fatal("same-size edit with restored mtime not detected on a >8MB file")
+	}
+	// Same for a file inside a directory.
+	writeFile(t, filepath.Join(dir, "d", "x.txt"), "one")
+	d1, _ := fingerprint(context.Background(), dir, "d")
+	st, _ := os.Stat(filepath.Join(dir, "d", "x.txt"))
+	writeFile(t, filepath.Join(dir, "d", "x.txt"), "two")
+	os.Chtimes(filepath.Join(dir, "d", "x.txt"), st.ModTime(), st.ModTime())
+	if d2, _ := fingerprint(context.Background(), dir, "d"); d1 == d2 {
+		t.Fatal("directory content change not detected")
+	}
+}
+
+func TestFingerprintFailsClosedBeyondDirLimit(t *testing.T) {
+	old := fingerprintDirMax
+	fingerprintDirMax = 5
+	t.Cleanup(func() { fingerprintDirMax = old })
+	dir := t.TempDir()
+	for i := 0; i < 10; i++ {
+		writeFile(t, filepath.Join(dir, "d", string(rune('a'+i))+".txt"), "x")
+	}
+	if _, err := fingerprint(context.Background(), dir, "d"); apperr.Code(err) != "fingerprint_limit" {
+		t.Fatalf("err = %v", err)
+	}
+	fingerprintDirMax = 100
+	fp1, err := fingerprint(context.Background(), dir, "d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "d", "j.txt"), "changed beyond the old limit")
+	if fp2, _ := fingerprint(context.Background(), dir, "d"); fp1 == fp2 {
+		t.Fatal("change not detected")
+	}
+}
+
+func TestFingerprintCanceled(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "d", "a.txt"), "x")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := fingerprint(ctx, dir, "d"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// checkedRepo records that the app hands its verification to the repository
+// (so it runs inside the repository's write queue).
+type checkedRepo struct {
+	statusRepo
+	verifyInside bool
+}
+
+func (c *checkedRepo) DiscardChecked(ctx context.Context, cs []vcs.FileChange, verify func(context.Context) error) error {
+	if err := verify(ctx); err != nil {
+		return err
+	}
+	c.verifyInside = true
+	return c.Discard(ctx, cs)
+}
+
+func TestDiscardCheckedUsesRepositoryQueueHook(t *testing.T) {
+	a, _, _, _ := newTestApp(t)
+	var c *checkedRepo
+	a.openRepo = func(root string, kind vcs.Kind) (vcs.Repository, error) {
+		c = &checkedRepo{statusRepo: statusRepo{fakeRepo: fakeRepo{root: root}}}
+		return c, nil
+	}
+	dir := makeRepoDir(t, ".git")
+	writeFile(t, filepath.Join(dir, "a.txt"), "x")
+	info, err := a.OpenRepo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch := []vcs.FileChange{{Path: "a.txt", Kind: vcs.Modified}}
+	c.unstaged = ch
+	fps, _ := a.Fingerprints(info.ID, []string{"a.txt"})
+	if err := a.DiscardChecked(info.ID, info.Generation, ch, fps); err != nil {
+		t.Fatal(err)
+	}
+	if !c.verifyInside {
+		t.Fatal("verification did not go through the repository hook")
+	}
+}

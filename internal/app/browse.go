@@ -70,3 +70,13 @@ func (a *App) SVNRevisionGraph(id string, limit int, token string) (g vcs.RevGra
 	})
 	return
 }
+
+// SVNRevisionInfo reads revision rev of the repository (log entry and changed paths) for the
+// path url the user was looking at; it works for revisions outside the working copy's history.
+func (a *App) SVNRevisionInfo(id, url, rev, token string) (ri vcs.RevisionInfo, err error) {
+	err = a.withBrowse(id, token, func(ctx context.Context, b vcs.RepoBrowser) (e error) {
+		ri, e = b.RevisionInfo(ctx, url, rev)
+		return
+	})
+	return
+}

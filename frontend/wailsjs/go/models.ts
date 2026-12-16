@@ -293,6 +293,9 @@ export namespace vcs {
 	export class LogQuery {
 	    skip: number;
 	    limit: number;
+	    search: string;
+	    searchKind: string;
+	    all: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new LogQuery(source);
@@ -302,6 +305,9 @@ export namespace vcs {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.skip = source["skip"];
 	        this.limit = source["limit"];
+	        this.search = source["search"];
+	        this.searchKind = source["searchKind"];
+	        this.all = source["all"];
 	    }
 	}
 	export class Status {

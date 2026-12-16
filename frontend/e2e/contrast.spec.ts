@@ -16,6 +16,7 @@ const groups: [string, string[], string[], number][] = [
   ['diff text', ['text'], ['diff-add-line', 'diff-del-line', 'diff-add-text', 'diff-del-text'], 4.5],
   ['diff gutter', ['text-muted'], ['diff-gutter'], 4.5],
   ['syntax', SYN, ['surface-1', 'diff-add-line', 'diff-del-line', 'diff-add-text', 'diff-del-text'], 4.5],
+  ['commit graph lanes (non-text)', Array.from({ length: 8 }, (_, i) => `graph-${i}`), ['surface-0', 'surface-1', 'surface-2', 'hover', 'selection'], 3],
   ['focus ring (non-text)', ['focus-ring'], [...SURF, 'diff-gutter'], 3],
   ['control border (non-text)', ['border-strong'], ['surface-0', 'surface-1', 'surface-2', 'surface-raised'], 3],
 ]

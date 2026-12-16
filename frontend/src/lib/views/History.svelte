@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
-  import { Cloud, GitBranch, Tag, TriangleAlert } from '@lucide/svelte'
+  import { Cloud, GitBranch, Search, Tag, TriangleAlert, X } from '@lucide/svelte'
   import { api, type Commit, type RepoInfo } from '../api'
   import { withAuthRetry } from '../auth.svelte'
   import { ui } from '../state.svelte'
@@ -8,8 +8,10 @@
   import { refChip, type RefKind } from '../ops'
   import SplitPane from '../components/SplitPane.svelte'
   import VirtualList from '../components/VirtualList.svelte'
+  import GraphCell from '../components/GraphCell.svelte'
   import CommitDetail from './CommitDetail.svelte'
-  import { historyPager } from './history-store.svelte'
+  import { historyPager, type SearchKind } from './history-store.svelte'
+  import { GRAPH_LANE_W } from './graph-layout'
   import { t, translateError } from '../i18n/index.svelte'
   import { commitOptionId } from '../a11y/labels'
 
@@ -17,9 +19,10 @@
 
   // Rows, paging, selection and errors live in a per-repo store, so remounting this view
   // (hidden tabs are unmounted) needs no reload when nothing changed.
-  const pager = historyPager<Commit>(untrack(() => repo.id), (skip, limit) => {
+  const pager = historyPager<Commit>(untrack(() => repo.id), (skip, limit, q) => {
     const id = repo.id
-    return withAuthRetry(id, () => api.log(id, skip, limit), { background: true })
+    // all: every branch/tag/remote, so the graph shows the whole repository (SVN ignores it).
+    return withAuthRetry(id, () => api.log(id, skip, limit, { all: true, search: q.search, searchKind: q.kind }), { background: true })
   })
   const commits = $derived(pager.commits)
   const loading = $derived(pager.loading)
@@ -29,6 +32,52 @@
   const selectedHash = $derived(pager.selectedHash)
   const remotes = $derived(pager.remotes)
   const now = $derived(pager.now)
+  const searching = $derived(pager.query.search !== '')
+  // The graph needs the contiguous history; a filtered list has gaps, so it is hidden while searching.
+  const graph = $derived(searching ? null : pager.graph)
+  const graphLanes = $derived(Math.min(12, Math.max(2, graph?.state.maxLanes ?? 1)))
+  const graphW = $derived(graphLanes * GRAPH_LANE_W)
+  const cols = $derived(`${graph ? graphW + 'px ' : ''}minmax(0,1fr) 160px 104px 72px`)
+
+  let term = $state(untrack(() => pager.query.search))
+  let kind = $state<SearchKind>(untrack(() => pager.query.kind))
+  let searchEl = $state<HTMLInputElement>()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const kinds: SearchKind[] = ['all', 'message', 'author', 'hash']
+
+  function applySearch() {
+    clearTimeout(timer)
+    void pager.setQuery({ search: term, kind })
+  }
+  function onSearchInput() {
+    clearTimeout(timer)
+    timer = setTimeout(applySearch, 300)
+  }
+  function clearSearch() {
+    term = ''
+    applySearch()
+    searchEl?.focus()
+  }
+  function onSearchKey(e: KeyboardEvent) {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      applySearch()
+    } else if (e.key === 'Escape') {
+      e.preventDefault()
+      if (term) clearSearch()
+      else listEl?.focus()
+    }
+  }
+  function onWindowKey(e: KeyboardEvent) {
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f' && searchEl && searchEl.offsetParent !== null) {
+      // Only while this view is the visible one (hidden views stay mounted).
+      e.preventDefault()
+      searchEl?.focus()
+      searchEl?.select()
+    }
+  }
+  $effect(() => () => clearTimeout(timer))
+
   let listEl = $state<HTMLDivElement>()
   let retrying = $state(false)
 
@@ -90,6 +139,8 @@
 
 </script>
 
+<svelte:window onkeydown={onWindowKey} />
+
 {#snippet commitRow(i: number)}
   {@const c = commits[i]}
   {#if c}
@@ -102,12 +153,15 @@
       aria-posinset={i + 1}
       aria-setsize={commits.length}
       class="grid h-7 cursor-default items-center gap-3 px-3 {sel ? 'bg-selection text-selection-fg' : 'hover:bg-hover'}"
-      style="grid-template-columns: minmax(0,1fr) 160px 104px 72px"
+      style="grid-template-columns: {cols}"
       onclick={() => {
         pager.selectedHash = c.hash
         listEl?.focus()
       }}
     >
+      {#if graph && graph.rows[i]}
+        <GraphCell row={graph.rows[i]} lanes={graphLanes} merge={(c.parents?.length ?? 0) > 1} />
+      {/if}
       <div class="flex min-w-0 items-center gap-1.5">
         {#each c.refs ?? [] as r (r)}
           {@const chip = refChip(r, remotes)}
@@ -132,10 +186,49 @@
 
 {#snippet listPane()}
   <div class="flex h-full flex-col bg-surface-1">
+    <div class="flex h-9 shrink-0 items-center gap-2 border-b border-line bg-surface-1 px-3" role="search">
+      <div class="relative flex min-w-0 max-w-[420px] flex-1 items-center">
+        <Search size={14} class="pointer-events-none absolute left-2 text-muted" aria-hidden="true" />
+        <input
+          bind:this={searchEl}
+          bind:value={term}
+          type="text"
+          spellcheck="false"
+          autocomplete="off"
+          class="h-[26px] w-full rounded-[6px] border border-line bg-surface-0 pr-7 pl-7 text-[12px] text-fg placeholder:text-muted focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-focus"
+          placeholder={t('history.search.placeholder')}
+          aria-label={t('history.search.label')}
+          oninput={onSearchInput}
+          onkeydown={onSearchKey}
+        />
+        {#if term}
+          <button
+            type="button"
+            class="absolute right-1 grid h-5 w-5 place-items-center rounded text-muted hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-focus"
+            aria-label={t('history.search.clear')}
+            title={t('history.search.clear')}
+            onclick={clearSearch}><X size={13} aria-hidden="true" /></button
+          >
+        {/if}
+      </div>
+      <select
+        bind:value={kind}
+        class="h-[26px] rounded-[6px] border border-line bg-surface-0 px-1.5 text-[12px] text-fg focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-focus"
+        aria-label={t('history.search.kind')}
+        title={t('history.search.kind')}
+        onchange={() => term.trim() && applySearch()}
+      >
+        {#each kinds as k (k)}<option value={k}>{t(`history.search.${k}`)}</option>{/each}
+      </select>
+      {#if searching}
+        <span class="min-w-0 truncate text-[12px] text-muted" title={pager.query.search}>{t('history.search.count', { term: pager.query.search })}</span>
+      {/if}
+    </div>
     <div
       class="section-header grid h-8 shrink-0 items-center gap-3 border-b border-line bg-surface-2 px-3"
-      style="grid-template-columns: minmax(0,1fr) 160px 104px 72px"
+      style="grid-template-columns: {cols}"
     >
+      {#if graph}<div class="sr-only">{t('history.graph')}</div>{/if}
       <div class="truncate">{t('history.subject')}</div>
       <div class="truncate">{t('history.author')}</div>
       <div class="truncate">{t('history.date')}</div>
@@ -167,7 +260,9 @@
         >
       </div>
     {:else if loaded && !commits.length}
-      <div class="flex min-h-0 flex-1 items-center justify-center text-muted">{t('history.empty')}</div>
+      <div class="flex min-h-0 flex-1 items-center justify-center text-muted">
+        {searching ? t('history.search.none', { term: pager.query.search }) : t('history.empty')}
+      </div>
     {:else}
       <div
         bind:this={listEl}

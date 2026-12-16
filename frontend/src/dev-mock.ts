@@ -293,7 +293,17 @@ const App = {
     return delay(undefined)
   },
   HeadMessage: () => delay(''),
-  Log: (id: string, lq: { skip: number; limit: number }) => delay(id === 'd:/mashicode/sourcehub' && lq.skip === 0 ? clone(log) : []),
+  Log: (id: string, lq: { skip: number; limit: number; search?: string; searchKind?: string }) => {
+    if (id !== 'd:/mashicode/sourcehub' || lq.skip !== 0) return delay([])
+    const term = (lq.search ?? '').trim().toLowerCase()
+    if (!term) return delay(clone(log))
+    const kind = lq.searchKind || 'all'
+    const hit = (c: (typeof log)[number]) =>
+      (kind !== 'author' && kind !== 'hash' && c.subject.toLowerCase().includes(term)) ||
+      (kind !== 'message' && kind !== 'hash' && c.author.toLowerCase().includes(term)) ||
+      (kind !== 'message' && kind !== 'author' && c.hash.startsWith(term))
+    return delay(clone(log.filter(hit)))
+  },
   CommitFiles: () => delay([fc('internal/app/app.go', 'modified', false), fc('frontend/src/App.svelte', 'modified', false), fc('frontend/src/lib/i18n/messages.ts', 'modified', false), fc('frontend/src/dev-mock.ts', 'added', false)]),
   FileDiff: (_id: string, r: any) => {
     if (mock.diffFail) return Promise.reject(`fatal: unable to read tree object for ${r.path}\nerror: inflate: data stream error (incorrect header check)`)
@@ -364,12 +374,12 @@ if (q.has('bigrepo')) {
   const total = 10000
   const hex = (n: number) => n.toString(16).padStart(8, '0')
   const baseLog = App.Log
-  App.Log = (rid: string, lq: { skip: number; limit: number }) => {
+  App.Log = (rid: string, lq: { skip: number; limit: number; search?: string; searchKind?: string }) => {
     if (rid !== id) return baseLog(rid, lq)
     const n = Math.max(0, Math.min(lq.limit, total - lq.skip))
     return delay(Array.from({ length: n }, (_, k) => {
       const i = lq.skip + k
-      return { hash: hex(total - i).repeat(5), shortHash: hex(total - i).slice(1), parents: [hex(total - i - 1).repeat(5)], author: `Dev ${i % 7}`, email: 'dev@example.com',
+      return { hash: hex(total - i).repeat(5), shortHash: hex(total - i).slice(1), parents: i % 10 === 9 ? [hex(total - i - 1).repeat(5), hex(total - i - 5).repeat(5)] : [hex(total - i - 1).repeat(5)], author: `Dev ${i % 7}`, email: 'dev@example.com',
         time: now - i * 600, subject: `change ${total - i}: generated commit for scrolling`, body: '', refs: i === 0 ? ['HEAD -> main', 'origin/main'] : [] }
     }))
   }

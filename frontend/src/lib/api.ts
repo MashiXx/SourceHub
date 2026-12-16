@@ -66,7 +66,9 @@ export const api = {
     App.DiscardChecked(id, generation, changes as any, fingerprints),
   commit: (id: string, message: string, amend: boolean) => App.Commit(id, message, amend),
   headMessage: (id: string) => App.HeadMessage(id),
-  log: (id: string, skip: number, limit: number) => App.Log(id, { skip, limit } as any),
+  /** `all`: every branch/tag/remote (Git graph); `search`/`searchKind`: filter (kind "message" | "author" | "hash" | "all"). */
+  log: (id: string, skip: number, limit: number, q: { all?: boolean; search?: string; searchKind?: string } = {}) =>
+    App.Log(id, { skip, limit, all: !!q.all, search: q.search ?? '', searchKind: q.searchKind ?? '' } as any),
   commitFiles: (id: string, hash: string) => App.CommitFiles(id, hash),
   fileDiff: (id: string, req: { path: string; oldPath?: string; staged?: boolean; commit?: string }) =>
     App.FileDiff(id, { path: req.path, oldPath: req.oldPath ?? '', staged: !!req.staged, commit: req.commit ?? '' } as any),

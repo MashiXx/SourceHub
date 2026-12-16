@@ -48,6 +48,15 @@
   --renamed-bg: #2e2643;
   --untracked-bg: #272c34;
   --conflict-bg: #3a2228;
+  /* Commit-graph lanes (cycled; each >= 3:1 on surfaces, hover and selection; e2e/contrast.spec.ts) */
+  --graph-0: #7ba6f7;
+  --graph-1: #6cc987;
+  --graph-2: #dcb25b;
+  --graph-3: #b99cf5;
+  --graph-4: #f58b86;
+  --graph-5: #4fd1c5;
+  --graph-6: #f08fc0;
+  --graph-7: #f0a05a;
   --shadow-pop: 0 0 0 1px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.36);
   --shadow-dialog: 0 0 0 1px rgb(0 0 0 / 0.3), 0 16px 40px rgb(0 0 0 / 0.4);
   --shadow-card: 0 1px 3px rgb(0 0 0 / 0.35);
@@ -113,6 +122,15 @@
   --renamed-bg: #efe6fb;
   --untracked-bg: #eeece7;
   --conflict-bg: #fbe4e6;
+  /* Commit-graph lanes (cycled; each >= 3:1 on surfaces, hover and selection; e2e/contrast.spec.ts) */
+  --graph-0: #2b5bd0;
+  --graph-1: #17703a;
+  --graph-2: #8a5d00;
+  --graph-3: #7442c8;
+  --graph-4: #b42a35;
+  --graph-5: #0b7285;
+  --graph-6: #b02a78;
+  --graph-7: #b4510f;
   --shadow-pop: 0 0 0 1px rgb(48 40 28 / 0.05), 0 6px 20px rgb(48 40 28 / 0.12);
   --shadow-dialog: 0 0 0 1px rgb(48 40 28 / 0.05), 0 14px 36px rgb(48 40 28 / 0.18);
   --shadow-card: 0 1px 2px rgb(48 40 28 / 0.05), 0 2px 8px -2px rgb(48 40 28 / 0.06);

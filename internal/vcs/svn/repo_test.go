@@ -794,3 +794,30 @@ func TestDiscardRename(t *testing.T) {
 		t.Fatalf("after discard %+v", st.Unstaged)
 	}
 }
+
+func TestLogSearch(t *testing.T) {
+	f := newFixture(t)
+	for i, m := range []string{"add Login page", "fix crash", "login: tweak", "docs"} {
+		writeFile(t, f.wc, "f.txt", strconv.Itoa(i))
+		commitAll(t, f.wc, m)
+	}
+	r := f.repo
+	got, err := r.Log(bg, vcs.LogQuery{Search: "login", SearchKind: "message"})
+	if err != nil || len(got) != 2 || got[0].Subject != "login: tweak" || got[1].Subject != "add Login page" {
+		t.Fatalf("search: %v %v", got, err)
+	}
+	p2, err := r.Log(bg, vcs.LogQuery{Search: "login", Skip: 1, Limit: 5})
+	if err != nil || len(p2) != 1 || p2[0].Subject != "add Login page" {
+		t.Fatalf("paged: %v %v", p2, err)
+	}
+	if got, err = r.Log(bg, vcs.LogQuery{Search: "nomatch"}); err != nil || len(got) != 0 {
+		t.Fatalf("none: %v %v", got, err)
+	}
+	if got, err = r.Log(bg, vcs.LogQuery{Search: "r3", SearchKind: "hash"}); err != nil || len(got) != 1 || got[0].Hash != "3" {
+		t.Fatalf("rev: %v %v", got, err)
+	}
+	// The unfiltered paging cache is untouched by a search.
+	if got, err = r.Log(bg, vcs.LogQuery{Limit: 2}); err != nil || len(got) != 2 || got[0].Hash != "5" {
+		t.Fatalf("after: %v %v", got, err)
+	}
+}

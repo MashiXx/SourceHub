@@ -96,3 +96,41 @@ Toàn bộ cổng kiểm tra qua: `go build/vet/test`, `svelte-check` 0 lỗi/0 
 **Ghi chú:** ảnh chụp mẫu e2e không phải cập nhật — logo chỉ chiếm vài chục điểm ảnh, dưới ngưỡng lệch 1% mà test cho phép, nên Playwright không ghi lại file nào.
 
 **Chưa kiểm chứng:** chưa build file `.exe` để xem icon trên taskbar/Explorer (sẽ xem ở bước build cuối).
+
+### Task 2 — Đồ thị commit có màu và tìm kiếm commit
+
+**Đã làm:**
+- Cột đồ thị SVG trong view Lịch sử (Git và SVN): mỗi commit là một nút tròn trên "làn" (lane), các đường nối cha–con, merge nhiều cha (kể cả octopus) và điểm rẽ nhánh. Commit merge vẽ nút rỗng. 8 màu làn là token `--graph-0..7` trong cả giao diện tối và sáng (độ tương phản ≥ 3:1 trên surface, hover và selection; đã thêm nhóm kiểm tra vào `e2e/contrast.spec.ts`).
+- `frontend/src/lib/views/graph-layout.ts`: thuật toán chia làn thuần (pure), tính tăng dần theo từng trang 500 commit; `extendGraph` chỉ tính phần trang mới thêm, tính lại toàn bộ khi đầu danh sách thay đổi (commit mới, rebase).
+- Ô tìm kiếm trên đầu danh sách lịch sử (Ctrl+F để focus, Enter áp dụng ngay, Esc xoá) và danh sách chọn kiểu tìm: Tất cả / Mô tả / Tác giả / Mã commit.
+- Backend: `vcs.LogQuery` thêm `Search`, `SearchKind`, `All`. Git: `--grep`/`--author` với `-i --fixed-strings`; tìm mã bằng `git rev-parse --verify <tiền tố>^{commit}`. SVN: `svn log --search` phía máy chủ.
+
+**Quyết định:** tính bố cục làn ở frontend — **Lý do:** dữ liệu `parents` đã có sẵn trong mỗi commit, bố cục tăng dần theo trang không cần lưu trạng thái ở backend, và cùng một mã chạy cho cả Git lẫn SVN (SVN là một làn duy nhất).
+
+**Quyết định:** `LogQuery.All` mặc định `false` (chỉ HEAD) ở backend, frontend truyền `all: true` tường minh — **Lý do:** mọi nơi gọi cũ (test, benchmark, `App.Log` trong test) giữ nguyên hành vi; chỉ History cần đồ thị toàn repo.
+
+**Quyết định:** "tất cả ref" dùng `HEAD --branches --tags --remotes` thay vì `--all`, kèm `--topo-order` — **Lý do:** `--all` kéo theo `refs/stash` và các ref nội bộ làm đồ thị nhiễu; `--topo-order` bảo đảm con luôn đứng trước cha (thuật toán chia làn cần điều này, thứ tự mặc định có thể sai khi đồng hồ commit lệch). Chỉ bật khi `All`, nên truy vấn thường không chậm hơn.
+
+**Quyết định:** kiểu tìm "Tất cả" của Git chạy hai truy vấn `git log` (mô tả, tác giả) cộng tra mã, rồi gộp theo thời gian, bỏ trùng — **Lý do:** git AND các cờ `--grep` và `--author` chứ không OR; gộp phía ứng dụng cho kết quả đúng ngữ nghĩa "khớp bất kỳ". Mỗi nguồn lấy `skip+limit` kết quả đầu nên phân trang vẫn đúng; chi phí chỉ phát sinh khi đang tìm kiếm.
+
+**Quyết định:** mã commit chỉ được coi là tiền tố khi toàn ký tự hex dài 4–40; không tìm thấy hoặc mơ hồ thì trả về danh sách rỗng chứ không báo lỗi — **Lý do:** gõ dở dang là chuyện bình thường, không nên hiện lỗi đỏ.
+
+**Quyết định:** SVN tìm phía máy chủ bằng `svn log --search` (không lọc phía client trên các trang đã tải như brief nêu) và áp dụng qua `LogQuery.Search`; lấy `skip+limit` kết quả rồi cắt trang — **Lý do:** lọc client chỉ thấy các trang đã tải (500 revision đầu), bỏ sót phần còn lại; `--search` lọc trên toàn bộ lịch sử. Cách này không dùng và không làm hỏng bộ nhớ đệm ranh giới trang của log thường (đã có test). `--search` của SVN tìm trên tác giả, mô tả và ngày nên mọi kiểu trừ "Mã commit" đều hoạt động như "Tất cả"; kiểu "Mã commit" tra thẳng số revision ("12" hoặc "r12").
+
+**Quyết định:** kết quả tìm kiếm không mang `parents` (SVN) và đồ thị bị ẩn trong lúc lọc (Git) — **Lý do:** danh sách đã lọc có khoảng trống, cha không nằm cạnh con, vẽ làn sẽ gây hiểu nhầm. Ô tìm hiện dòng nhắc "đồ thị tạm ẩn". Xoá tìm kiếm là đồ thị trở lại.
+
+**Quyết định:** tìm kiếm có debounce 300 ms, Enter áp dụng ngay; Ctrl+F chỉ hoạt động khi view Lịch sử đang hiển thị — **Lý do:** tránh gọi git mỗi phím gõ; View ẩn vẫn được gắn (mounted) nên phải kiểm tra `offsetParent`, nếu không Ctrl+F ở tab Thay đổi sẽ bị nuốt.
+
+**Quyết định:** cột đồ thị rộng tối đa 12 làn (tối thiểu 2), phần dư bị cắt — **Lý do:** repo có hàng chục nhánh song song sẽ lấn hết cột mô tả; 12 làn đủ cho đa số.
+
+**Quyết định:** dev-mock lịch sử lớn (`?bigrepo`) thêm một commit merge cứ mỗi 10 commit — **Lý do:** lịch sử tuyến tính là trường hợp rẻ nhất của đồ thị; đo hiệu năng cần có nhánh thật.
+
+**Kết quả kiểm tra:**
+- Go: `TestLogSearchByMessage`, `TestLogSearchByAuthor`, `TestLogSearchByHashPrefix`, `TestLogAllRefsIncludesOtherBranches` (Git) và `TestLogSearch` (SVN). Đã thấy RED (kết quả không lọc / thiếu nhánh) rồi GREEN.
+- Frontend: `graph-layout.test.ts` (tuyến tính, merge, octopus, nhánh mới, tăng dần = một lượt, 10.000 commit < 50 ms — thực tế ~18 ms), `history-store.test.ts` (đổi truy vấn, bỏ phản hồi cũ, đồ thị tăng dần); e2e mới `e2e/graph.spec.ts` (nút trên mỗi hàng, Ctrl+F, lọc, ẩn/hiện đồ thị).
+- Hiệu năng (`npm run e2e:perf`, 10.000 commit mock có merge, đồ thị bật): cuộn danh sách lịch sử đạt 60 fps, frame p95 ≈ 16,8 ms; cả 7 test perf qua.
+- Cổng kiểm tra: `go build/vet/test` qua, `svelte-check` 0 lỗi, 269 unit test, e2e 68/68 sau khi cập nhật ảnh mẫu.
+
+**Ghi chú ảnh mẫu:** `history-dark.png` và `history-light.png` được cập nhật có chủ đích (thêm ô tìm kiếm và cột đồ thị); đã xem ảnh thực tế trước khi ghi.
+
+**Chưa kiểm chứng:** chưa chạy trong cửa sổ Wails thật, chỉ dev-mock; `svn log --search` kiểm chứng trên repo `file://` cục bộ (svn 1.8+), chưa thử với máy chủ http/svn từ xa; đồ thị với lịch sử thật rất nhiều nhánh (>12 làn) bị cắt bên phải.

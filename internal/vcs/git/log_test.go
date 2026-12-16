@@ -3,6 +3,7 @@ package git
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"sourcehub/internal/vcs"
@@ -164,5 +165,110 @@ func TestCommitFilesMerge(t *testing.T) {
 	}
 	if len(files) != 1 || files[0].Path != "feat.txt" || files[0].Kind != vcs.Added {
 		t.Fatalf("merge files = %#v", files)
+	}
+}
+
+func commitMsgAs(t *testing.T, dir string, run func(args ...string) string, name, msg string) {
+	t.Helper()
+	writeFile(t, dir, "f.txt", msg)
+	run("add", "-A")
+	run("-c", "user.name="+name, "-c", "user.email="+name+"@x.org", "commit", "-q", "-m", msg, "--author="+name+" <"+name+"@x.org>")
+}
+
+func subjects(cs []vcs.Commit) []string {
+	var s []string
+	for _, c := range cs {
+		s = append(s, c.Subject)
+	}
+	return s
+}
+
+func TestLogSearchByMessage(t *testing.T) {
+	dir, run := newTestRepo(t)
+	commitMsgAs(t, dir, run, "alice", "add Login page")
+	commitMsgAs(t, dir, run, "bob", "fix crash")
+	commitMsgAs(t, dir, run, "bob", "login: a.b (regex chars)")
+	r := openTest(t, dir)
+	got, err := r.Log(bg, vcs.LogQuery{Search: "LOGIN", SearchKind: "message"})
+	if err != nil || len(got) != 2 {
+		t.Fatalf("got %v %v", subjects(got), err)
+	}
+	got, _ = r.Log(bg, vcs.LogQuery{Search: "a.b", SearchKind: "message"})
+	if len(got) != 1 {
+		t.Fatalf("fixed-strings expected: %v", subjects(got))
+	}
+	got, _ = r.Log(bg, vcs.LogQuery{Search: "nomatch", SearchKind: "message"})
+	if len(got) != 0 {
+		t.Fatalf("got %v", subjects(got))
+	}
+}
+
+func TestLogSearchByAuthor(t *testing.T) {
+	dir, run := newTestRepo(t)
+	commitMsgAs(t, dir, run, "alice", "one")
+	commitMsgAs(t, dir, run, "bob", "two")
+	r := openTest(t, dir)
+	got, err := r.Log(bg, vcs.LogQuery{Search: "ALICE", SearchKind: "author"})
+	if err != nil || len(got) != 1 || got[0].Subject != "one" {
+		t.Fatalf("got %v %v", subjects(got), err)
+	}
+	// kind "all" matches message OR author, newest first, no duplicates.
+	got, err = r.Log(bg, vcs.LogQuery{Search: "o", SearchKind: "all"})
+	if err != nil || len(got) != 2 || got[0].Subject != "two" {
+		t.Fatalf("all: %v %v", subjects(got), err)
+	}
+	got, _ = r.Log(bg, vcs.LogQuery{Search: "o", SearchKind: "all", Skip: 1, Limit: 1})
+	if len(got) != 1 || got[0].Subject != "one" {
+		t.Fatalf("all paged: %v", subjects(got))
+	}
+}
+
+func TestLogSearchByHashPrefix(t *testing.T) {
+	dir, run := newTestRepo(t)
+	commitMsgAs(t, dir, run, "alice", "one")
+	commitMsgAs(t, dir, run, "alice", "two")
+	full := strings.TrimSpace(run("rev-parse", "HEAD~1"))
+	r := openTest(t, dir)
+	got, err := r.Log(bg, vcs.LogQuery{Search: full[:7], SearchKind: "hash"})
+	if err != nil || len(got) != 1 || got[0].Hash != full {
+		t.Fatalf("got %v %v", got, err)
+	}
+	got, err = r.Log(bg, vcs.LogQuery{Search: "zzzzzzz", SearchKind: "hash"})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("unknown: %v %v", got, err)
+	}
+	got, _ = r.Log(bg, vcs.LogQuery{Search: full[:7], SearchKind: "all"})
+	if len(got) != 1 || got[0].Hash != full {
+		t.Fatalf("all/hash: %v", got)
+	}
+}
+
+func TestLogAllRefsIncludesOtherBranches(t *testing.T) {
+	dir, run := newTestRepo(t)
+	commitMsgAs(t, dir, run, "alice", "base")
+	run("checkout", "-q", "-b", "feature")
+	commitMsgAs(t, dir, run, "alice", "on feature")
+	run("tag", "v1")
+	run("checkout", "-q", "main")
+	commitMsgAs(t, dir, run, "alice", "on main")
+	r := openTest(t, dir)
+	head, _ := r.Log(bg, vcs.LogQuery{})
+	if len(head) != 2 {
+		t.Fatalf("default stays HEAD-only: %v", subjects(head))
+	}
+	all, err := r.Log(bg, vcs.LogQuery{All: true})
+	if err != nil || len(all) != 3 {
+		t.Fatalf("all: %v %v", subjects(all), err)
+	}
+	seen := map[string]int{}
+	for i, c := range all {
+		seen[c.Hash] = i
+	}
+	for i, c := range all { // children before parents (graph layout relies on it)
+		for _, p := range c.Parents {
+			if j, ok := seen[p]; ok && j < i {
+				t.Fatalf("parent %s listed before child %s", p, c.Hash)
+			}
+		}
 	}
 }

@@ -90,4 +90,38 @@ describe('HistoryPager', () => {
     forgetHistory('r1')
     expect(historyPager('r1', f)).not.toBe(a)
   })
+
+  it('setQuery replaces the list with the search results and clearing it restores the graph', async () => {
+    const f = vi.fn(async (_skip: number, _limit: number, q: { search: string; kind: string }) =>
+      q.search ? cs('m1') : cs('a', 'b'))
+    const p = new HistoryPager(f, 2)
+    await p.reload()
+    expect(hashes(p.commits)).toBe('a,b')
+    await p.setQuery({ search: ' fix ', kind: 'message' })
+    expect(f).toHaveBeenLastCalledWith(0, 2, { search: 'fix', kind: 'message' })
+    expect(hashes(p.commits)).toBe('m1')
+    expect(p.done).toBe(true)
+    expect(p.selectedHash).toBe('m1')
+    await p.setQuery({ search: '', kind: 'message' })
+    expect(hashes(p.commits)).toBe('a,b')
+  })
+
+  it('a late answer of the previous query is dropped', async () => {
+    let release: (v: { hash: string }[]) => void = () => {}
+    const f = vi.fn((_s: number, _l: number, q: { search: string }) =>
+      q.search === 'slow' ? new Promise<{ hash: string }[]>((r) => (release = r)) : Promise.resolve(cs('x')))
+    const p = new HistoryPager(f, 2)
+    const slow = p.setQuery({ search: 'slow', kind: 'all' })
+    await p.setQuery({ search: 'fast', kind: 'all' })
+    release(cs('stale'))
+    await slow
+    expect(hashes(p.commits)).toBe('x')
+  })
+
+  it('exposes an incrementally extended graph layout', async () => {
+    const p = new HistoryPager(async () => [{ hash: 'a', parents: ['b'] }, { hash: 'b', parents: [] }], 5)
+    await p.reload()
+    expect(p.graph.rows.map((r) => r.lane)).toEqual([0, 0])
+    expect(p.graph).toBe(p.graph)
+  })
 })

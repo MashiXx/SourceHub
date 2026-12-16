@@ -54,6 +54,9 @@ func (r *Repo) Log(ctx context.Context, q vcs.LogQuery) ([]vcs.Commit, error) {
 		limit = defaultLogLimit
 	}
 	skip := max(q.Skip, 0)
+	if strings.TrimSpace(q.Search) != "" {
+		return r.searchLog(ctx, wi.URL, wcRev, strings.TrimSpace(q.Search), q.SearchKind, skip, limit)
+	}
 
 	r.mu.Lock()
 	lc := r.log.clone()
@@ -127,6 +130,56 @@ func (r *Repo) Log(ctx context.Context, q vcs.LogQuery) ([]vcs.Commit, error) {
 	}
 	r.storeLog(lc, gen)
 	return commits, nil
+}
+
+// searchLog serves a filtered page. The server does the filtering (`svn log --search`, a
+// case-insensitive match over author, message and date; the kind is not distinguishable, so
+// every kind but "hash" behaves as "all"), so it works across the whole history and paging
+// needs no client-side scan. A "hash" search looks up that revision ("12" or "r12") directly.
+// Results are independent of the unfiltered paging cache (which is left untouched) and carry
+// no Parents: the next older match is not the next older revision.
+func (r *Repo) searchLog(ctx context.Context, u string, wcRev int64, term, kind string, skip, limit int) ([]vcs.Commit, error) {
+	if kind == "hash" {
+		rev, err := parseRev(term)
+		if err != nil {
+			return []vcs.Commit{}, nil
+		}
+		es, err := r.logRange(ctx, u, rev, rev, 1, false)
+		if err != nil {
+			var ce *execx.CmdError
+			if errors.As(err, &ce) && ctx.Err() == nil {
+				return []vcs.Commit{}, nil // not a revision of this history
+			}
+			return nil, err
+		}
+		return entriesToCommits(es), nil
+	}
+	run := func(peg string) ([]xLogEntry, error) {
+		out, err := r.run(ctx, true, "log", "--xml", "--search="+term, "-l", strconv.Itoa(skip+limit), "-r", peg+":1", u+"@"+peg)
+		if err != nil {
+			return nil, err
+		}
+		return parseLog(out)
+	}
+	es, err := run("HEAD")
+	if fallback(ctx, err) {
+		es, err = run(strconv.FormatInt(wcRev, 10))
+	}
+	if err != nil {
+		return nil, err
+	}
+	if skip >= len(es) {
+		return []vcs.Commit{}, nil
+	}
+	return entriesToCommits(es[skip:min(len(es), skip+limit)]), nil
+}
+
+func entriesToCommits(es []xLogEntry) []vcs.Commit {
+	cs := make([]vcs.Commit, 0, len(es))
+	for _, e := range es {
+		cs = append(cs, toCommit(e))
+	}
+	return cs
 }
 
 // clone deep-copies the cache (its maps are mutated by the Log call owning the copy).

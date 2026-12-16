@@ -119,6 +119,11 @@ type FileDiff struct {
 type LogQuery struct {
 	Skip  int `json:"skip"`
 	Limit int `json:"limit"`
+	// Search filters the history; SearchKind is "message", "author", "hash" or "all" (empty = "all").
+	Search     string `json:"search"`
+	SearchKind string `json:"searchKind"`
+	// All lists every branch, tag and remote (Git; HEAD alone when false — the zero value, so existing callers are unchanged).
+	All bool `json:"all"`
 }
 
 type PullOptions struct {

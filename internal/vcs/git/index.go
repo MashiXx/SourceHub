@@ -290,7 +290,7 @@ func (r *Repo) keepIndexCRLF(ctx context.Context, rel, oid string) (bool, error)
 // leaves a half-written file; the content is checked again right before the
 // rename. Links and other non-regular files are refused.
 func (r *Repo) SetWorkingContent(ctx context.Context, path, expectedWorking, content string) error {
-	abs, rel, err := r.lineTarget(path)
+	_, rel, err := r.lineTarget(path)
 	if err != nil {
 		return err
 	}
@@ -319,102 +319,25 @@ func (r *Repo) SetWorkingContent(ctx context.Context, path, expectedWorking, con
 				return errLineUnsupported(rel, "encoding")
 			}
 		}
-		if err := refuseLinkParent(root, rel); err != nil {
-			return err
+		perm := fs.FileMode(0o644)
+		if ent.mode == "100755" {
+			perm = 0o755
 		}
-		perm, exists, err := r.checkWorking(abs, rel, expectedWorking)
-		if err != nil {
-			return err
-		}
-		if !exists {
-			perm = 0o644
-			if ent.mode == "100755" {
-				perm = 0o755
-			}
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		dir := filepath.Dir(abs)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
-		tmp, err := os.CreateTemp(dir, "."+filepath.Base(abs)+".sourcehub-*")
-		if err != nil {
-			return err
-		}
-		tmpName := tmp.Name()
-		done := false
-		defer func() {
-			if !done {
-				_ = os.Remove(tmpName)
-			}
-		}()
-		if _, err := tmp.WriteString(content); err != nil {
-			tmp.Close()
-			return err
-		}
-		if err := tmp.Close(); err != nil {
-			return err
-		}
-		if err := os.Chmod(tmpName, perm); err != nil {
-			return err
-		}
-		// Re-check right before replacing (narrows the window for an
-		// external editor writing the file, or a directory being swapped for
-		// a link, meanwhile).
-		if err := refuseLinkParent(root, rel); err != nil {
-			return err
-		}
-		if _, _, err := r.checkWorking(abs, rel, expectedWorking); err != nil {
-			return err
-		}
-		if err := os.Rename(tmpName, abs); err != nil {
-			return err
-		}
-		done = true
-		return nil
+		return workingWriteErr(rel, fsx.ReplaceText(ctx, root, rel, expectedWorking, content, perm))
 	})
 }
 
-// refuseLinkParent fails with discard_link when a directory between the root
-// and rel is a symlink or junction: writing there would land outside the repo.
-func refuseLinkParent(root, rel string) error {
-	link, err := fsx.HasLinkParent(root, rel)
-	if err != nil {
-		return err
-	}
-	if link {
+// workingWriteErr maps fsx.ReplaceText's errors to coded errors.
+func workingWriteErr(rel string, err error) error {
+	switch {
+	case errors.Is(err, fsx.ErrLinkParent):
 		return apperr.New("discard_link", "path", rel)
+	case errors.Is(err, fsx.ErrChanged):
+		return errContentChanged(rel)
+	case errors.Is(err, fsx.ErrNotRegular):
+		return errLineUnsupported(rel, "not_file")
+	case errors.Is(err, fsx.ErrNotUTF8):
+		return errLineUnsupported(rel, "encoding")
 	}
-	return nil
-}
-
-// checkWorking compares the working file with expected. It returns the
-// file's permissions and whether it exists.
-func (r *Repo) checkWorking(abs, rel, expected string) (fs.FileMode, bool, error) {
-	fi, err := os.Lstat(abs)
-	if errors.Is(err, fs.ErrNotExist) {
-		if expected != "" {
-			return 0, false, errContentChanged(rel)
-		}
-		return 0, false, nil
-	}
-	if err != nil {
-		return 0, false, err
-	}
-	if !fi.Mode().IsRegular() {
-		return 0, false, errLineUnsupported(rel, "not_file")
-	}
-	data, err := os.ReadFile(abs)
-	if err != nil {
-		return 0, false, err
-	}
-	if !utf8.Valid(data) {
-		return 0, false, errLineUnsupported(rel, "encoding")
-	}
-	if !bytes.Equal(data, []byte(expected)) {
-		return 0, false, errContentChanged(rel)
-	}
-	return fi.Mode().Perm(), true, nil
+	return err
 }

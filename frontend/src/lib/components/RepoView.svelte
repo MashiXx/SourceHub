@@ -9,12 +9,13 @@
   import LocalChanges from '../views/LocalChanges.svelte'
   import History from '../views/History.svelte'
   import StashView from '../views/StashView.svelte'
+  import MergeEditor from '../views/MergeEditor.svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
 
   const view = $derived(ui.view[repo.id] ?? 'changes')
   // Mount each view on first visit, then keep it alive (hidden) so selection/scroll survive switches.
-  let seen = $state({ changes: false, history: false, stash: false })
+  let seen = $state({ changes: false, history: false, stash: false, merge: false })
   $effect(() => {
     if (!seen[view]) seen[view] = true
   })
@@ -39,6 +40,9 @@
           {/if}
           {#if seen.stash || view === 'stash'}
             <div class="fade-in absolute inset-0 {view === 'stash' ? '' : 'hidden'}"><StashView {repo} /></div>
+          {/if}
+          {#if seen.merge || view === 'merge'}
+            <div class="fade-in absolute inset-0 {view === 'merge' ? '' : 'hidden'}"><MergeEditor {repo} /></div>
           {/if}
         </main>
       {/snippet}

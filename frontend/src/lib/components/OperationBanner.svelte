@@ -7,6 +7,8 @@
   import { t, tn } from '../i18n/index.svelte'
   import { operationBanner } from '../operation'
   import { abortOp, continueOp, skipOp } from '../history-edit.svelte'
+  import { openConflict } from '../merge-editor.svelte'
+  import { repoCaps } from '../vcs-ui'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -37,6 +39,9 @@
       {/if}
     </span>
     <div class="flex shrink-0 items-center gap-1.5">
+      {#if b.conflicts > 0 && repoCaps(repo).conflicts3}
+        <button type="button" class="op-btn" title={t('op.resolveTip')} onclick={() => void openConflict(repo)}>{t('op.resolve')}</button>
+      {/if}
       <button
         type="button"
         class="op-btn primary"

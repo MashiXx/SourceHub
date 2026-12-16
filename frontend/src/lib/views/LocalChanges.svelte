@@ -26,6 +26,7 @@
   import { errorCode, errorParams, t, tn, translateError } from '../i18n/index.svelte'
   import { EyeOff, LoaderCircle, TriangleAlert } from '@lucide/svelte'
   import { repoCaps, resolvablePaths, vcsLabels } from '../vcs-ui'
+  import { openConflict } from '../merge-editor.svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -182,6 +183,16 @@
     const ps = resolvablePaths(repo, fs)
     return ps.length ? [{ label: t('changes.resolve'), run: () => resolve(ps) }] : []
   }
+  /** A conflicted row opens the three-way merge editor (double-click / Enter / menu). */
+  const openRow = (f: FileChange) => {
+    if (f.kind !== 'conflicted' || !repoCaps(repo).conflicts3) return false
+    void openConflict(repo, f.path)
+    return true
+  }
+  const mergeItems = (fs: FileChange[]) =>
+    fs.length === 1 && fs[0].kind === 'conflicted' && repoCaps(repo).conflicts3
+      ? [{ label: t('changes.openMergeEditor'), run: () => void openConflict(repo, fs[0].path) }]
+      : []
 
   /**
    * Discard with revalidation: (1) reload the status and fingerprint the files (size, mtime,
@@ -285,6 +296,7 @@
 
   // Discard is offered only while the shown status is known to be fresh; nothing while busy.
   const unstagedMenu = (fs: FileChange[]) => [
+    ...mergeItems(fs),
     ...(busy ? [] : [{ label: t(L.stage), run: () => stage(fs) }]),
     ...(busy ? [] : resolveItems(fs)),
     ...(unsure || busy ? [] : [{ label: t('changes.discardMenu'), danger: true, run: () => discard(fs) }]),
@@ -362,6 +374,7 @@
                       selected={sel && !sel.staged ? sel.path : null}
                       onSelect={(f) => (sel = { path: f.path, staged: false })}
                       onPrimary={stage}
+                      onOpen={openRow}
                       primaryLabel={t(L.stage)}
                       primaryDisabled={busy}
                       contextItems={unstagedMenu}

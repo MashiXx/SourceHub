@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { commitBoxMode, conflictCount, operationBanner, operationOf } from './operation'
+import { commitBoxMode, commitNeedsStaged, conflictCount, operationBanner, operationOf } from './operation'
 
 const f = (kind: string) => ({ path: kind + '.txt', kind })
 
@@ -45,5 +45,13 @@ describe('operation state', () => {
     expect(commitBoxMode({ operation: 'cherry-pick' })).toBe('commit-or-continue')
     // rebase keeps each commit's own message: continue only
     expect(commitBoxMode({ operation: 'rebase' })).toBe('continue')
+  })
+
+  it('a cherry-pick / revert commit needs staged changes (else it would be empty: Skip instead)', () => {
+    expect(commitNeedsStaged({ operation: 'cherry-pick' })).toBe(true)
+    expect(commitNeedsStaged({ operation: 'revert' })).toBe(true)
+    // A merge commit with nothing staged is fine (e.g. keeping ours); no operation: normal rules.
+    expect(commitNeedsStaged({ operation: 'merge' })).toBe(false)
+    expect(commitNeedsStaged({ operation: '' })).toBe(false)
   })
 })

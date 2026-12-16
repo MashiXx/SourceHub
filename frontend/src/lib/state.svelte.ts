@@ -14,9 +14,10 @@ import { PendingEvents } from './pending-events'
 import { forgetHistory } from './views/history-store.svelte'
 import { forgetSelection } from './views/changes-store'
 import { forgetStashes } from './stash.svelte'
+import { forgetMergeEditor } from './merge-editor.svelte'
 import { operationOf } from './operation'
 
-export type View = 'changes' | 'history' | 'stash'
+export type View = 'changes' | 'history' | 'stash' | 'merge'
 
 export type OpState = TrackedOp
 
@@ -227,6 +228,7 @@ export function closeTab(id: string) {
   forgetHistory(id)
   forgetSelection(id)
   forgetStashes(id)
+  forgetMergeEditor(id)
   statusLoader.forget(id)
   forgetSignIn(id)
   authRetried.delete(id)

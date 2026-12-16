@@ -15,8 +15,8 @@ import { mockDiffs } from './dev-mock-data'
 
 const q = new URLSearchParams(location.search)
 const now = Math.floor(Date.now() / 1000)
-const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false, lineStaging: true, historyEdit: true }
-const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false, historyEdit: false }
+const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false, lineStaging: true, historyEdit: true, conflicts3: true }
+const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false, historyEdit: false, conflicts3: true }
 const SVN_ID = 'd:/work/legacy-svn'
 
 const repos: Record<string, any> = {
@@ -80,7 +80,7 @@ const stashes: Record<string, any[]> = {
 }
 const stashRefs = (id: string) => (stashes[id] ??= []).forEach((s, i) => { s.index = i; s.ref = `stash@{${i}}` })
 for (const id of Object.keys(stashes)) stashRefs(id)
-const mock = { historyCalls: [] as string[], stashStaleDone: false, tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[] }
+const mock = { historyCalls: [] as string[], stashStaleDone: false, tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[], conflictCalls: [] as any[] }
 ;(window as any).__mock = mock
 
 let theme = q.get('theme') || 'system'
@@ -184,6 +184,17 @@ function endOp(id: string, restore: boolean) {
   s.operation = ''
   s.operationStep = ''
   changed(id, true)
+}
+
+/** A conflicted path was resolved: git stages it, svn shows it modified. */
+function resolveConflictMock(id: string, path: string) {
+  const s = statuses[id]
+  if (!s?.unstaged.some((f: any) => f.path === path && f.kind === 'conflicted')) return reject('not_conflicted', { path })
+  s.unstaged = s.unstaged.filter((f: any) => !(f.path === path && f.kind === 'conflicted'))
+  if (repos[id]?.kind === 'svn') s.unstaged.unshift(fc(path, 'modified', false))
+  else s.staged.push(fc(path, 'modified', true))
+  changed(id, false)
+  return delay(undefined)
 }
 
 const App = {
@@ -483,6 +494,32 @@ const App = {
       svnAuthed = true
       return undefined
     })
+  },
+  // Three-way merge editor: every conflicted path gets the same small three-way text (two
+  // conflicts and one clean change); paths ending in ".png" are binary. Calls go to __mock.conflictCalls.
+  ConflictSides: (id: string, path: string) => {
+    const s = statuses[id]
+    if (!s?.unstaged.some((f: any) => f.path === path && f.kind === 'conflicted')) return reject('not_conflicted', { path })
+    const svn = repos[id]?.kind === 'svn'
+    const base = 'header\nalpha\nkeep 1\nkeep 2\nbeta\nkeep 3\ntail\n'
+    const ours = 'header\nalpha OURS\nkeep 1\nkeep 2\nbeta OURS\nkeep 3\ntail\n'
+    const theirs = 'HEADER\nalpha THEIRS\nkeep 1\nkeep 2\nbeta THEIRS\nkeep 3\ntail\n'
+    const binary = path.endsWith('.png')
+    return delay({
+      path, base: binary ? '' : base, ours: binary ? '' : ours, theirs: binary ? '' : theirs,
+      working: binary ? '' : 'HEADER\n<<<<<<< HEAD\nalpha OURS\n=======\nalpha THEIRS\n>>>>>>> feature\nkeep 1\nkeep 2\n<<<<<<< HEAD\nbeta OURS\n=======\nbeta THEIRS\n>>>>>>> feature\nkeep 3\ntail\n',
+      hasBase: true, hasOurs: true, hasTheirs: true, hasWorking: true, binary, workingHash: 'h-' + path,
+      operation: svn ? 'update' : (s.operation ?? ''),
+      oursLabel: svn ? 'r1287' : 'HEAD (main)', theirsLabel: svn ? 'r1289' : 'feature/diff-viewer',
+    })
+  },
+  ResolveConflict: (id: string, path: string, expected: string, content: string) => {
+    mock.conflictCalls.push({ kind: 'content', id, path, expected, content })
+    return resolveConflictMock(id, path)
+  },
+  ResolveConflictSide: (id: string, path: string, side: string, hash: string) => {
+    mock.conflictCalls.push({ kind: 'side', id, path, side, hash })
+    return resolveConflictMock(id, path)
   },
   Resolve: (id: string, paths: string[]) => {
     const s = statuses[id]

@@ -72,6 +72,8 @@ type Capabilities struct {
 	// reset, and continue/skip/abort of a stopped operation). Git only; SVN
 	// merge has its own API.
 	HistoryEdit bool `json:"historyEdit"`
+	// Conflicts3: ConflictResolver (three-way merge editor for conflicted files).
+	Conflicts3 bool `json:"conflicts3"`
 }
 
 // Resolver marks conflicted paths as resolved (SVN: keep the working file).

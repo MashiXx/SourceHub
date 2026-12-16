@@ -101,3 +101,55 @@ type HistoryEditor interface {
 	SkipOp(ctx context.Context) error
 	AbortOp(ctx context.Context) error
 }
+
+// ConflictSides are the versions of one conflicted file the three-way merge
+// editor shows. Text fields are in working-file form; they are left empty when
+// Binary is set (a side is binary, not valid UTF-8, a link/submodule or too
+// large): such files are resolved only by taking one side's whole file.
+type ConflictSides struct {
+	Path    string `json:"path"`
+	Base    string `json:"base"`
+	Ours    string `json:"ours"`
+	Theirs  string `json:"theirs"`
+	Working string `json:"working"`
+	// HasBase/HasOurs/HasTheirs: the side exists. No base: both sides added
+	// the file (add/add). A missing ours/theirs: that side deleted it
+	// (modify/delete); such conflicts are resolved by keeping or deleting the file.
+	HasBase    bool `json:"hasBase"`
+	HasOurs    bool `json:"hasOurs"`
+	HasTheirs  bool `json:"hasTheirs"`
+	HasWorking bool `json:"hasWorking"`
+	Binary     bool `json:"binary"`
+	// WorkingHash is the SHA-256 (hex) of the working file's bytes ("" when
+	// missing): ResolveSide refuses with content_changed when it changed since.
+	WorkingHash string `json:"workingHash"`
+	// Operation that produced the conflict: Git "merge", "rebase",
+	// "cherry-pick", "revert" or "" (e.g. a squash merge or stash apply);
+	// SVN "update", "switch" or "merge". The UI names the sides from it.
+	Operation string `json:"operation"`
+	// OursLabel/TheirsLabel describe the sides (ref names, commit hash and
+	// subject, revisions); the UI adds the localized role (ours/upstream/…).
+	OursLabel   string `json:"oursLabel"`
+	TheirsLabel string `json:"theirsLabel"`
+}
+
+// ConflictResolver is the three-way merge editor's backend
+// (Capabilities.Conflicts3). "ours" is Git's stage 2 / SVN's local (mine)
+// version, "theirs" Git's stage 3 / SVN's incoming version.
+type ConflictResolver interface {
+	// ConflictSides reads path's versions. A path without a conflict fails
+	// with not_conflicted; an SVN tree or property conflict with
+	// tree_conflict / property_conflict (no text to merge).
+	ConflictSides(ctx context.Context, path string) (ConflictSides, error)
+	// ResolveContent writes content as the working file (only when it still
+	// holds expectedWorking, else content_changed; atomically, mode kept,
+	// never through a linked parent directory) and marks path resolved
+	// (git add / svn resolve --accept working).
+	ResolveContent(ctx context.Context, path, expectedWorking, content string) error
+	// ResolveSide resolves path by taking one side's whole file, side "ours"
+	// or "theirs" (a side that deleted the file deletes it). expectedHash is
+	// ConflictSides.WorkingHash (content_changed when the file changed).
+	// SVN tree conflicts skip the hash check: svn resolve --accept
+	// mine-full/theirs-full decides them.
+	ResolveSide(ctx context.Context, path, side, expectedHash string) error
+}

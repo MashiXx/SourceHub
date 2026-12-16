@@ -187,6 +187,7 @@ export namespace vcs {
 	    resolve: boolean;
 	    lineStaging: boolean;
 	    historyEdit: boolean;
+	    conflicts3: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Capabilities(source);
@@ -208,6 +209,7 @@ export namespace vcs {
 	        this.resolve = source["resolve"];
 	        this.lineStaging = source["lineStaging"];
 	        this.historyEdit = source["historyEdit"];
+	        this.conflicts3 = source["conflicts3"];
 	    }
 	}
 	export class Commit {
@@ -236,6 +238,44 @@ export namespace vcs {
 	        this.subject = source["subject"];
 	        this.body = source["body"];
 	        this.refs = source["refs"];
+	    }
+	}
+	export class ConflictSides {
+	    path: string;
+	    base: string;
+	    ours: string;
+	    theirs: string;
+	    working: string;
+	    hasBase: boolean;
+	    hasOurs: boolean;
+	    hasTheirs: boolean;
+	    hasWorking: boolean;
+	    binary: boolean;
+	    workingHash: string;
+	    operation: string;
+	    oursLabel: string;
+	    theirsLabel: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ConflictSides(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.base = source["base"];
+	        this.ours = source["ours"];
+	        this.theirs = source["theirs"];
+	        this.working = source["working"];
+	        this.hasBase = source["hasBase"];
+	        this.hasOurs = source["hasOurs"];
+	        this.hasTheirs = source["hasTheirs"];
+	        this.hasWorking = source["hasWorking"];
+	        this.binary = source["binary"];
+	        this.workingHash = source["workingHash"];
+	        this.operation = source["operation"];
+	        this.oursLabel = source["oursLabel"];
+	        this.theirsLabel = source["theirsLabel"];
 	    }
 	}
 	export class DiffRequest {

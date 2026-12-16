@@ -8,7 +8,7 @@
   import { errorCode, errorParams, t, tn } from '../i18n/index.svelte'
   import { repoCaps } from '../vcs-ui'
   import { withAuthRetry } from '../auth.svelte'
-  import { commitBoxMode, conflictCount, operationOf } from '../operation'
+  import { commitBoxMode, commitNeedsStaged, conflictCount, operationOf } from '../operation'
   import { continueOp, opLabel } from '../history-edit.svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
@@ -48,9 +48,11 @@
   /** Continue (keep git's default message) instead of Commit: rebase, or an empty message. */
   const continues = $derived(mode === 'continue' || (mode === 'commit-or-continue' && message.trim() === ''))
   const canContinue = $derived(continues && conflicts === 0 && !mutation)
-  // During an operation a commit concludes it, so nothing staged is fine (e.g. "keep ours").
+  // During a merge a commit concludes it, so nothing staged is fine (e.g. "keep ours"); a
+  // cherry-pick / revert commit with nothing staged would be empty: Skip is the way then.
+  const emptyPick = $derived(commitNeedsStaged(status) && stagedCount === 0)
   const canCommit = $derived(
-    !continues && message.trim() !== '' && !mutation && (mode === 'normal' ? stagedCount > 0 || amend : conflicts === 0),
+    !continues && message.trim() !== '' && !mutation && (mode === 'normal' ? stagedCount > 0 || amend : conflicts === 0 && !emptyPick),
   )
 
   $effect(() => {
@@ -183,6 +185,8 @@
         <input type="checkbox" class="accent-[var(--button-primary)]" checked={amend} disabled={noCommits || busy} onchange={toggleAmend} />
         <span class="truncate">{t('commit.amend')}</span>
       </label>
+    {:else if !continues && emptyPick && conflicts === 0}
+      <span class="min-w-0 flex-1 truncate text-[12px] text-muted" role="status" title={t('commit.emptyPickTip', { op: opName })}>{t('commit.emptyPick')}</span>
     {:else}
       <div class="flex-1"></div>
     {/if}
@@ -191,7 +195,7 @@
       class="h-7 shrink-0 rounded-[6px] bg-primary px-4 text-[13px] font-medium text-on-primary hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-muted"
       disabled={continues ? !canContinue : !canCommit}
       onclick={commit}
-      title={continues && conflicts > 0 ? t('op.continueTip') : 'Ctrl+Enter'}
+      title={continues && conflicts > 0 ? t('op.continueTip') : !continues && emptyPick && conflicts === 0 ? t('commit.emptyPickTip', { op: opName }) : 'Ctrl+Enter'}
       >{busy
         ? t('commit.committing')
         : continues

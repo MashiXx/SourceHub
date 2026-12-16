@@ -5,7 +5,7 @@
 import { copyText } from './clipboard'
 import { api, errText, type Commit, type RepoInfo, type ResetMode } from './api'
 import { confirm } from './dialogs.svelte'
-import { t, tn, translateError } from './i18n/index.svelte'
+import { errorCode, errorParams, t, tn, translateError } from './i18n/index.svelte'
 import { conflictCount, operationOf, type OperationKind } from './operation'
 import { refuseDuringOperation, repoOperation, runMutation, ui } from './state.svelte'
 import { toast } from './toast.svelte'
@@ -50,7 +50,15 @@ async function run(repo: RepoInfo, fn: () => Promise<unknown>, failTitle: string
     })
     if (!ran || !ok) return false
   } catch (e) {
-    toast('error', failTitle, translateError(errText(e)))
+    const msg = errText(e)
+    // A squash merge has no operation for the banner: stopping on conflicts comes back as an
+    // error, but it is a stop like any other (resolve, then commit).
+    if (errorCode(msg) === 'squash_conflicts') {
+      const n = Number(errorParams(msg).count) || 0
+      toast('info', t('op.squashStopped'), tn('op.squashConflicts', n))
+      return true
+    }
+    toast('error', failTitle, translateError(msg))
     return false
   }
   const st = ui.status[repo.id]

@@ -26,6 +26,8 @@ export function Commit(arg1:string,arg2:string,arg3:boolean):Promise<void>;
 
 export function CommitFiles(arg1:string,arg2:string):Promise<Array<vcs.FileChange>>;
 
+export function ConflictSides(arg1:string,arg2:string):Promise<vcs.ConflictSides>;
+
 export function ContinueOp(arg1:string):Promise<void>;
 
 export function CreateBranch(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;
@@ -79,6 +81,10 @@ export function RenameBranch(arg1:string,arg2:string,arg3:string):Promise<void>;
 export function Reset(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function Resolve(arg1:string,arg2:Array<string>):Promise<void>;
+
+export function ResolveConflict(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
+export function ResolveConflictSide(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
 export function RestoreTabs():Promise<Array<app.RepoInfo>>;
 

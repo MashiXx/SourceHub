@@ -16,6 +16,8 @@ import { lineTargets } from './line-selection.svelte'
 import { copyText } from './clipboard'
 import { abortOp, continueOp, opLabel, skipOp } from './history-edit.svelte'
 import { operationBanner } from './operation'
+import { conflictedFiles, openConflict } from './merge-editor.svelte'
+import { mergeTargets } from './merge-targets.svelte'
 import type { LineAction } from './components/line-select'
 
 export type MenuId = 'file' | 'edit' | 'view' | 'repo' | 'window' | 'help'
@@ -161,6 +163,11 @@ const labels = () => vcsLabels(activeRepo())
 const lineTarget = () => {
   const id = repoId()
   return id && (ui.view[id] ?? 'changes') === 'changes' ? lineTargets[id] : undefined
+}
+/** The active repo's merge editor navigation, while that view is shown. */
+const mergeTarget = () => {
+  const id = repoId()
+  return id && ui.view[id] === 'merge' ? mergeTargets[id] : undefined
 }
 const canLines = (a: LineAction) => {
   const l = lineTarget()
@@ -344,6 +351,9 @@ export const commands: Command[] = [
   { id: 'repo.continueOp', group: 'repo', labelKey: 'cmd.repo.continueOp', label: opCmdLabel('cmd.repo.continueOp'), enabled: () => !!opState()?.canContinue, run: withRepo(continueOp) },
   { id: 'repo.skipOp', group: 'repo', labelKey: 'cmd.repo.skipOp', label: opCmdLabel('cmd.repo.skipOp'), enabled: () => !!opState()?.canSkip, run: withRepo(skipOp) },
   { id: 'repo.abortOp', group: 'repo', labelKey: 'cmd.repo.abortOp', label: opCmdLabel('cmd.repo.abortOp'), enabled: () => !!opState()?.canAbort, run: withRepo(abortOp) },
+  { id: 'conflict.open', group: 'repo', labelKey: 'cmd.conflict.open', enabled: () => hasRepo() && caps().conflicts3 && conflictedFiles(repoId()!).length > 0, run: withRepo((r) => openConflict(r)) },
+  { id: 'merge.nextConflict', group: 'repo', labelKey: 'cmd.merge.nextConflict', shortcut: 'F7', enabled: () => !!mergeTarget()?.count, run: () => mergeTarget()?.step(1) },
+  { id: 'merge.prevConflict', group: 'repo', labelKey: 'cmd.merge.prevConflict', shortcut: 'Shift+F7', enabled: () => !!mergeTarget()?.count, run: () => mergeTarget()?.step(-1) },
   { id: 'repo.explorer', group: 'repo', labelKey: 'cmd.repo.explorer', shortcut: 'Ctrl+Shift+E', enabled: hasRepo, run: () => repoAction('explorer') },
   { id: 'repo.terminal', group: 'repo', labelKey: 'cmd.repo.terminal', shortcut: 'Ctrl+`', enabled: hasRepo, run: () => repoAction('terminal') },
   { id: 'repo.copyPath', group: 'repo', labelKey: 'cmd.repo.copyPath', enabled: hasRepo, run: () => repoAction('copy') },
@@ -436,6 +446,7 @@ export const menus: MenuDef[] = [
       c('repo.stageAll'), c('repo.unstageAll'), c('repo.commit'), sep,
       c('diff.stageSelection'), c('diff.unstageSelection'), c('diff.discardSelection'), c('diff.nextHunk'), c('diff.prevHunk'), sep,
       c('repo.newBranch'), c('repo.newTag'), c('repo.stash'), c('repo.stashPop'), sep,
+      c('conflict.open'), c('merge.nextConflict'), c('merge.prevConflict'), sep,
       c('repo.continueOp'), c('repo.skipOp'), c('repo.abortOp'), sep,
       c('repo.cleanup'), sep,
       c('repo.explorer'), c('repo.terminal'), c('repo.copyPath'),

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 
+	"sourcehub/internal/apperr"
 	"sourcehub/internal/vcs"
 )
 
@@ -20,8 +21,15 @@ func (a *App) withHistory(id string, fn func(ctx context.Context, h vcs.HistoryE
 }
 
 // Merge merges ref into the current branch.
+// A squash merge stopped on conflicts fails with squash_conflicts (there is
+// no operation for the banner), yet the working tree changed: repo:changed is
+// emitted for it too.
 func (a *App) Merge(id, ref string, o vcs.MergeOptions) error {
-	return a.withHistory(id, func(ctx context.Context, h vcs.HistoryEditor) error { return h.Merge(ctx, ref, o) })
+	err := a.withHistory(id, func(ctx context.Context, h vcs.HistoryEditor) error { return h.Merge(ctx, ref, o) })
+	if apperr.Code(err) == "squash_conflicts" {
+		a.changed(id, true)
+	}
+	return err
 }
 
 // Rebase rebases the current branch onto onto.

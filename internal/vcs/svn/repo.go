@@ -85,7 +85,7 @@ func (r *Repo) Root() string   { return r.root }
 func (r *Repo) Capabilities() vcs.Capabilities {
 	return vcs.Capabilities{
 		Staging: true, VirtualStaging: true,
-		Fetch: true, Branches: true, Cleanup: true, Resolve: true,
+		Fetch: true, Branches: true, Cleanup: true, Resolve: true, Conflicts3: true,
 	}
 }
 

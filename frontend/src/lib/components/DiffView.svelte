@@ -171,7 +171,7 @@
   const PLAIN_TEXT_CHARS = 1_000_000
 
   const langCache = new Map<string, Promise<LanguageSupport | null>>()
-  function loadLanguage(path: string): Promise<LanguageSupport | null> {
+  export function loadLanguage(path: string): Promise<LanguageSupport | null> {
     const desc = LanguageDescription.matchFilename(languages, path.split('/').pop() ?? path)
     if (!desc) return Promise.resolve(null)
     let p = langCache.get(desc.name)
@@ -181,6 +181,10 @@
     }
     return p
   }
+
+  /** Shared with the merge editor (same look in both themes). */
+  export const diffTheme = theme
+  export const diffHighlight = highlight
 
   function baseExtensions(lang: LanguageSupport | null): Extension[] {
     return [

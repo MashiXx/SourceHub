@@ -18,6 +18,7 @@
     selected,
     onSelect,
     onPrimary,
+    onOpen,
     primaryLabel,
     contextItems,
     label,
@@ -28,6 +29,9 @@
     selected: string | null
     onSelect: (f: FileChange) => void
     onPrimary?: (fs: FileChange[]) => void
+    /** Double-click / Enter on one row opens it (e.g. a conflict in the merge editor); return
+     *  false to fall back to the primary action. */
+    onOpen?: (f: FileChange) => boolean
     primaryLabel?: string
     contextItems?: (fs: FileChange[]) => MenuItem[]
     /** Accessible name of the list (e.g. "Unstaged files"). */
@@ -120,7 +124,9 @@
       onSelect(f)
     } else if (e.key === ' ' || e.key === 'Enter') {
       e.preventDefault()
-      primary(selectedFiles())
+      const fs = selectedFiles()
+      if (e.key === 'Enter' && onOpen && fs.length === 1 && onOpen(fs[0])) return
+      primary(fs)
     } else if (e.key === 'a' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault()
       marked = new Set(paths)
@@ -260,7 +266,10 @@
         aria-label={fileAccessibleName(f, f.path === flagged ? t('fileList.problem') : undefined)}
         title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}
         onclick={(e) => click(e, i)}
-        ondblclick={() => primary(marked.has(f.path) ? selectedFiles() : [f])}
+        ondblclick={() => {
+          if (onOpen && onOpen(f)) return
+          primary(marked.has(f.path) ? selectedFiles() : [f])
+        }}
         oncontextmenu={(e) => onRowContextMenu(e, i)}
       >
         <span

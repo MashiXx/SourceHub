@@ -61,3 +61,14 @@ export function commitBoxMode(st: OpStatusLike | undefined | null): 'normal' | '
   if (!op) return 'normal'
   return op === 'rebase' ? 'continue' : 'commit-or-continue'
 }
+
+/**
+ * A commit concluding a stopped cherry-pick / revert needs staged changes: with nothing staged
+ * it would be empty (git refuses), so the box points to Skip instead. A merge commit may have
+ * nothing staged (e.g. all conflicts resolved as ours). Continue stays allowed: after a stopped
+ * commit was committed by hand only the remaining sequence is left, with nothing staged.
+ */
+export function commitNeedsStaged(st: OpStatusLike | undefined | null): boolean {
+  const op = operationOf(st)
+  return op === 'cherry-pick' || op === 'revert'
+}

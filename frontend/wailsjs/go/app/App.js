@@ -46,6 +46,10 @@ export function CommitFiles(arg1, arg2) {
   return window['go']['app']['App']['CommitFiles'](arg1, arg2);
 }
 
+export function ConflictSides(arg1, arg2) {
+  return window['go']['app']['App']['ConflictSides'](arg1, arg2);
+}
+
 export function ContinueOp(arg1) {
   return window['go']['app']['App']['ContinueOp'](arg1);
 }
@@ -152,6 +156,14 @@ export function Reset(arg1, arg2, arg3) {
 
 export function Resolve(arg1, arg2) {
   return window['go']['app']['App']['Resolve'](arg1, arg2);
+}
+
+export function ResolveConflict(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['ResolveConflict'](arg1, arg2, arg3, arg4);
+}
+
+export function ResolveConflictSide(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['ResolveConflictSide'](arg1, arg2, arg3, arg4);
 }
 
 export function RestoreTabs() {

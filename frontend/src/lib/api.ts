@@ -14,6 +14,8 @@ export type Branch = vcs.Branch
 export type Stash = vcs.Stash
 export type DiffRequest = vcs.DiffRequest
 export type FileDiff = vcs.FileDiff
+export type ConflictSides = vcs.ConflictSides
+export type ConflictSide = 'ours' | 'theirs'
 export type ChangeKind =
   | 'modified' | 'added' | 'deleted' | 'renamed' | 'copied' | 'typechange' | 'untracked' | 'conflicted'
 
@@ -107,6 +109,12 @@ export const api = {
   continueOp: (id: string) => App.ContinueOp(id),
   skipOp: (id: string) => App.SkipOp(id),
   abortOp: (id: string) => App.AbortOp(id),
+  // Three-way merge editor (Git + SVN; caps.conflicts3).
+  conflictSides: (id: string, path: string) => App.ConflictSides(id, path),
+  /** Write the merged text and mark the file resolved, unless the working file no longer holds `expectedWorking` (content_changed). */
+  resolveConflict: (id: string, path: string, expectedWorking: string, content: string) => App.ResolveConflict(id, path, expectedWorking, content),
+  /** Take one side's whole file (also binary; a side that deleted the file deletes it); `expectedHash` = sides.workingHash. */
+  resolveConflictSide: (id: string, path: string, side: ConflictSide, expectedHash: string) => App.ResolveConflictSide(id, path, side, expectedHash),
   startFetch: (id: string) => App.StartFetch(id),
   startPull: (id: string, rebase: boolean) => App.StartPull(id, rebase),
   startPush: (id: string, forceWithLease: boolean) => App.StartPush(id, forceWithLease),

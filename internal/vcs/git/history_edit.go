@@ -211,7 +211,18 @@ func (r *Repo) Merge(ctx context.Context, ref string, o vcs.MergeOptions) error 
 		// The name (not the hash) so the message reads "Merge branch 'x'".
 		args = append(args, ref)
 		if _, err := r.runEdit(ctx, args...); err != nil {
-			return r.stopped(ctx, err, "merge_would_overwrite")
+			if err := r.stopped(ctx, err, "merge_would_overwrite"); err != nil || !o.Squash {
+				return err
+			}
+			// A squash merge leaves no MERGE_HEAD (no operation for the
+			// banner): stopping on conflicts must not read as success.
+			n, cerr := r.countConflicts(ctx)
+			if cerr != nil {
+				return cerr
+			}
+			if n > 0 {
+				return apperr.New("squash_conflicts", "count", n)
+			}
 		}
 		return nil
 	})
@@ -352,6 +363,11 @@ func (r *Repo) opCommand(ctx context.Context, action, noneCode string) error {
 			}
 		}
 		msg := errText(err)
+		// A cherry-pick/revert whose stopped commit was committed by hand:
+		// only the sequencer is left and git has nothing to skip.
+		if action == "skip" && strings.Contains(msg, "nothing to skip") {
+			return apperr.Wrap("nothing_to_skip", err)
+		}
 		if strings.Contains(msg, "nothing to commit") || strings.Contains(msg, "nothing added to commit") ||
 			strings.Contains(msg, "is now empty") || strings.Contains(msg, "no changes") {
 			return apperr.Wrap("op_empty_commit", err)

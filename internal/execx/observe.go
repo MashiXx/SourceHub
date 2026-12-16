@@ -7,7 +7,25 @@ import (
 	"os/exec"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 )
+
+// MaxObservedLine caps the bytes of one reported line; longer lines are cut
+// on a rune boundary and end with "…" (a binary blob or a huge line must not
+// become a megabyte console entry).
+const MaxObservedLine = 4096
+
+// truncateLine applies MaxObservedLine.
+func truncateLine(s string) string {
+	if len(s) <= MaxObservedLine {
+		return s
+	}
+	cut := MaxObservedLine
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
+}
 
 // ProcEvent is one thing that happened to a process run by a Runner, as seen
 // by the observer (see SetObserver).
@@ -104,7 +122,7 @@ func (p *procObs) wantsOutput() bool { return p != nil && p.output }
 // line reports one output line ("out" or "err").
 func (p *procObs) line(kind, s string) {
 	if p.wantsOutput() {
-		p.fn(ProcEvent{Proc: p.id, Kind: kind, Line: s, User: p.user})
+		p.fn(ProcEvent{Proc: p.id, Kind: kind, Line: truncateLine(s), User: p.user})
 	}
 }
 
@@ -122,7 +140,8 @@ func (p *procObs) tee(w io.Writer, kind string) (io.Writer, func()) {
 	if !p.wantsOutput() {
 		return w, func() {}
 	}
-	lw := &lineWriter{onLine: p.lineFunc(kind)}
+	// limit: bytes past the cap are discarded until the next line break.
+	lw := &lineWriter{onLine: p.lineFunc(kind), limit: MaxObservedLine + 1}
 	return io.MultiWriter(w, lw), lw.flush
 }
 
@@ -142,15 +161,4 @@ func (p *procObs) exit(cmd *exec.Cmd, err error) {
 		code = cmd.ProcessState.ExitCode()
 	}
 	p.fn(ProcEvent{Proc: p.id, Kind: "exit", Code: code, Millis: time.Since(p.started).Milliseconds(), User: p.user})
-}
-
-// combine calls both line callbacks (either may be nil).
-func combine(a, b func(string)) func(string) {
-	switch {
-	case a == nil:
-		return b
-	case b == nil:
-		return a
-	}
-	return func(s string) { a(s); b(s) }
 }

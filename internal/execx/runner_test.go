@@ -35,6 +35,10 @@ func TestHelperProcess(t *testing.T) {
 	case "two-lines-exit3":
 		fmt.Fprint(os.Stdout, "one\ntwo\n")
 		os.Exit(3)
+	case "huge-line":
+		big := strings.Repeat("é", 1536*1024) // 3 MB, no newline until the end
+		fmt.Fprint(os.Stdout, big+"\nafter\n")
+		os.Exit(0)
 	case "read-stdin":
 		b, _ := io.ReadAll(os.Stdin)
 		fmt.Fprintf(os.Stdout, "read %d bytes\n", len(b))

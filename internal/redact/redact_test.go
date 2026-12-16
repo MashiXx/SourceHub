@@ -79,3 +79,32 @@ func TestArgs(t *testing.T) {
 		t.Errorf("--password-from-stdin swallowed the next arg: %q", got)
 	}
 }
+
+func TestTextPasswordAssignment(t *testing.T) {
+	for _, s := range []string{"password=gh0_tok", "Password = gh0_tok", "PASSWORD=gh0_tok\n", "servers:global:http-proxy-password=gh0_tok"} {
+		if got := Text(s); strings.Contains(got, "gh0_tok") {
+			t.Errorf("Text(%q) = %q", s, got)
+		}
+	}
+	if s := "username=me"; Text(s) != s {
+		t.Errorf("username changed: %q", Text(s))
+	}
+}
+
+func TestArgsConfigOptionPassword(t *testing.T) {
+	in := []string{"--config-option", "servers:global:http-proxy-password=X1", "--config-option=servers:global:http-proxy-password=X2",
+		"--config-option", "servers:global:http-proxy-host=proxy", "--config-option=config:auth:password-stores=", "-c", "credential.password=X3"}
+	out := Args(in)
+	j := strings.Join(out, " ")
+	for _, s := range []string{"X1", "X2", "X3"} {
+		if strings.Contains(j, s) {
+			t.Errorf("Args leaked %q: %q", s, j)
+		}
+	}
+	if out[4] != "servers:global:http-proxy-host=proxy" {
+		t.Errorf("non-secret option changed: %q", out[4])
+	}
+	if out[1] != "servers:global:http-proxy-password="+Mask {
+		t.Errorf("got %q", out[1])
+	}
+}

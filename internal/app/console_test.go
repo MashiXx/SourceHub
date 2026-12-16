@@ -327,3 +327,61 @@ func TestConsoleRepoIDByRoot(t *testing.T) {
 		t.Fatalf("cmd text = %q, want %q", h[0].Text, want)
 	}
 }
+
+func TestConsoleNeverRecordsCredentialOutput(t *testing.T) {
+	for _, c := range []struct {
+		bin  string
+		args []string
+	}{
+		{"git", []string{"credential", "fill"}},
+		{"git", []string{"-c", "x=y", "credential", "approve"}},
+		{"git", []string{"credential-manager", "get"}},
+		{"svn", []string{"auth", "--show-passwords"}},
+		{"svn", []string{"--non-interactive", "auth"}},
+	} {
+		if consoleWants(c.bin, c.args, true) {
+			t.Errorf("consoleWants(%q, %q, user) = true", c.bin, c.args)
+		}
+	}
+	c := newConsole(func([]ConsoleLine) {}, noRepo, newFakeClock())
+	feedProc(c, 1, "git", []string{"credential", "fill"}, "", true, []string{"protocol=https", "password=T0K"}, []string{"pw T0K"}, 0)
+	var kinds []string
+	for _, l := range c.history() {
+		kinds = append(kinds, l.Kind)
+		if strings.Contains(l.Text, "T0K") {
+			t.Fatalf("credential output recorded: %+v", l)
+		}
+	}
+	if strings.Join(kinds, ",") != "cmd,exit" {
+		t.Fatalf("kinds = %v", kinds)
+	}
+}
+
+func TestConsoleLargeDrainIsLinearAndKeepsTail(t *testing.T) {
+	rec := &emitRecorder{}
+	c := newConsole(rec.emit, noRepo, newFakeClock())
+	const n = consoleMaxPending - 1 // stay below the pending cap: nothing dropped
+	c.observe(execx.ProcEvent{Proc: 1, Kind: "start", Bin: "git", Args: []string{"log"}, User: true})
+	for i := 0; i < n; i++ {
+		c.observe(execx.ProcEvent{Proc: 1, Kind: "out", Line: fmt.Sprintf("l%d", i), User: true})
+	}
+	start := time.Now()
+	out := c.takeOutbox()
+	h := c.history()
+	if d := time.Since(start); d > 400*time.Millisecond { // quadratic trimming took ~0.9 s here
+		t.Fatalf("drain of %d lines took %v", n, d)
+	}
+	for _, got := range [][]ConsoleLine{out, h} {
+		if len(got) != consoleRingSize {
+			t.Fatalf("len = %d", len(got))
+		}
+		if got[0].Text != fmt.Sprintf("l%d", n-consoleRingSize) || got[len(got)-1].Text != fmt.Sprintf("l%d", n-1) {
+			t.Fatalf("ends = %q .. %q", got[0].Text, got[len(got)-1].Text)
+		}
+		for i := 1; i < len(got); i++ {
+			if got[i].Seq != got[i-1].Seq+1 {
+				t.Fatalf("order broken at %d", i)
+			}
+		}
+	}
+}

@@ -139,8 +139,26 @@ func newConsole(emit func([]ConsoleLine), resolve func(dir string) (string, stri
 // consoleWants is the execx output filter: background read commands (status,
 // log… run on refresh) report only start/exit, so they cannot evict the
 // output of an update or pull from the ring.
+// Credential helpers (git credential…, svn auth) never report output: it
+// carries passwords in clear (password=…).
 func consoleWants(bin string, args []string, user bool) bool {
+	if secretCommand(bin, args) {
+		return false
+	}
 	return user || classifyCommand(bin, args) != "read"
+}
+
+// secretCommand reports commands whose output holds credentials.
+func secretCommand(bin string, args []string) bool {
+	switch strings.ToLower(binName(bin)) {
+	case "git":
+		sub, _ := gitSub(args)
+		return sub == "credential" || strings.HasPrefix(sub, "credential-")
+	case "svn":
+		sub, _ := svnSub(args)
+		return sub == "auth"
+	}
+	return false
 }
 
 // observe is the execx observer. It never blocks on I/O.
@@ -194,6 +212,7 @@ func (c *console) drainLocked() {
 			c.addLocked(line)
 		}
 	}
+	c.trimOutboxLocked()
 }
 
 // lineFor turns one event into a console line (ok=false: not recorded).
@@ -202,7 +221,7 @@ func (c *console) lineFor(p pendingEvent) (ConsoleLine, bool) {
 	if ev.Kind == "start" {
 		id, root := c.resolve(ev.Dir)
 		cls := classifyCommand(ev.Bin, ev.Args)
-		c.procs[ev.Proc] = &consoleProc{repoID: id, class: cls, user: ev.User, keep: ev.User || cls != "read"}
+		c.procs[ev.Proc] = &consoleProc{repoID: id, class: cls, user: ev.User, keep: consoleWants(ev.Bin, ev.Args, ev.User)}
 		return ConsoleLine{Proc: ev.Proc, RepoID: id, Kind: "cmd", Text: commandText(ev.Bin, ev.Args, root),
 			Class: cls, User: ev.User, Time: p.at}, true
 	}
@@ -240,12 +259,18 @@ func (c *console) addLocked(line ConsoleLine) {
 		c.ring[c.head] = line
 		c.head = (c.head + 1) % consoleRingSize
 	}
-	if len(c.outbox) >= consoleRingSize {
-		// Older unsent lines have left the ring too; the frontend keeps no more.
-		n := copy(c.outbox, c.outbox[len(c.outbox)-consoleRingSize+1:])
+	c.outbox = append(c.outbox, line)
+}
+
+// trimOutboxLocked keeps the newest consoleRingSize unsent lines (older ones
+// have left the ring too; the frontend keeps no more). Called once per drain
+// so a large drain stays linear; dmu held.
+func (c *console) trimOutboxLocked() {
+	if extra := len(c.outbox) - consoleRingSize; extra > 0 {
+		n := copy(c.outbox, c.outbox[extra:])
+		clear(c.outbox[n:])
 		c.outbox = c.outbox[:n]
 	}
-	c.outbox = append(c.outbox, line)
 }
 
 // history drains pending events and returns the ring, oldest first.
@@ -396,7 +421,8 @@ func firstPositional(args []string) string {
 	return ""
 }
 
-func classifyGit(args []string) string {
+// gitSub returns the git subcommand after the global options, and its arguments.
+func gitSub(args []string) (string, []string) {
 	i := 0
 	for i < len(args) && strings.HasPrefix(args[i], "-") {
 		if gitValueOpts[args[i]] {
@@ -405,9 +431,13 @@ func classifyGit(args []string) string {
 		i++
 	}
 	if i >= len(args) {
-		return "read"
+		return "", nil
 	}
-	sub, rest := args[i], args[i+1:]
+	return args[i], args[i+1:]
+}
+
+func classifyGit(args []string) string {
+	sub, rest := gitSub(args)
 	switch sub {
 	case "fetch", "pull", "push", "clone", "ls-remote":
 		return "network"
@@ -500,9 +530,8 @@ var svnWrite = map[string]bool{
 	"upgrade": true, "relocate": true, "patch": true,
 }
 
-func classifySVN(args []string) string {
-	sub := ""
-	var rest []string
+// svnSub returns the svn subcommand (first non-option) and every other argument.
+func svnSub(args []string) (string, []string) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if strings.HasPrefix(a, "-") {
@@ -511,9 +540,13 @@ func classifySVN(args []string) string {
 			}
 			continue
 		}
-		sub, rest = a, append(append([]string(nil), args[:i]...), args[i+1:]...)
-		break
+		return a, append(append([]string(nil), args[:i]...), args[i+1:]...)
 	}
+	return "", nil
+}
+
+func classifySVN(args []string) string {
+	sub, rest := svnSub(args)
 	if sub == "" {
 		return "read"
 	}

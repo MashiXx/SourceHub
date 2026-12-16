@@ -146,20 +146,24 @@ func (r Runner) Stream(ctx context.Context, dir string, onLine func(string), arg
 	obs := observeStart(ctx, r.Bin, dir, args)
 	errTail := &tail{n: tailLines}
 	outTail := &tail{n: tailLines}
-	errW := &lineWriter{onLine: combine(func(line string) {
+	errW := &lineWriter{onLine: func(line string) {
 		errTail.add(line)
 		if onLine != nil {
 			onLine(line)
 		}
-	}, obs.lineFunc("out"))}
-	outW := &lineWriter{onLine: combine(outTail.add, obs.lineFunc("out"))}
+	}}
+	outW := &lineWriter{onLine: outTail.add}
 	// Writers (not StderrPipe) so os/exec copies in its own goroutines and
 	// WaitDelay can stop the copy if a grandchild holds the pipe open.
-	cmd.Stderr = errW
-	cmd.Stdout = outW
+	// The observer splits its own (length-capped) copy of each stream.
+	var obsErrFlush, obsOutFlush func()
+	cmd.Stderr, obsErrFlush = obs.tee(errW, "out")
+	cmd.Stdout, obsOutFlush = obs.tee(outW, "out")
 	err := runCmd(cmd, tree)
 	errW.flush()
 	outW.flush()
+	obsErrFlush()
+	obsOutFlush()
 	obs.exit(cmd, err)
 	if err != nil {
 		return r.wrap(ctx, args, err, errTail.String(), outTail.String())
@@ -183,18 +187,21 @@ func (r Runner) StreamStdoutInput(ctx context.Context, dir string, stdin []byte,
 	}
 	errTail := &tail{n: tailLines}
 	outTail := &tail{n: tailLines}
-	outW := &lineWriter{onLine: combine(func(line string) {
+	outW := &lineWriter{onLine: func(line string) {
 		outTail.add(line)
 		if onLine != nil {
 			onLine(line)
 		}
-	}, obs.lineFunc("out"))}
-	errW := &lineWriter{onLine: combine(errTail.add, obs.lineFunc("err"))}
-	cmd.Stdout = outW
-	cmd.Stderr = errW
+	}}
+	errW := &lineWriter{onLine: errTail.add}
+	var obsOutFlush, obsErrFlush func()
+	cmd.Stdout, obsOutFlush = obs.tee(outW, "out")
+	cmd.Stderr, obsErrFlush = obs.tee(errW, "err")
 	err := runCmd(cmd, tree)
 	outW.flush()
 	errW.flush()
+	obsOutFlush()
+	obsErrFlush()
 	obs.exit(cmd, err)
 	if err != nil {
 		return r.wrap(ctx, args, err, errTail.String(), outTail.String())
@@ -215,9 +222,22 @@ func (r Runner) wrap(ctx context.Context, args []string, err error, stderr, stdo
 
 // lineWriter splits written bytes on \r or \n and calls onLine for each
 // non-empty line. Not safe for concurrent Write (os/exec uses one goroutine per stream).
+// limit > 0 keeps at most limit bytes of a line and drops the rest of it
+// (the observer truncates the kept part); 0 flushes every maxLine bytes.
 type lineWriter struct {
 	onLine func(string)
 	buf    []byte
+	limit  int
+}
+
+// keep appends p to the line buffer, honouring limit.
+func (w *lineWriter) keep(p []byte) {
+	if w.limit > 0 {
+		if room := w.limit - len(w.buf); room < len(p) {
+			p = p[:max(room, 0)]
+		}
+	}
+	w.buf = append(w.buf, p...)
 }
 
 const maxLine = 1024 * 1024
@@ -227,13 +247,13 @@ func (w *lineWriter) Write(p []byte) (int, error) {
 	for len(p) > 0 {
 		i := bytes.IndexAny(p, "\r\n")
 		if i < 0 {
-			w.buf = append(w.buf, p...)
-			if len(w.buf) >= maxLine {
+			w.keep(p)
+			if w.limit == 0 && len(w.buf) >= maxLine {
 				w.flush()
 			}
 			break
 		}
-		w.buf = append(w.buf, p[:i]...)
+		w.keep(p[:i])
 		w.flush()
 		p = p[i+1:]
 	}

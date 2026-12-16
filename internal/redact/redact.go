@@ -36,10 +36,12 @@ var (
 	// of the authority (a password may contain '@').
 	urlUserinfoRe = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^\s/?#'"]*@`)
 	// cheap gate: does the text mention anything else we mask?
-	secretHintRe = regexp.MustCompile(`(?i)authorization|extraheader|--password|bearer|gh[pousr]_|github_pat_`)
+	secretHintRe = regexp.MustCompile(`(?i)authorization|extraheader|password|bearer|gh[pousr]_|github_pat_`)
 	authHeaderRe = regexp.MustCompile(`(?i)(authorization\s*:\s*)[^\r\n]*`)
 	extraHdrRe   = regexp.MustCompile(`(?i)(extraheader\s*=\s*)[^\r\n]*`)
 	passwordRe   = regexp.MustCompile(`(?i)(--password(?:=|\s+))("[^"]*"|'[^']*'|\S+)`)
+	// password=<value> as printed by `git credential fill`, or any *password= key.
+	passAssignRe = regexp.MustCompile(`(?i)(password\s*=\s*)[^\s&;'"]+`)
 	bearerRe     = regexp.MustCompile(`(?i)(\bbearer\s+)[^\s"']+`)
 	ghTokenRe    = regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})`)
 )
@@ -57,6 +59,7 @@ func Text(s string) string {
 	s = extraHdrRe.ReplaceAllString(s, "${1}"+Mask)
 	s = authHeaderRe.ReplaceAllString(s, "${1}"+Mask)
 	s = passwordRe.ReplaceAllString(s, "${1}"+Mask)
+	s = passAssignRe.ReplaceAllString(s, "${1}"+Mask)
 	s = bearerRe.ReplaceAllString(s, "${1}"+Mask)
 	s = ghTokenRe.ReplaceAllString(s, Mask)
 	return s
@@ -88,9 +91,28 @@ func Args(args []string) []string {
 			out[i] = k + "=" + Mask
 			continue
 		}
+		if k, ok := passwordKey(a); ok {
+			out[i] = k + "=" + Mask
+			continue
+		}
 		out[i] = Text(a)
 	}
 	return out
+}
+
+// passwordKey reports whether a assigns a value to a key containing
+// "password" — svn --config-option [--config-option=]FILE:SECTION:…password=V,
+// git -c …password=V — and returns everything before the value's '='.
+func passwordKey(a string) (string, bool) {
+	i := strings.Index(strings.ToLower(a), "password")
+	if i < 0 {
+		return "", false
+	}
+	j := strings.IndexByte(a[i:], '=')
+	if j < 0 {
+		return "", false
+	}
+	return a[:i+j], true
 }
 
 // extraHeaderKey reports whether a is a git config assignment of

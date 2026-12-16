@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
 )
 
 // recordObserver installs an observer for the test and returns its events.
@@ -92,7 +93,16 @@ func TestObserverStreamKinds(t *testing.T) {
 	for _, e := range procEvents(all, "marker-c") {
 		c = append(c, e.Kind+":"+e.Line)
 	}
-	if got := strings.Join(b, "|"); got != "start:|out:U  x.txt|out:A  y.txt|err:warn|exit:" {
+	// stdout and stderr are copied by separate goroutines: order is only kept per stream.
+	var bOut, bErr []string
+	for _, l := range b {
+		if strings.HasPrefix(l, "err:") {
+			bErr = append(bErr, l)
+		} else {
+			bOut = append(bOut, l)
+		}
+	}
+	if got := strings.Join(bOut, "|") + "/" + strings.Join(bErr, "|"); got != "start:|out:U  x.txt|out:A  y.txt|exit:/err:warn" {
 		t.Errorf("StreamStdout events = %q", got)
 	}
 	if got := strings.Join(c, "|"); got != "start:|out:a|out:b|out:c|exit:" {
@@ -158,5 +168,47 @@ func TestUserContext(t *testing.T) {
 	defer cancel()
 	if !IsUser(ctx) {
 		t.Fatal("derived ctx lost the user flag")
+	}
+}
+
+func TestObserverCapsLongLines(t *testing.T) {
+	get := recordObserver(t, nil)
+	// One 3 MB line without a newline on stdout (Run), and one long progress line (Stream).
+	if _, err := helper("huge-line").Run(context.Background(), "", "-test.run=TestHelperProcess", "marker-h"); err != nil {
+		t.Fatal(err)
+	}
+	if err := helper("huge-line").StreamStdout(context.Background(), "", nil, "-test.run=TestHelperProcess", "marker-i"); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []string{"marker-h", "marker-i"} {
+		var lines []string
+		for _, e := range procEvents(get(), m) {
+			if e.Kind == "out" {
+				lines = append(lines, e.Line)
+			}
+		}
+		if len(lines) != 2 {
+			t.Fatalf("%s: %d out lines", m, len(lines))
+		}
+		if len(lines[0]) > MaxObservedLine+len("…") || !strings.HasSuffix(lines[0], "…") || !strings.HasPrefix(lines[0], "éé") {
+			t.Fatalf("%s: long line len %d suffix %q", m, len(lines[0]), lines[0][len(lines[0])-8:])
+		}
+		if !utf8.ValidString(lines[0]) {
+			t.Fatalf("%s: truncated mid-rune", m)
+		}
+		if lines[1] != "after" {
+			t.Fatalf("%s: second line = %q", m, lines[1])
+		}
+	}
+}
+
+func TestTruncateLine(t *testing.T) {
+	if s := truncateLine("short"); s != "short" {
+		t.Fatal(s)
+	}
+	long := strings.Repeat("ệ", MaxObservedLine) // 3 bytes each
+	got := truncateLine(long)
+	if !utf8.ValidString(got) || len(got) > MaxObservedLine+len("…") || !strings.HasSuffix(got, "…") {
+		t.Fatalf("len %d", len(got))
 	}
 }

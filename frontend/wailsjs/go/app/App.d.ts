@@ -92,6 +92,16 @@ export function StartPull(arg1:string,arg2:boolean):Promise<string>;
 
 export function StartPush(arg1:string,arg2:boolean):Promise<string>;
 
+export function StashApply(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;
+
+export function StashDrop(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function StashFiles(arg1:string,arg2:string):Promise<Array<vcs.FileChange>>;
+
+export function StashList(arg1:string):Promise<Array<vcs.Stash>>;
+
+export function StashSave(arg1:string,arg2:string,arg3:boolean,arg4:boolean):Promise<void>;
+
 export function Status(arg1:string):Promise<vcs.Status>;
 
 export function Unstage(arg1:string,arg2:Array<string>):Promise<void>;

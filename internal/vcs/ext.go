@@ -39,3 +39,32 @@ type LineStager interface {
 	// temporary file in the same directory and renamed into place).
 	SetWorkingContent(ctx context.Context, path, expectedWorking, content string) error
 }
+
+// Stash is one entry of the Git stash stack. Hash identifies it stably:
+// Ref ("stash@{n}") shifts whenever an entry above it is dropped or popped.
+type Stash struct {
+	Ref     string `json:"ref"`
+	Index   int    `json:"index"`
+	Hash    string `json:"hash"`
+	Message string `json:"message"`
+	Branch  string `json:"branch"`
+	Time    int64  `json:"time"`
+}
+
+// Stasher is implemented by backends with a stash (Git; Capabilities.Stash).
+// StashApply/StashDrop take the entry's Hash as seen by the UI and, inside the
+// write queue job, refuse with code content_changed when ref no longer points
+// at it, so a stale list never acts on a different stash.
+type Stasher interface {
+	StashList(ctx context.Context) ([]Stash, error)
+	// StashSave stashes tracked changes (plus untracked files when
+	// includeUntracked). Fails with stash_no_commits on an unborn branch and
+	// stash_nothing when there is nothing to save.
+	StashSave(ctx context.Context, message string, includeUntracked, keepIndex bool) error
+	// StashApply applies (and with pop removes) the stash. A conflicting
+	// apply fails with stash_conflict and the stash is kept.
+	StashApply(ctx context.Context, ref, hash string, pop bool) error
+	StashDrop(ctx context.Context, ref, hash string) error
+	// StashFiles lists the files a stash changes, untracked ones included.
+	StashFiles(ctx context.Context, ref string) ([]FileChange, error)
+}

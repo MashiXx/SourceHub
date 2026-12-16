@@ -45,6 +45,10 @@ export const errorMessages: { vi: Record<string, string>; en: Record<string, str
     'err.log_parse': 'Không đọc được lịch sử commit ({fields} trường)',
     'err.log_bad_time': 'Thời gian commit không hợp lệ: {value}',
     'err.commit_not_found': 'Không tìm thấy commit {hash}',
+    'err.stash_no_commits': 'Chưa có commit nào nên chưa stash được — hãy commit trước',
+    'err.stash_nothing': 'Không có thay đổi nào để stash',
+    'err.stash_conflict': 'Có xung đột khi áp dụng stash — stash vẫn được giữ lại',
+    'err.stash_changed': 'Danh sách stash đã thay đổi — hãy xem lại rồi thử lại',
     'err.not_implemented': 'Chưa hỗ trợ',
 
     // remotes
@@ -128,6 +132,10 @@ export const errorMessages: { vi: Record<string, string>; en: Record<string, str
     'err.log_parse': "Couldn't read the commit history ({fields} fields)",
     'err.log_bad_time': 'Invalid commit time: {value}',
     'err.commit_not_found': 'Commit not found: {hash}',
+    'err.stash_no_commits': 'There are no commits yet, so nothing can be stashed — commit first',
+    'err.stash_nothing': 'No changes to stash',
+    'err.stash_conflict': 'Applying the stash caused conflicts — the stash was kept',
+    'err.stash_changed': 'The stash list changed — review it and try again',
     'err.not_implemented': 'Not supported yet',
 
     // remotes

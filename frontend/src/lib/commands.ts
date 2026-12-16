@@ -11,6 +11,7 @@ import { pullMode } from './pull-mode.svelte'
 import { toast } from './toast.svelte'
 import { hasPullModes, repoCaps, vcsLabels } from './vcs-ui'
 import { openRefDialog } from './ref-actions.svelte'
+import { applyStash, openStashDialog, stashState } from './stash.svelte'
 import { lineTargets } from './line-selection.svelte'
 import type { LineAction } from './components/line-select'
 
@@ -323,6 +324,11 @@ export const commands: Command[] = [
   { id: 'diff.prevHunk', group: 'repo', labelKey: 'cmd.diff.prevHunk', shortcut: '[', scope: 'diff', enabled: () => !!lineTarget()?.hunks, run: () => lineTarget()?.step(-1) },
   { id: 'repo.newBranch', group: 'repo', labelKey: 'cmd.repo.newBranch', enabled: () => hasRepo() && noMutation() && caps().branchOps, run: () => { const id = repoId(); if (id) openRefDialog({ repoId: id, mode: 'branch', target: '' }) } },
   { id: 'repo.newTag', group: 'repo', labelKey: 'cmd.repo.newTag', enabled: () => hasRepo() && noMutation() && caps().tags, run: () => { const id = repoId(); if (id) openRefDialog({ repoId: id, mode: 'tag', target: '' }) } },
+  { id: 'repo.stash', group: 'repo', labelKey: 'cmd.repo.stash', enabled: () => hasRepo() && noMutation() && caps().stash, run: () => { const id = repoId(); if (id) openStashDialog(id) } },
+  {
+    id: 'repo.stashPop', group: 'repo', labelKey: 'cmd.repo.stashPop', enabled: () => hasRepo() && noMutation() && caps().stash && !!stashState.list[repoId()!]?.length,
+    run: () => { const r = activeRepo(); const s = r && stashState.list[r.id]?.[0]; if (r && s) void applyStash(r, s, true) },
+  },
   { id: 'repo.explorer', group: 'repo', labelKey: 'cmd.repo.explorer', shortcut: 'Ctrl+Shift+E', enabled: hasRepo, run: () => repoAction('explorer') },
   { id: 'repo.terminal', group: 'repo', labelKey: 'cmd.repo.terminal', shortcut: 'Ctrl+`', enabled: hasRepo, run: () => repoAction('terminal') },
   { id: 'repo.copyPath', group: 'repo', labelKey: 'cmd.repo.copyPath', enabled: hasRepo, run: () => repoAction('copy') },
@@ -414,7 +420,7 @@ export const menus: MenuDef[] = [
       c('repo.fetch'), c('repo.pull'), c('repo.push'), sep,
       c('repo.stageAll'), c('repo.unstageAll'), c('repo.commit'), sep,
       c('diff.stageSelection'), c('diff.unstageSelection'), c('diff.discardSelection'), c('diff.nextHunk'), c('diff.prevHunk'), sep,
-      c('repo.newBranch'), c('repo.newTag'), sep,
+      c('repo.newBranch'), c('repo.newTag'), c('repo.stash'), c('repo.stashPop'), sep,
       c('repo.cleanup'), sep,
       c('repo.explorer'), c('repo.terminal'), c('repo.copyPath'),
     ],

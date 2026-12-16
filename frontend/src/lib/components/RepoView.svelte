@@ -7,12 +7,13 @@
   import SplitPane from './SplitPane.svelte'
   import LocalChanges from '../views/LocalChanges.svelte'
   import History from '../views/History.svelte'
+  import StashView from '../views/StashView.svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
 
   const view = $derived(ui.view[repo.id] ?? 'changes')
   // Mount each view on first visit, then keep it alive (hidden) so selection/scroll survive switches.
-  let seen = $state({ changes: false, history: false })
+  let seen = $state({ changes: false, history: false, stash: false })
   $effect(() => {
     if (!seen[view]) seen[view] = true
   })
@@ -33,6 +34,9 @@
           {/if}
           {#if seen.history || view === 'history'}
             <div class="fade-in absolute inset-0 {view === 'history' ? '' : 'hidden'}"><History {repo} /></div>
+          {/if}
+          {#if seen.stash || view === 'stash'}
+            <div class="fade-in absolute inset-0 {view === 'stash' ? '' : 'hidden'}"><StashView {repo} /></div>
           {/if}
         </main>
       {/snippet}

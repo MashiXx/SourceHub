@@ -178,6 +178,26 @@ export function StartPush(arg1, arg2) {
   return window['go']['app']['App']['StartPush'](arg1, arg2);
 }
 
+export function StashApply(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['StashApply'](arg1, arg2, arg3, arg4);
+}
+
+export function StashDrop(arg1, arg2, arg3) {
+  return window['go']['app']['App']['StashDrop'](arg1, arg2, arg3);
+}
+
+export function StashFiles(arg1, arg2) {
+  return window['go']['app']['App']['StashFiles'](arg1, arg2);
+}
+
+export function StashList(arg1) {
+  return window['go']['app']['App']['StashList'](arg1);
+}
+
+export function StashSave(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['StashSave'](arg1, arg2, arg3, arg4);
+}
+
 export function Status(arg1) {
   return window['go']['app']['App']['Status'](arg1);
 }

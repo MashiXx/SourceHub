@@ -52,6 +52,11 @@ func (r *Repo) FileDiff(ctx context.Context, req vcs.DiffRequest) (vcs.FileDiff,
 	case req.Commit != "":
 		oldSide = diffSide{rev: req.Commit + "^", path: oldPath}
 		newSide = diffSide{rev: req.Commit, path: path}
+		if stashRefRe.MatchString(req.Commit) && r.stashHasUntracked(ctx, req.Commit, path) {
+			// An untracked file lives only in the stash's third parent.
+			oldSide = diffSide{none: true}
+			newSide = diffSide{rev: req.Commit + "^3", path: path}
+		}
 	case req.Staged:
 		oldSide = diffSide{rev: "HEAD", path: oldPath}
 		newSide = diffSide{index: true, path: path}
@@ -97,6 +102,12 @@ func (r *Repo) FileDiff(ctx context.Context, req vcs.DiffRequest) (vcs.FileDiff,
 	res.Old = string(oldData)
 	res.New = string(newData)
 	return res, nil
+}
+
+// stashHasUntracked reports whether path is stored in stash's untracked-files commit (^3).
+func (r *Repo) stashHasUntracked(ctx context.Context, stash, path string) bool {
+	out, err := r.read(ctx, "--literal-pathspecs", "ls-tree", "-z", "--full-tree", "--name-only", "--end-of-options", stash+"^3^{tree}", "--", path)
+	return err == nil && strings.TrimRight(string(out), "\x00") == path
 }
 
 // verifyCommit fails unless rev names an existing commit.
@@ -214,6 +225,9 @@ func (r *Repo) sideSize(ctx context.Context, s *diffSide) (int64, error) {
 			return 0, nil
 		}
 		return fi.Size(), nil
+	}
+	if s.none { // pre-marked absent (e.g. old side of a stashed untracked file)
+		return 0, nil
 	}
 	if err := r.resolveSide(ctx, s); err != nil || s.none {
 		return 0, err

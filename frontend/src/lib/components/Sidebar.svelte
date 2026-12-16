@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { ChevronRight, Cloud, FileDiff, Folder, GitBranch, History, Tag } from '@lucide/svelte'
+  import { ChevronRight, Cloud, FileDiff, Folder, Archive, GitBranch, History, Tag } from '@lucide/svelte'
   import { SvelteSet } from 'svelte/reactivity'
-  import { api, errText, type Branch, type RepoInfo } from '../api'
+  import { api, errText, type Branch, type RepoInfo, type Stash } from '../api'
   import { ui, type View } from '../state.svelte'
   import { t, translateError } from '../i18n/index.svelte'
   import { withAuthRetry } from '../auth.svelte'
@@ -9,6 +9,7 @@
   import { slideT } from '../motion'
   import ContextMenu, { type ContextMenuItem } from './ContextMenu.svelte'
   import { checkoutBranch, openRefDialog, refMenuItems } from '../ref-actions.svelte'
+  import { openStashDialog, showStash, stashMenuItems, stashState, stashTitle } from '../stash.svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -51,6 +52,58 @@
         if (my === seq) loaded = true
       })
   })
+
+  // ---- stashes (Git): loaded with the refs, newest first (stash@{0})
+  let stashError = $state('')
+  let stashLoaded = $state(false)
+  let stashSeq = 0
+  const stashes = $derived(stashState.list[repo.id] ?? [])
+  $effect(() => {
+    void ui.refsVersion[repo.id]
+    const id = repo.id
+    const my = ++stashSeq
+    if (!repoCaps(repo).stash) {
+      stashLoaded = true
+      return
+    }
+    withAuthRetry(id, () => api.stashList(id), { background: true })
+      .then((list) => {
+        if (my !== stashSeq) return
+        stashState.list[id] = list ?? []
+        stashError = ''
+        // A selected stash that is gone (popped/dropped elsewhere): leave its view.
+        const sel = stashState.selected[id]
+        if (sel && !stashState.list[id].some((s) => s.hash === sel)) {
+          stashState.selected[id] = null
+          if (ui.view[id] === 'stash') ui.view[id] = 'changes'
+        }
+      })
+      .catch((e) => {
+        if (my === stashSeq) stashError = errText(e)
+      })
+      .finally(() => {
+        if (my === stashSeq) stashLoaded = true
+      })
+  })
+
+  function openStashMenu(e: MouseEvent | KeyboardEvent, s: Stash, el: HTMLElement) {
+    e.preventDefault()
+    e.stopPropagation()
+    let x: number, y: number
+    if (e instanceof MouseEvent && e.type === 'contextmenu' && (e.clientX || e.clientY)) {
+      x = e.clientX
+      y = e.clientY
+    } else {
+      const r = el.getBoundingClientRect()
+      x = r.left + 24
+      y = r.bottom
+    }
+    ctx = { x, y, items: stashMenuItems(repo, s), label: stashTitle(s), from: el }
+  }
+
+  function stashKey(e: KeyboardEvent, s: Stash) {
+    if ((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu') openStashMenu(e, s, e.currentTarget as HTMLElement)
+  }
 
   /** Split names on "/" into a tree; groups first, then leaves, each alphabetical. */
   function buildTree(list: Branch[], prefix: string): Node[] {
@@ -123,6 +176,7 @@
     const items: ContextMenuItem[] = []
     if (key === 'branches' && caps.branchOps)
       items.push({ label: t('refs.newBranch'), run: () => openRefDialog({ repoId: repo.id, mode: 'branch', target: '' }) })
+    if (key === 'stashes' && caps.stash) items.push({ label: t('cmd.repo.stash'), run: () => openStashDialog(repo.id) })
     if (key === 'tags' && caps.tags) items.push({ label: t('refs.newTag'), run: () => openRefDialog({ repoId: repo.id, mode: 'tag', target: '' }) })
     if (!items.length) return
     e.preventDefault()
@@ -243,6 +297,46 @@
         </div>
       {/if}
     {/each}
+    {#if caps.stash}
+      {@const open = !collapsed.has('sec:stashes')}
+      <button
+        class="sec section-label"
+        aria-expanded={open}
+        onclick={() => toggle('sec:stashes')}
+        oncontextmenu={(e) => openSectionMenu(e, 'stashes')}
+      >
+        <span class="grid w-4 shrink-0 place-items-center">
+          <ChevronRight size={12} class="chev {open ? 'open' : ''}" />
+        </span>
+        <span>{t('sidebar.stashes')}</span>
+        <span class="sec-count ml-auto tabular-nums">{stashLoaded ? stashes.length : ''}</span>
+      </button>
+      {#if open}
+        <div transition:slideT>
+          {#each stashes as s (s.hash)}
+            <button
+              type="button"
+              class="row text-left {view === 'stash' && stashState.selected[repo.id] === s.hash ? 'sel' : ''}"
+              style="padding-left: {pad(0) + 16}px"
+              title={t('stash.tip', { message: stashTitle(s) })}
+              aria-haspopup="menu"
+              aria-keyshortcuts="Shift+F10"
+              aria-current={view === 'stash' && stashState.selected[repo.id] === s.hash ? 'true' : undefined}
+              onclick={() => showStash(repo.id, s)}
+              oncontextmenu={(e) => openStashMenu(e, s, e.currentTarget as HTMLElement)}
+              onkeydown={(e) => stashKey(e, s)}
+            >
+              <Archive size={14} class="shrink-0 text-muted" />
+              <span class="truncate">{stashTitle(s)}</span>
+            </button>
+          {:else}
+            {#if stashLoaded && !stashError}
+              <div class="row text-[12px] italic text-muted" style="padding-left: {pad(0) + 16}px">{t('sidebar.noStashes')}</div>
+            {/if}
+          {/each}
+        </div>
+      {/if}
+    {/if}
   </div>
 </aside>
 
@@ -336,6 +430,10 @@
     background: var(--hover);
   }
   /* Current branch: one indicator — semibold label with the accent branch icon (no extra dot). */
+  .row.sel {
+    background: var(--selection);
+    color: var(--selection-text);
+  }
   .row.current {
     font-weight: 600;
   }

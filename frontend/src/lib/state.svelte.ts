@@ -13,8 +13,9 @@ import { pullMode } from './pull-mode.svelte'
 import { PendingEvents } from './pending-events'
 import { forgetHistory } from './views/history-store.svelte'
 import { forgetSelection } from './views/changes-store'
+import { forgetStashes } from './stash.svelte'
 
-export type View = 'changes' | 'history'
+export type View = 'changes' | 'history' | 'stash'
 
 export type OpState = TrackedOp
 
@@ -224,6 +225,7 @@ export function closeTab(id: string) {
   earlyWatchErrors.drop(id)
   forgetHistory(id)
   forgetSelection(id)
+  forgetStashes(id)
   statusLoader.forget(id)
   forgetSignIn(id)
   authRetried.delete(id)

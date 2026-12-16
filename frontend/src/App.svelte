@@ -15,6 +15,8 @@
   import SignInDialog from './lib/components/SignInDialog.svelte'
   import BranchDialog from './lib/components/BranchDialog.svelte'
   import { refDialog } from './lib/ref-actions.svelte'
+  import StashDialog from './lib/components/StashDialog.svelte'
+  import { stashState } from './lib/stash.svelte'
   import ActivityLog from './lib/components/ActivityLog.svelte'
   import { signIn } from './lib/auth.svelte'
 
@@ -35,7 +37,7 @@
   host.showAbout = () => (modal = 'about')
   host.showCheckout = () => (modal = 'checkout')
   host.showActivity = () => (modal = 'activity')
-  host.modalOpen = () => modal !== null || signIn.current !== null || refDialog.current !== null
+  host.modalOpen = () => modal !== null || signIn.current !== null || refDialog.current !== null || stashState.dialog !== null
 
   applyStoredZoom()
 
@@ -82,6 +84,10 @@
 {#if modal === 'activity'}<ActivityLog onclose={() => (modal = null)} />{/if}
 {#if refDialog.current}
   {#key refDialog.current}<BranchDialog request={refDialog.current} onclose={() => (refDialog.current = null)} />{/key}
+{/if}
+{#if stashState.dialog}
+  {@const sr = ui.tabs.find((r) => r.id === stashState.dialog?.repoId)}
+  {#if sr}{#key stashState.dialog}<StashDialog repo={sr} onclose={() => (stashState.dialog = null)} />{/key}{/if}
 {/if}
 {#if signIn.current}
   {#key signIn.current}<SignInDialog request={signIn.current} />{/key}

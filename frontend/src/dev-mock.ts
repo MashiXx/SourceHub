@@ -69,6 +69,16 @@ const branches: Record<string, any[]> = {
 }
 
 // Test hooks (e2e): toggled/read from the page.
+// Stash stack per git repo, newest first. ?stashconflict: applying/popping fails with stash_conflict (stash kept).
+const mkStash = (hash: string, message: string, branch: string, ageH: number) => ({ ref: '', index: 0, hash, message, branch, time: Math.floor(Date.now() / 1000) - ageH * 3600 })
+const stashes: Record<string, any[]> = {
+  'd:/mashicode/sourcehub': [
+    mkStash('5a1c9e07d3b24f6a8c0e1b2d3f4a5b6c7d8e9f01', 'WIP: stash dialog', 'feat/complete-roadmap', 2),
+    mkStash('9b2d8f16e4c35a7b9d1f2c3e4a5b6c7d8e9f0a12', 'experiment with graph colors', 'main', 30),
+  ],
+}
+const stashRefs = (id: string) => (stashes[id] ??= []).forEach((s, i) => { s.index = i; s.ref = `stash@{${i}}` })
+for (const id of Object.keys(stashes)) stashRefs(id)
 const mock = { tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[] }
 ;(window as any).__mock = mock
 
@@ -188,6 +198,32 @@ const App = {
   OpenInExplorer: (id: string) => { console.info('[mock] explorer', id); return delay(undefined) },
   OpenInTerminal: (id: string) => { console.info('[mock] terminal', id); return delay(undefined) },
   Status: (id: string) => (statuses[id] ? delay(clone(statuses[id])) : reject('repo_not_open')),
+  StashList: (id: string) => (repos[id]?.kind === 'git' ? delay(clone(stashes[id] ?? [])) : reject('unsupported')),
+  StashSave: (id: string, message: string) => {
+    if (repos[id]?.kind !== 'git') return reject('unsupported')
+    const list = (stashes[id] ??= [])
+    list.unshift(mkStash(Math.random().toString(16).slice(2).padEnd(40, '0'), message, statuses[id]?.branch ?? 'main', 0))
+    stashRefs(id)
+    changed(id, true)
+    return delay(undefined)
+  },
+  StashApply: (id: string, ref: string, hash: string, pop: boolean) => {
+    const list = stashes[id] ?? []
+    if (list.find((s) => s.ref === ref)?.hash !== hash) return reject('stash_changed')
+    if (q.has('stashconflict')) return reject('stash_conflict', {}, 'CONFLICT (content): Merge conflict in a.txt')
+    if (pop) { list.splice(list.findIndex((s) => s.ref === ref), 1); stashRefs(id) }
+    changed(id, pop)
+    return delay(undefined)
+  },
+  StashDrop: (id: string, ref: string, hash: string) => {
+    const list = stashes[id] ?? []
+    if (list.find((s) => s.ref === ref)?.hash !== hash) return reject('stash_changed')
+    list.splice(list.findIndex((s) => s.ref === ref), 1)
+    stashRefs(id)
+    changed(id, true)
+    return delay(undefined)
+  },
+  StashFiles: () => delay([fc('internal/vcs/git/stash.go', 'modified', false), fc('notes/todo.txt', 'added', false)]),
   Branches: (id: string) => delay(clone(branches[id] ?? [])),
   // Branch & tag management (git repos). `fix/crlf-handling` is "unmerged" (needs force).
   CreateBranch: (id: string, name: string, start: string, checkout: boolean) => {

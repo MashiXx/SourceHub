@@ -316,6 +316,28 @@ export namespace vcs {
 	        this.all = source["all"];
 	    }
 	}
+	export class Stash {
+	    ref: string;
+	    index: number;
+	    hash: string;
+	    message: string;
+	    branch: string;
+	    time: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Stash(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ref = source["ref"];
+	        this.index = source["index"];
+	        this.hash = source["hash"];
+	        this.message = source["message"];
+	        this.branch = source["branch"];
+	        this.time = source["time"];
+	    }
+	}
 	export class Status {
 	    branch: string;
 	    upstream: string;

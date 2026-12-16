@@ -11,18 +11,9 @@ import (
 
 var _ vcs.SubmoduleManager = (*Repo)(nil)
 
-// defaultSubmoduleProtocols is the transport allowlist of `git submodule
-// update`. It is the clone allowlist (cloneProtocols) minus file: a malicious
-// .gitmodules could otherwise make git copy files from any local path
-// (CVE-2022-39253 class), and ext:: helpers run commands. file:// submodules
-// are therefore refused unless the user clones them by hand. GIT_ALLOW_PROTOCOL
-// takes precedence over protocol.*.allow config, so a repo's or the user's
-// config cannot widen it either.
-const defaultSubmoduleProtocols = "GIT_ALLOW_PROTOCOL=https:http:ssh:git"
-
-// submoduleProtocols is a variable only so the test fixture can allow local
+// submoduleAllowFile is a variable only so the test fixture can allow local
 // file:// submodules; product code never changes it.
-var submoduleProtocols = defaultSubmoduleProtocols
+var submoduleAllowFile = false
 
 // Submodules lists submodules recursively (nested ones included).
 func (r *Repo) Submodules(ctx context.Context) ([]vcs.Submodule, error) {
@@ -101,8 +92,7 @@ func (r *Repo) SubmoduleUpdate(ctx context.Context, paths []string, init bool, p
 			args = append(args, "--")
 			args = append(args, paths...)
 		}
-		rr := r.runner
-		rr.Env = append(append([]string{}, rr.Env...), submoduleProtocols)
-		return rr.Stream(ctx, r.root, progress, withBase(args)...)
+		rr := withProtocolEnv(r.runner)
+		return rr.Stream(ctx, r.root, progress, withBase(append(protocolArgs(submoduleAllowFile), args...))...)
 	})
 }

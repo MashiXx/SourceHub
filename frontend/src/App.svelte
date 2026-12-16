@@ -57,7 +57,22 @@
   host.showActivity = () => (modal = 'activity')
   let paletteMode = $state<'commands' | 'branches' | null>(null)
   host.showPalette = (m = 'commands') => (paletteMode = m)
-  host.modalOpen = () => modal !== null || paletteMode !== null || commitReview.repoId !== null || signIn.current !== null || refDialog.current !== null || svnDialog.current !== null || stashState.dialog !== null || historyDialog.current !== null || rebaseDialog.current !== null
+  // One list of every dialog store: a dialog missing here would let global shortcuts and Alt menus fire
+  // underneath it. Add new dialog stores here (and nowhere else).
+  const openDialogs: Array<() => unknown> = [
+    () => modal,
+    () => paletteMode,
+    () => commitReview.repoId,
+    () => signIn.current,
+    () => refDialog.current,
+    () => svnDialog.current,
+    () => stashState.dialog,
+    () => historyDialog.current,
+    () => rebaseDialog.current,
+    () => fileDialog.current,
+    () => extras.dialog,
+  ]
+  host.modalOpen = () => openDialogs.some((d) => d() != null)
 
   applyStoredZoom()
 

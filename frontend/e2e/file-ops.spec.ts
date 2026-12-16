@@ -148,4 +148,16 @@ test.describe('update to revision', () => {
     expect(String(args[1])).toMatch(/^\d+$/)
     expect(errors).toEqual([])
   })
+
+  test('global shortcuts do not fire under an open file dialog', async ({ page }) => {
+    const errors = await openSvn(page)
+    await row(page, /README\.txt/).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Rename / Move…' }).click()
+    await expect(page.getByRole('dialog', { name: 'Rename / Move' })).toBeVisible()
+    await page.keyboard.press('Control+w') // would close the tab
+    await page.waitForTimeout(300)
+    await expect(page.getByRole('tab', { name: /legacy-svn/ })).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'Rename / Move' })).toBeVisible()
+    expect(errors).toEqual([])
+  })
 })

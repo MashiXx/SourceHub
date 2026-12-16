@@ -120,6 +120,7 @@ func mapWorktreeErr(err error, branch, path string) error {
 	if err == nil || !errors.As(err, &ce) {
 		return err
 	}
+	err = redactErr(err)
 	msg := err.Error()
 	switch {
 	case strings.Contains(msg, "already checked out") || strings.Contains(msg, "already used by worktree"):

@@ -228,7 +228,7 @@
       class="section-header grid h-8 shrink-0 items-center gap-3 border-b border-line bg-surface-2 px-3"
       style="grid-template-columns: {cols}"
     >
-      {#if graph}<div class="sr-only">{t('history.graph')}</div>{/if}
+      {#if graph}<div aria-hidden="true" title={t('history.graph')}></div>{/if}
       <div class="truncate">{t('history.subject')}</div>
       <div class="truncate">{t('history.author')}</div>
       <div class="truncate">{t('history.date')}</div>

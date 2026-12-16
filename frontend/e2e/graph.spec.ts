@@ -19,6 +19,23 @@ test.describe('history graph and search', () => {
     expect(errors).toEqual([])
   })
 
+  test('header cells line up with the row cells (graph column included)', async ({ page }) => {
+    await open(page)
+    await sidebarNav(page, 'History').click()
+    const list = page.getByRole('listbox', { name: 'Commit history' })
+    await expect(list.getByRole('option').first()).toBeVisible()
+    const xs = await page.evaluate(() => {
+      const row = document.querySelector('[role="listbox"][aria-label="Commit history"] [role="option"]') as HTMLElement
+      const header = [...document.querySelectorAll<HTMLElement>('.section-header')].find((h) => h.textContent?.includes('Description'))!
+      const left = (el: Element) => Math.round(el.getBoundingClientRect().left)
+      return { header: [...header.children].map(left), row: [...row.children].map(left) }
+    })
+    expect(xs.header.length).toBe(5) // graph placeholder + 4 columns
+    expect(xs.row.length).toBe(5)
+    expect(xs.header).toEqual(xs.row)
+    await expect(page.getByText('Description', { exact: true })).toBeVisible()
+  })
+
   test('Ctrl+F focuses the search box; searching filters the list and hides the graph', async ({ page }) => {
     await open(page)
     await spy(page, ['Log'])

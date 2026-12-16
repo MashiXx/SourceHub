@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { extendGraph, layoutGraph } from './graph-layout'
+import { extendGraph, layoutGraph, visibleLane } from './graph-layout'
 
 const c = (hash: string, ...parents: string[]) => ({ hash, parents })
 
@@ -86,5 +86,23 @@ describe('extendGraph', () => {
     const changed = [c('n', 'a'), ...list]
     expect(extendGraph(g1, changed).rows).toEqual(layoutGraph(changed).rows)
     expect(extendGraph(g1, list.slice(0, 2)).rows).toEqual(layoutGraph(list.slice(0, 2)).rows)
+  })
+  it('recomputes when only the middle of the list changed', () => {
+    const a = [c('a', 'b'), c('b', 'c'), c('c', 'd'), c('d')]
+    const g1 = extendGraph(null, a)
+    const b = [c('a', 'b'), c('x', 'c'), c('c', 'd'), c('d')] // same first and last, different middle
+    expect(extendGraph(g1, b).rows).toEqual(layoutGraph(b).rows)
+    const longer = [...b, c('e')]
+    expect(extendGraph(g1, longer).hashes).toEqual(longer.map((x) => x.hash))
+  })
+})
+
+describe('visibleLane', () => {
+  it('keeps visible lanes and clamps the rest to the last column', () => {
+    expect(visibleLane(0, 12)).toBe(0)
+    expect(visibleLane(11, 12)).toBe(11)
+    expect(visibleLane(12, 12)).toBe(11)
+    expect(visibleLane(40, 12)).toBe(11)
+    expect(visibleLane(3, 2)).toBe(1)
   })
 })

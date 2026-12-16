@@ -22,6 +22,9 @@ export interface GraphState {
 /** Horizontal pitch of a lane in px (the SVG cell and its column width use it). */
 export const GRAPH_LANE_W = 14
 
+/** Lane index to draw at when only `lanes` columns are visible: lanes beyond the last column share it. */
+export const visibleLane = (lane: number, lanes: number) => Math.min(lane, Math.max(0, lanes - 1))
+
 export const emptyGraphState = (): GraphState => ({ lanes: [], colors: [], nextColor: 0, maxLanes: 1 })
 
 /** Lays out `commits`, continuing from `prev` (the state after the previous page). `prev` is not modified. */
@@ -100,7 +103,9 @@ export interface GraphCache { rows: GraphRow[]; state: GraphState; hashes: strin
  */
 export function extendGraph(cache: GraphCache | null, commits: readonly GraphCommit[]): GraphCache {
   const k = cache?.hashes.length ?? 0
-  const prefixOk = !!cache && k <= commits.length && (k === 0 || (commits[0].hash === cache.hashes[0] && commits[k - 1].hash === cache.hashes[k - 1]))
+  // Every cached hash must still be at its place (cheap string compares), else the rows are stale.
+  let prefixOk = !!cache && k <= commits.length
+  for (let i = 0; prefixOk && i < k; i++) if (commits[i].hash !== cache!.hashes[i]) prefixOk = false
   if (cache && prefixOk && k === commits.length) return cache
   if (cache && prefixOk && k > 0) {
     const more = layoutGraph(commits.slice(k), cache.state)

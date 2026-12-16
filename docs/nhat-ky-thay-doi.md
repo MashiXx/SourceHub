@@ -134,3 +134,9 @@ Toàn bộ cổng kiểm tra qua: `go build/vet/test`, `svelte-check` 0 lỗi/0 
 **Ghi chú ảnh mẫu:** `history-dark.png` và `history-light.png` được cập nhật có chủ đích (thêm ô tìm kiếm và cột đồ thị); đã xem ảnh thực tế trước khi ghi.
 
 **Chưa kiểm chứng:** chưa chạy trong cửa sổ Wails thật, chỉ dev-mock; `svn log --search` kiểm chứng trên repo `file://` cục bộ (svn 1.8+), chưa thử với máy chủ http/svn từ xa; đồ thị với lịch sử thật rất nhiều nhánh (>12 làn) bị cắt bên phải.
+
+**Sửa sau review (vòng 1):**
+- Lỗi bố cục tiêu đề: ô nhãn "Đồ thị" dùng `sr-only` (position: absolute) nên không chiếm ô lưới, làm lệch toàn bộ tiêu đề cột. Đã thay bằng ô trống thật (`aria-hidden`, có `title`). **Lý do:** ô lưới phải tồn tại để các cột thẳng hàng. Test e2e mới so vị trí x của từng ô tiêu đề với ô dòng. Ảnh mẫu `history-*.png` trước đó ghi lại cả lỗi (ngưỡng lệch 1% che mất), nên đã xoá và tạo lại, đã xem lại ảnh.
+- Hơn 12 làn: hàm `visibleLane` dồn các làn vượt giới hạn vào cột cuối nên nút và đường không bị vẽ ra ngoài SVG (có test).
+- `extendGraph` giờ so sánh toàn bộ hash đã lưu thay vì chỉ đầu/cuối; có test cho trường hợp đổi ở giữa (rebase giữ nguyên đầu và cuối).
+- SVN: **`svn log -l` đếm số revision đã quét, không phải số kết quả khớp** (test mới bắt được: trang đầu chỉ có 2/3 kết quả). Đã bỏ `-l`; quét lịch sử từ mới đến cũ theo từng cửa sổ 2000 revision cho đến khi đủ `skip+limit` kết quả. **Lý do:** vẫn lọc trên máy chủ và không tải toàn bộ lịch sử khi chỉ cần trang đầu. Test `TestLogSearchPagingCountsMatches` (12 revision, cách một khớp một, cửa sổ nhỏ để chia nhiều cửa sổ) kiểm tra các trang ghép lại đúng.

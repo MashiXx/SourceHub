@@ -821,3 +821,48 @@ func TestLogSearch(t *testing.T) {
 		t.Fatalf("after: %v %v", got, err)
 	}
 }
+
+// --limit must count matches, not scanned revisions: with every other revision matching and more
+// revisions than the limit, each page still has `limit` matches and pages tile the match list.
+func TestLogSearchPagingCountsMatches(t *testing.T) {
+	f := newFixture(t)
+	for i := 1; i <= 12; i++ {
+		msg := "noise " + strconv.Itoa(i)
+		if i%2 == 0 {
+			msg = "needle " + strconv.Itoa(i)
+		}
+		writeFile(t, f.wc, "f.txt", strconv.Itoa(i))
+		commitAll(t, f.wc, msg)
+	}
+	r := f.repo
+	old := searchWindow
+	searchWindow = 4 // several windows per search
+	t.Cleanup(func() { searchWindow = old })
+	var all []string
+	for skip := 0; ; skip += 3 {
+		p, err := r.Log(bg, vcs.LogQuery{Search: "needle", Skip: skip, Limit: 3})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if skip == 0 && len(p) != 3 {
+			t.Fatalf("first page has %d matches, want 3", len(p))
+		}
+		for _, c := range p {
+			all = append(all, c.Subject)
+		}
+		if len(p) < 3 {
+			break
+		}
+		if skip > 30 {
+			t.Fatal("paging does not end")
+		}
+	}
+	want := []string{"needle 12", "needle 10", "needle 8", "needle 6", "needle 4", "needle 2"}
+	if !slices.Equal(all, want) {
+		t.Fatalf("pages gave %v, want %v", all, want)
+	}
+	p, _ := r.Log(bg, vcs.LogQuery{Search: "needle", Skip: 3, Limit: 3})
+	if len(p) != 3 || p[0].Subject != "needle 6" {
+		t.Fatalf("skip 3: %v", p)
+	}
+}

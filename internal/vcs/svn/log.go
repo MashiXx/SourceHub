@@ -154,25 +154,43 @@ func (r *Repo) searchLog(ctx context.Context, u string, wcRev int64, term, kind 
 		}
 		return entriesToCommits(es), nil
 	}
-	run := func(peg string) ([]xLogEntry, error) {
-		out, err := r.run(ctx, true, "log", "--xml", "--search="+term, "-l", strconv.Itoa(skip+limit), "-r", peg+":1", u+"@"+peg)
-		if err != nil {
-			return nil, err
-		}
-		return parseLog(out)
-	}
-	es, err := run("HEAD")
+	// `svn log -l` counts the revisions it scans, not the matches, so it can't limit a search.
+	// Scan the history newest-first in revision windows until skip+limit matches are in hand.
+	peg := "HEAD"
+	top, err := r.logPage(ctx, u, peg, 1, true)
 	if fallback(ctx, err) {
-		es, err = run(strconv.FormatInt(wcRev, 10))
+		peg = strconv.FormatInt(wcRev, 10)
+		top, err = r.logPage(ctx, u, peg, 1, true)
 	}
 	if err != nil {
 		return nil, err
+	}
+	if len(top) == 0 {
+		return []vcs.Commit{}, nil
+	}
+	newest := top[0].Revision
+	var es []xLogEntry
+	for hi := newest; hi >= 1 && len(es) < skip+limit; hi -= searchWindow {
+		lo := max(hi-searchWindow+1, 1)
+		out, err := r.run(ctx, true, "log", "--xml", "--search="+term, "-r", strconv.FormatInt(hi, 10)+":"+strconv.FormatInt(lo, 10),
+			u+"@"+strconv.FormatInt(newest, 10))
+		if err != nil {
+			return nil, err
+		}
+		part, err := parseLog(out)
+		if err != nil {
+			return nil, err
+		}
+		es = append(es, part...)
 	}
 	if skip >= len(es) {
 		return []vcs.Commit{}, nil
 	}
 	return entriesToCommits(es[skip:min(len(es), skip+limit)]), nil
 }
+
+// searchWindow is how many revisions one search request scans.
+var searchWindow int64 = 2000
 
 func entriesToCommits(es []xLogEntry) []vcs.Commit {
 	cs := make([]vcs.Commit, 0, len(es))

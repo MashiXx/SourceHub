@@ -1,11 +1,12 @@
 <script lang="ts">
   // One row of the commit graph as SVG, aligned to the 28 px history row (see graph-layout.ts for
   // the line geometry). Decorative: the row's accessible name comes from the commit itself.
-  import { GRAPH_LANE_W as LANE_W, type GraphRow } from '../views/graph-layout'
+  import { GRAPH_LANE_W as LANE_W, visibleLane, type GraphRow } from '../views/graph-layout'
 
   let { row, lanes, merge = false, height = 28 }: { row: GraphRow; lanes: number; merge?: boolean; height?: number } = $props()
 
-  const x = (lane: number) => lane * LANE_W + LANE_W / 2
+  // Lanes past the visible columns collapse onto the last one so nodes and lines never leave the SVG.
+  const x = (lane: number) => visibleLane(lane, lanes) * LANE_W + LANE_W / 2
   const col = (c: number) => `var(--graph-${c % 8})`
   const mid = $derived(height / 2)
   const width = $derived(lanes * LANE_W)

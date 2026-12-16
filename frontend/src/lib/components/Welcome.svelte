@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { CloudDownload, Download, FolderGit2, FolderOpen, Cloud, FolderPlus, GitFork, TriangleAlert } from '@lucide/svelte'
-  import { host } from '../commands'
+  import { command, host, shortcutText } from '../commands'
   import AppLogo from './AppLogo.svelte'
   import { api, type RecentRepo } from '../api'
   import { initRepoDialog, openFolderDialog, openPath, ui } from '../state.svelte'
@@ -54,7 +54,7 @@
         >
           <FolderOpen size={16} />
           {t('welcome.openFolder')}
-          <kbd class="ml-1 rounded bg-white/20 px-1 font-sans text-[12px] text-on-primary">Ctrl+O</kbd>
+          <kbd class="ml-1 rounded bg-white/20 px-1 font-sans text-[12px] text-on-primary">{shortcutText(command('file.open').shortcut)}</kbd>
         </button>
         <button
           class="flex h-8 items-center gap-2 rounded-md border border-line bg-surface-1 px-3 font-medium hover:bg-hover"

@@ -10,6 +10,7 @@
   import { focusAdjacent } from '../a11y/menu'
   import { dialog } from '../dialogs.svelte'
   import { t } from '../i18n/index.svelte'
+  import { isMac } from '../platform'
   import { openPath } from '../state.svelte'
   import MenuDropdown from './MenuDropdown.svelte'
 
@@ -214,7 +215,8 @@
 
   function onKeyDown(e: KeyboardEvent) {
     if (e.key === 'Alt') {
-      altArmed = !e.ctrlKey && !e.shiftKey && !e.metaKey && !e.repeat
+      // macOS: Option types characters; there are no Alt access keys (menus are mouse / Tab driven).
+      altArmed = !isMac() && !e.ctrlKey && !e.shiftKey && !e.metaKey && !e.repeat
       return
     }
     altArmed = false
@@ -235,7 +237,7 @@
       return
     }
     // Alt+F/E/V/R/W/H (by physical key so it works with any layout/IME).
-    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+    if (!isMac() && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
       const i = menus.findIndex((m) => e.code === `Key${m.accessKey.toUpperCase()}`)
       if (i >= 0) {
         e.preventDefault()
@@ -334,7 +336,7 @@
         role="menuitem"
         aria-haspopup="menu"
         aria-expanded={openIdx === i}
-        aria-keyshortcuts="Alt+{m.accessKey.toUpperCase()}"
+        aria-keyshortcuts={isMac() ? undefined : `Alt+${m.accessKey.toUpperCase()}`}
         tabindex={roving === i ? 0 : -1}
         onfocus={(e) => onTopFocus(e, i)}
         onmousedown={(e) => {

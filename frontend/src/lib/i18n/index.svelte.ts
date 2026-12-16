@@ -3,6 +3,7 @@
 import { messages } from './messages'
 import { menuMessages } from './menu-messages'
 import { errorMessages } from './error-messages'
+import { localizeKeys } from '../platform'
 
 export type Lang = 'vi' | 'en'
 export const LANGS: { id: Lang; label: string }[] = [
@@ -21,7 +22,8 @@ const dicts: Record<Lang, Dict> = {
 /** Translate key; {name} placeholders are replaced from params. Falls back to Vietnamese, then the key. */
 export function t(key: string, params?: Record<string, string | number>): string {
   const s = dicts[i18n.lang][key] ?? dicts.vi[key] ?? key
-  return params ? s.replace(/\{(\w+)\}/g, (m, k) => (k in params ? String(params[k]) : m)) : s
+  const out = params ? s.replace(/\{(\w+)\}/g, (m, k) => (k in params ? String(params[k]) : m)) : s
+  return localizeKeys(out)
 }
 
 /**

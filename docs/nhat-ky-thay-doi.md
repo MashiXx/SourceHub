@@ -9,6 +9,8 @@ Bạn yêu cầu làm hết phần còn thiếu và chỉ kiểm tra ở giai đ
 
 ## Tổng kết (đọc phần này trước)
 
+> **Cập nhật 2026-12-17 — nhánh `feat/workspace`:** thêm 4 tính năng không gian làm việc: console chữ chạy liên tục (`Ctrl+Shift+Y`), project explorer kiểu SmartSVN (`Ctrl+3`), quản lý dự án dạng danh sách có nhóm (`Ctrl+Shift+O`), và bố cục kéo thả có mẫu và lưu được (Xem ▸ Bố cục, Xem ▸ Khung). Đã review từng task và review toàn nhánh; chưa push. Thay đổi dễ thấy nhất: trong bố cục Cổ điển, Lịch sử thành tab cạnh Diff (hẹp hơn khoảng 380 px, bấm đúp tab để phóng to). Chi tiết, mọi quyết định kèm lý do và các điểm chưa kiểm chứng: xem mục **"Không gian làm việc (console, explorer, quản lý project, bố cục kéo thả)"** ở cuối file. Phần tổng kết bên dưới là của lộ trình trước (`feat/complete-roadmap`).
+
 **Trạng thái:** đã làm xong toàn bộ lộ trình: Git giai đoạn 1, SVN giai đoạn 2 và 3, các tính năng của giai đoạn 3, cùng ba yêu cầu bạn thêm giữa chừng (icon ứng dụng, clone từ GitHub, bản macOS). Nhánh `feat/complete-roadmap` có khoảng 60 commit và thay đổi hơn 300 file (khoảng +41k / −0.8k dòng). Nhánh này đã được merge vào `main` và push lên GitHub.
 
 | Phần | Nội dung chính | Đã review |
@@ -907,3 +909,217 @@ Phần Git, theo dõi tệp, hàng đợi và GitHub đều qua hết test trên
 - `AppLogo.svelte` (logo trên thanh tiêu đề, màn hình chào, hộp thoại Giới thiệu) và favicon trong `index.html`.
 
 **Đánh đổi đã biết:** ở 16px, icon này khó nhìn hơn chữ "S" cũ. Bảng màu cam/xanh ngọc cũng khác màu xanh dương của giao diện; đây là chủ ý để làm điểm nhấn.
+
+---
+
+## Không gian làm việc (console, explorer, quản lý project, bố cục kéo thả)
+
+Bắt đầu: 2026-12-16. Nhánh: `feat/workspace` (23 commit từ `ec9fc7b`, 146 file, khoảng +17.7k / −0.5k dòng). Chưa push.
+Thiết kế: [docs/superpowers/specs/2026-12-16-workspace-features-design.md](superpowers/specs/2026-12-16-workspace-features-design.md). Kế hoạch: [docs/superpowers/plans/2026-12-16-workspace-features.md](superpowers/plans/2026-12-16-workspace-features.md).
+
+Bạn duyệt bản thiết kế rồi để mình làm tự động hết, chỉ kiểm tra ở cuối. Vì vậy mọi quyết định trong lúc làm đều do mình tự đưa ra; mỗi quyết định được ghi dưới đây kèm lý do và cái giá nếu quyết định đó sai, để bạn xem lại và yêu cầu đổi.
+
+### Đã làm gì (nhìn từ phía người dùng)
+
+**1. Console — `Ctrl+Shift+Y` (menu Xem ▸ Console)**
+- Một khung ở dưới, chữ chạy liên tục khi lệnh đang chạy. Khi `svn update` hay `git pull`, bạn thấy từng tệp đang về.
+- Mỗi lệnh là một khối: giờ, tên dự án, dòng lệnh rút gọn (đường dẫn trong repo được đổi thành tương đối), các dòng kết quả, cuối khối là ✓ "Xong sau 1.2 s" hoặc ✗ kèm mã thoát.
+- Các dòng tệp (`U/A/D/C/G path` của svn; diffstat, `create mode`, `rename` của git) được tô màu theo loại. **Bấm vào một dòng tệp thì nhảy sang Explorer và chọn tệp đó** (kể cả khi khung Tệp đang bị ẩn hoặc một khung khác đang phóng to).
+- Thanh công cụ: ô tìm, Xóa, Tự cuộn (tự tắt khi bạn cuộn lên, tự bật lại khi cuộn xuống cuối), "Hiện cả lệnh nền", và phạm vi "Dự án này" / "Tất cả".
+- Mặc định chỉ hiện lệnh ghi và lệnh bạn tự bấm. Bộ đệm giữ 5000 dòng gần nhất cho cả app, nên đóng rồi mở lại khung không mất gì trong phiên.
+- Khi chưa mở repo nào, `Ctrl+Shift+Y` hiện console ở dưới màn hình chào, để bạn xem được output của clone/checkout.
+
+**2. Project explorer — `Ctrl+3` (menu Xem ▸ Duyệt tệp)**
+- Hai khung kiểu SmartSVN: **Thư mục** (cây, có số tệp `(n)` và chấm nếu bên trong có thay đổi) và **Tệp** (bảng ảo hóa, gồm cả thư mục con).
+- Cột: Tên (biểu tượng theo loại tệp), Trạng thái local, Trạng thái remote, Revision cuối, Thư mục tương đối; với SVN thêm Tác giả và Khóa. Sắp xếp và đổi độ rộng từng cột.
+- Ô lọc tên, 8 nút bật/tắt theo trạng thái có số đếm (Không đổi, Đã sửa, Mới, Chưa theo dõi, Bị bỏ qua, Thiếu/Xóa, Xung đột, Đổi trên server), menu "Loại tệp". Bộ lọc, thư mục đang chọn và các thư mục đang mở được lưu riêng cho từng dự án.
+- Nút **Làm mới remote**: Git so với kết quả fetch gần nhất (không gọi mạng); SVN chạy `svn status -u`, chỉ khi bạn bấm hoặc ngay sau fetch / pull / update / switch, không bao giờ tự chạy theo giờ.
+- Bấm đúp: tệp có thay đổi thì mở diff; tệp không đổi thì mở bằng chương trình mặc định (có giới hạn an toàn, xem phần An toàn). Chuột phải có diff, lịch sử, blame, mở, hiện trong Explorer/Finder, thêm, xóa, đổi tên, ignore, hủy thay đổi, lock/unlock, thuộc tính.
+
+**3. Quản lý project — `Ctrl+Shift+O` (Chuyển dự án…)**
+- Menu **Xem ▸ Điều hướng dự án** chọn giữa **Tab** (mặc định, giống trước) và **Danh sách**.
+- Kiểu Danh sách: thanh tab bị ẩn, thay bằng khung "Dự án" gồm ô tìm (không phân biệt dấu: gõ "thu vien" ra "thư viện"), cây nhóm → dự án, nút "+ Thêm dự án". Mỗi dòng có nhãn GIT/SVN, nhánh, chấm thay đổi, dấu đang mở.
+- Kéo thả để đổi thứ tự hoặc chuyển nhóm (bàn phím: `Alt+↑/↓`, `F2` đổi tên). Tạo / đổi tên / xóa nhóm; xóa nhóm thì dự án về "Chưa phân loại".
+- Dự án có thư mục không còn thì hiện mờ, với "Chọn lại thư mục…" và "Xóa khỏi danh sách".
+- Kiểu Danh sách giữ tối đa **10 dự án chạy ngầm**; mở thêm thì dự án lâu không dùng nhất được đóng (vẫn còn trong danh sách), trừ dự án đang có thao tác chạy.
+- `Ctrl+Shift+O` mở danh sách dự án trong bảng lệnh, dùng được ở cả hai kiểu.
+
+**4. Bố cục kéo thả (dockview)**
+- 9 khung: Dự án, Điều hướng repo, Thay đổi, Diff, Lịch sử, Chi tiết commit, Thư mục, Tệp, Console. Kéo tab của khung thả vào cạnh khung khác để chia đôi, hoặc vào giữa để gộp thành tab; kéo đường chia để đổi kích thước.
+- **Xem ▸ Bố cục**: 3 mẫu (Cổ điển, Kiểu SmartSVN, Tập trung diff), các bố cục đã lưu, "Lưu bố cục hiện tại thành…" (trùng tên thì hỏi ghi đè), "Quản lý bố cục…" (áp dụng, đổi tên, xóa), "Khôi phục mặc định".
+- **Xem ▸ Khung**: một ô tích cho mỗi khung trong 9 khung; bỏ tích để ẩn, tích lại thì khung **về đúng chỗ cũ** (nếu chỗ cũ không còn thì gắn vào cạnh phải). Cuối menu: "Hiện tất cả khung", "Khôi phục bố cục mặc định", "Phóng to khung / Khôi phục khung".
+- **Bấm đúp vào tab** của khung để phóng to nhóm đó ra toàn vùng làm việc; bấm đúp lần nữa hoặc `Esc` để khôi phục.
+- **`Delete` trên tab** đang focus thì ẩn khung (giống nút ✕ và giống bỏ tích trong Xem ▸ Khung).
+- **`F6` / `Shift+F6`** chuyển focus vòng qua các khung. Bảng lệnh có "Di chuyển khung … tới…" cho người không dùng chuột.
+- Bố cục đang dùng tự lưu 500 ms sau mỗi thay đổi vào file riêng `layouts.json` (cùng thư mục với `settings.json`). File hỏng thì được sao lưu thành `layouts.json.corrupt-*.bak` và app dùng bố cục Cổ điển kèm thông báo, không bao giờ để màn hình trắng.
+
+### Thay đổi bạn sẽ thấy ngay: Lịch sử trong bố cục Cổ điển
+
+Trong bố cục **Cổ điển**, **Lịch sử giờ là một tab cạnh Diff**, còn danh sách thay đổi vẫn hiện bên trái. Vì vậy khung Lịch sử **hẹp hơn trước khoảng 380 px**. Muốn rộng như cũ thì **bấm đúp vào tab Lịch sử để phóng to**. Chọn một tệp trong danh sách thay đổi sẽ tự đưa tab Diff lên trước.
+
+**Lý do:** thiết kế (và review task 6) muốn Lịch sử nằm chung nhóm với danh sách thay đổi. Nhưng nhóm đó chỉ rộng 380 px, nên danh sách commit, chi tiết commit và các chế độ cần toàn chiều rộng (blame, đồ thị revision, trình duyệt repo, lịch sử tệp) sẽ bị ép vào 380 px. Cách khác là tự ẩn danh sách thay đổi khi mở Lịch sử, nhưng một app có khung kéo thả không nên tự ẩn khung sau lưng người dùng. Đặt Lịch sử vào nhóm rộng (cạnh Diff) là cách gần "giống hệt bố cục cũ" nhất mà một lưới cố định làm được.
+**Nếu sai thì tốn:** Lịch sử hẹp hơn 380 px cho tới khi phóng to. Bạn có thể kéo khung đi chỗ khác rồi lưu thành bố cục của mình; muốn đổi mặc định thì chỉ cần sửa mẫu Cổ điển trong `layouts.ts`.
+
+Tương tự, khi bấm `Ctrl+3` trong bố cục Cổ điển: Thư mục là tab cạnh Thay đổi, Tệp là tab cạnh Diff, nên nhìn giống cách chia `thư mục | tệp` của SmartSVN; `Ctrl+1` quay lại.
+
+### An toàn
+
+**Console che thông tin nhạy cảm trước khi hiện.**
+- Mọi dòng, kể cả chính dòng lệnh, đi qua gói dùng chung `internal/redact`: che `user:pass@` trong URL, header `Authorization:`, `extraheader=`, `--password x` / `--password=x`, `bearer <token>`, token GitHub (`ghp_…`, `github_pat_…`), và mọi giá trị `…password…=…` (gồm `svn --config-option …password=` và `git -c …password=`).
+- Khi làm gói này mình phát hiện regex cũ dừng ở dấu `@` đầu tiên, nên mật khẩu có chứa `@` bị lộ phần sau. Đã sửa: giờ lấy tới dấu `@` cuối cùng.
+- **Lệnh liên quan tới mật khẩu không bao giờ được ghi output:** `git credential …` / `git credential-*` và `svn auth`. Console chỉ ghi dòng lệnh và dòng kết thúc, kể cả khi bạn tự chạy. Mật khẩu SVN truyền qua stdin nên không bao giờ xuất hiện.
+- **Che trước rồi mới cắt.** Mỗi dòng bị cắt ở 4096 byte. Trước đây dòng bị cắt trước khi che, nên một URL có mật khẩu nằm đúng chỗ cắt có thể lộ một nửa (review cuối bắt được, có test tái hiện). Giờ dòng dài được che trước rồi mới cắt.
+- Lý do mức chặt này: thiết kế ghi rõ "console làm lộ mật khẩu, token hoặc URL có thông tin đăng nhập" là hỏng, dù chức năng đúng. Che thừa (ví dụ một commit message có chữ `password=x`) chỉ ảnh hưởng phần hiển thị; che thiếu thì lộ.
+
+**Lệnh mạng chạy ngầm chỉ ghi dòng lệnh và dòng kết thúc.** `svn status -u` tự chạy sau update, `svn log/cat/list URL` của lịch sử, blame, đồ thị, trình duyệt repo, và `git fetch` chạy ngầm không đổ output vào console. Lý do: trước khi sửa, chúng làm tràn bộ đệm 5000 dòng và đẩy mất output của lệnh bạn thật sự chạy.
+
+**Mở tệp từ Explorer không bao giờ chạy code.**
+- **Quyết định:** dùng **danh sách cho phép** đuôi tệp (ảnh, pdf, văn bản, docx/xlsx/pptx/odt…, dữ liệu như json/yaml/xml, mã nguồn thuần như ts/java/c/go/cs…), thay cho danh sách cấm. Đường dẫn được giải symlink (`EvalSymlinks`), phải nằm trong repo sau khi giải, phải là tệp thường, trên macOS/Linux không được có bit thực thi, và đuôi được xét theo **tệp đích thật**. Không mở: `.exe`, `.sh`, `.js`, `.py`, `.html`, tệp không có đuôi, và mọi đuôi khác.
+- Tệp không qua được kiểm tra thì **được hiện trong thư mục** (Explorer/Finder) kèm thông báo giải thích, chứ không mở. Không giải được đường dẫn (ví dụ repo nằm sau junction trên Windows) cũng xử lý như vậy.
+- **Không có `.doc`, `.xls`, `.ppt` cũ:** các định dạng này chứa macro, và tệp trong bản clone không có "Mark of the Web" nên Protected View của Office không chặn.
+- **Lý do:** bản clone là nội dung không tin cậy; một cú bấm đúp không bao giờ được phép chạy nó. Danh sách cấm ban đầu bị review bắt là thiếu (symlink, bit thực thi, nhiều đuôi chạy được).
+- **Nếu sai thì tốn:** vài loại tệp vô hại sẽ được hiện trong thư mục thay vì mở thẳng.
+
+**`RevealProject` chỉ nhận thư mục.** Nút "Mở trong Explorer" của khung Dự án dùng được cả với dự án chưa mở, nên nó chỉ chấp nhận đường dẫn có trong danh sách và phải là thư mục đang tồn tại lúc bấm; một đường dẫn trỏ vào tệp bị từ chối, để không bao giờ "mở" nhầm một tệp chạy được.
+
+**Đường dẫn Windows luôn được đặt trong ngoặc kép.** `explorer.exe` tách tham số ở dấu phẩy, nên thư mục tên `a,b` từng bị hiểu sai. Giờ cả "Hiện trong thư mục" (`explorer.exe /select,"…"`) và "Mở trong Explorer" (`explorer.exe "…"`) đều đặt đường dẫn trong ngoặc kép; "Mở bằng chương trình mặc định" gọi thẳng `ShellExecute`, không qua dòng lệnh.
+
+### Quyết định (kèm lý do và cái giá nếu sai)
+
+**Cách tổ chức công việc**
+
+**W1 — Chạy ba luồng console / explorer / project song song trên ba git worktree, rồi merge.**
+Lý do: ba tính năng độc lập, bạn muốn nhanh nhất. Xung đột ở các file dùng chung (`commands.ts`, i18n, dev-mock, capabilities) giải quyết lúc merge, như lần làm lộ trình. Bố cục (task 6–7) và phần viết tài liệu làm tuần tự sau khi merge.
+Nếu sai thì tốn: thời gian merge.
+
+**W2 — Lựa chọn Tab / Danh sách nằm ở menu Xem ▸ Điều hướng dự án, không ở "Cài đặt".**
+Lý do: thiết kế ghi "Cài đặt", nhưng app chưa có hộp thoại Cài đặt; theme và ngôn ngữ cũng đang nằm ở menu Xem.
+Nếu sai thì tốn: chuyển một submenu.
+
+**W3 — Phần nối giữa các luồng làm lúc merge.** Lệnh "Làm mới remote" của explorer được đánh dấu là thao tác người dùng (để console hiện nó), và việc bấm dòng tệp trong console → chọn tệp trong explorer, đều được nối khi merge vào `feat/workspace`.
+Lý do: console và explorer nằm trên hai nhánh song song, chưa thấy nhau.
+Nếu sai thì tốn: một commit nối nhỏ lúc merge (đã làm: `fd9c179`), hoặc lệnh làm mới remote không hiện như thao tác người dùng.
+
+**W4 — Commit merge và commit nối không review riêng, mà được review trong lần review toàn nhánh.**
+Lý do: đó chỉ là merge cộng một đoạn nối nhỏ, đã có e2e.
+Nếu sai thì tốn: lỗi bị phát hiện muộn hơn, ở review cuối (thực tế review cuối có tìm ra một lỗi ở đây: bấm dòng console không thấy kết quả khi khung đang phóng to; đã sửa).
+
+**W5 — Review toàn nhánh chạy TRƯỚC khi viết tài liệu.**
+Lý do: để tài liệu này mô tả đúng trạng thái sau khi sửa. Phần tài liệu chỉ đổi docs.
+Nếu sai thì tốn: không có.
+
+**W6 — Đợt sửa sau review cuối gồm cả 8 điểm nhỏ, không chỉ 2 điểm bắt buộc.**
+Lý do: mỗi điểm nhỏ, hai điểm liên quan an toàn (cắt trước khi che, định dạng Office có macro), và bạn chỉ duyệt ở cuối nên không có dịp sửa sau.
+Nếu sai thì tốn: đợt sửa lớn hơn, phải review lại nhiều hơn.
+
+**Các điểm review nhỏ mà mình đưa vào vòng sửa (thay vì để lại)**
+
+**W7 — Console (task 1): che dòng `password=`, không ghi output của `git credential`, che `svn --config-option …password=`.**
+Lý do: ràng buộc chung bắt buộc console phải che mật khẩu/token, nên đây là lỗ hổng ràng buộc chứ không phải đánh bóng.
+Nếu sai thì tốn: vài dòng code che thêm.
+
+**W8 — Console (task 2): Tự cuộn phải tự tắt khi cuộn lên; đường dẫn đổi tên bị thừa `/` ở đầu; nút Xóa chạy đua với lịch sử đang tải.**
+Lý do: bạn yêu cầu rõ một console chữ chạy liên tục, nên cuộn/theo dõi và xóa phải đúng.
+Nếu sai thì tốn: diff sửa lớn hơn một chút.
+
+**W9 — Explorer (task 4): giảm việc tính lại mỗi lần gõ phím với 10k tệp; bổ sung chỗ thiếu của hàm chọn tệp từ bên ngoài; giữ danh sách giả lập khớp backend.**
+Lý do: ràng buộc "mượt với 10 000 tệp", và hàm chọn tệp là thứ console cần để nhảy sang explorer.
+Nếu sai thì tốn: diff sửa lớn hơn.
+
+**W10 — Project (task 5): các lần lưu chồng lên nhau sai thứ tự; loại repo bị xóa thành rỗng.**
+Lý do: cả hai làm mất dữ liệu người dùng đã lưu, và sửa rẻ. (Cùng vòng này còn sửa hai lỗi lớn hơn: đóng bớt dự án làm mất trình gộp xung đột đang sửa dở, và `RevealProject` có thể chạy một tệp.)
+Nếu sai thì tốn: diff lớn hơn một chút.
+
+**W11 — Bố cục (task 6): lưu bố cục bị lệch; `layouts.json` hỏng thì mất âm thầm; minifier xóa thông báo bản quyền MIT của dockview.**
+Lý do: mất dữ liệu và tuân thủ giấy phép. Giờ build giữ chú thích bản quyền (`legalComments: 'inline'`) và file hỏng được sao lưu.
+Nếu sai thì tốn: diff nhỏ.
+
+**W12 — Bố cục (task 7): bố cục đã sửa vẫn bị đánh dấu là đang dùng; đích di chuyển bị trùng; quy tắc tên khác giữa Svelte và Go.**
+Lý do: lưu và nhận ra bố cục của mình là yêu cầu chính của bạn; sửa rẻ.
+Nếu sai thì tốn: diff nhỏ.
+
+**Console**
+
+- **Gom dòng: tối đa một sự kiện mỗi 50 ms, mang tất cả dòng mới.** Lý do: giới hạn số lượng dòng mỗi sự kiện sẽ làm `svn update` 20k tệp trễ vài giây. Mọi việc nặng (che, phân loại, tìm repo) chạy ngoài luồng đọc output, để console không bao giờ làm chậm lệnh git/svn.
+- **Bỏ qua hoàn toàn output của lệnh đọc nền** (`SetObserverFiltered`) thay vì cắt dòng rồi bỏ. Lý do: `git status -z` trên repo lớn ra hàng MB mỗi lần làm mới.
+- **Phân loại ghi / mạng / đọc theo lệnh con của git/svn**, cộng cờ "người dùng" cho thao tác bấm tay (fetch, pull, update, clone, checkout…). Lý do: không phải sửa từng chỗ gọi lệnh trong `internal/vcs`.
+- **Dòng stderr bắt đầu bằng `fatal:` / `error:` được tô đỏ.** Lý do: git in cả tiến độ lẫn lỗi ra stderr; không tách thì lỗi không nổi bật.
+- **Phạm vi mặc định là "Dự án này"; dòng clone/checkout (chưa thuộc repo nào) vẫn hiện trong phạm vi này.** Lý do: thiết kế liệt kê "dự án hiện tại" trước, và không được giấu output clone.
+- **Bấm dòng tệp chỉ chọn khi đường dẫn khớp duy nhất**, không đoán. Ví dụ `util.h` có ở hai thư mục thì hiện thông báo. Lý do: chọn nhầm tệp tệ hơn một thông báo. Snapshot cũ được nạp lại trước khi tìm (dòng `A` của update là tệp chưa có trong snapshot cũ), và tab của repo đó được kích hoạt.
+- **Chỉ nút "Làm mới remote" là thao tác người dùng.** Làm mới remote tự động sau mỗi lần nạp hoặc sau pull/update không tính, nếu không chúng làm đầy chế độ xem mặc định.
+- **Không có console ở màn hình chào thì đặt nó ở vùng dưới màn hình chào** (không cho dock vẽ đè lên). Lý do: thay đổi nhỏ nhất, không động vào quy tắc bố cục.
+
+**Explorer**
+
+- **Một hàm dựng snapshot chung cho Git và SVN**, giới hạn 200 000 mục, cắt sau khi sắp xếp nên không bao giờ có tệp mồ côi mất thư mục cha. Kích thước tệp chỉ đọc cho các mục được giữ lại.
+- **Thư mục mới mà toàn bộ bên trong chưa theo dõi thì hiện là "Chưa theo dõi"**, để Git và SVN cho cùng một câu trả lời (Git không có mục cho thư mục).
+- **SVN externals bị bỏ hẳn**, kể cả thư mục external. Trạng thái của nó trong working copy cha không có ý nghĩa, chỉ gây hiểu nhầm.
+- **"Revision cuối" của Git lấy bằng một lần `git log --name-only` cho cả lô** đường dẫn đang hiện trên màn hình (lô ≤ 16 KB để dưới giới hạn dòng lệnh Windows), dừng sớm khi đã đủ, tối đa 20 s. Lý do: 500 tiến trình `log -1` mất vài giây trên Windows. Đường dẫn không có trong HEAD thì không có revision cuối.
+- **Explorer không đi qua hàng đợi ghi.** Lý do: đây là lệnh đọc như `Status`; explorer không bao giờ phải chờ, hay làm chờ, một update/commit.
+- **`svn status -u` có thời hạn 5 phút** (thay vì 60 s), hủy được từ giao diện. Lý do: repo lớn có thể vượt 60 s.
+- **Nút "Đổi trên server" là phép HOẶC:** bật riêng nút này thì thấy đúng các tệp sắp về, như SmartSVN. Tệp chỉ có trên server hiện với trạng thái local "Chưa có ở đây".
+- **"Thiếu/Xóa" gộp missing + deleted; "Đã sửa" gộp modified + renamed + replaced**, để đủ đúng 8 nút như thiết kế.
+- **Số đếm trên nút** tính trong thư mục đang chọn, sau bộ lọc tên/loại nhưng bỏ qua các nút bật/tắt, để mỗi số cho biết bật nút đó sẽ thấy gì.
+- **Ẩn "Cập nhật thư mục" (SVN).** Lý do: lệnh update hiện có không nhận đường dẫn; thiết kế cho phép ẩn khi không hỗ trợ.
+- **Diff và Hủy thay đổi từ explorer chuyển sang màn Thay đổi** thay vì có bản code thứ hai. Lý do: giữ các kiểm tra an toàn của Hủy thay đổi ở một chỗ.
+- **Tùy chọn explorer mỗi dự án tối đa 8 KB** (tính theo byte, để tên tiếng Việt không bị từ chối âm thầm). Danh sách thư mục đang mở bị bỏ trước khi gần chạm giới hạn.
+- **Mã lỗi mới `over_limit`** cho các giới hạn của explorer, thay vì dùng chung `invalid_request`. Lý do: dùng chung thì thông báo của khung Dự án sẽ hiện chữ `{max}` thô.
+
+**Quản lý project**
+
+- **Mặc định vẫn là kiểu Tab**, để ai đang quen không bị đổi giao diện. Lần đầu, danh sách được điền từ Mở gần đây và các tab đang mở, vào "Chưa phân loại". Người đã xóa hết danh sách thì không bị điền lại.
+- **Kiểm tra "thư mục còn không" chạy song song và tối đa 1.5 s**; ổ mạng treo thì coi như còn. Lý do: danh sách dự án không bao giờ được đứng vì một ổ mạng chết. `SaveProjects` không chạm đĩa; kiểm tra thật nằm ở lúc dùng (`RevealProject`).
+- **Giới hạn 10 dự án chỉ áp dụng khi bạn tự mở thêm ở kiểu Danh sách**, không áp dụng cho tab khôi phục lúc khởi động hay kiểu Tab; đổi kiểu không bao giờ đóng gì. Dự án đang có thao tác (mạng hoặc ghi cục bộ) không bị đóng; nếu tất cả đều bận thì chấp nhận vượt 10. Không hiện thông báo khi đóng bớt (dự án vẫn trong danh sách, chỉ mất chấm đang mở).
+- **"Xóa khỏi danh sách" cũng đóng repo nếu đang mở.** Lý do: ở kiểu Danh sách, repo mở mà không có trong danh sách chỉ tới được bằng `Ctrl+Tab`; không muốn có repo chạy ngầm vô hình. Không động gì tới đĩa.
+- **Xóa nhóm không hỏi lại**, vì chỉ chuyển dự án về "Chưa phân loại".
+- **`Ctrl+Tab` giữ nguyên như cũ (theo thứ tự tab)**, dù thiết kế §5.3 nhắc MRU. Lý do: bản giao việc yêu cầu "không đổi ý nghĩa". Bảng `Ctrl+Shift+O` thì xếp dự án đang mở lên đầu, gần dùng nhất trước.
+- **"Chọn lại thư mục…" nhận cả thư mục con** (tự tìm gốc working copy), giữ tên, nhóm và vị trí của dự án.
+- **Đổi tên ngay trong dòng**, "Chuyển tới nhóm" là các mục phẳng trong menu chuột phải. Lý do: app chưa có hộp thoại nhập chữ và menu chưa có submenu.
+
+**Bố cục**
+
+- **dockview-core 8.11.1 (MIT), ghim đúng phiên bản.** Bản ESM không kèm CSS, nên mình tách phần CSS cấu trúc (53 KB) vào `dockview-core.css`, **giữ thông báo bản quyền MIT**, bỏ các theme có sẵn và viết lại theme bằng token của app.
+- **`F6` là lệnh của app, không dùng phím của dockview**, để bị chặn khi có hộp thoại như mọi phím tắt khác.
+- **Nút ✕ trên tab chỉ cho chuột; bàn phím dùng `Delete` trên tab.** Lý do: tránh phần tử tương tác lồng trong `role=tab`.
+- **Phóng to chỉ bằng bấm đúp tab hoặc Xem ▸ Khung ▸ Phóng to khung, không có phím tắt.** Lý do: phím tắt toàn cục đã khan hiếm. Menu chuột phải có sẵn của dockview không dùng vì nhãn cố định tiếng Anh.
+- **`Esc` khôi phục nhóm đang phóng to, trừ khi đang gõ trong ô nhập, menu hay hộp thoại.**
+- **Khung giữ kích thước khi đổi cỡ cửa sổ** (`proportionalLayout: false`), giống các thanh chia cũ.
+- **Màn hình chào phủ lên dock** thay vì nằm trong dock, để bố cục không bị xáo trộn khi chưa mở repo.
+- **Khung Dự án đi theo kiểu điều hướng:** luôn ẩn ở kiểu Tab; hiện khi chuyển sang Danh sách hoặc nạp mẫu ở kiểu Danh sách.
+- **Kích thước console trong mẫu là chiều cao nội dung, không tính dải tab 32 px** (SmartSVN 180 px, Tập trung diff 120 px). Lý do: console tối thiểu 120 px nội dung; tính cả dải tab thì dockview sẽ ép lại.
+- **Dấu chọn trong Xem ▸ Bố cục là "bố cục nạp gần nhất"**, không tắt mỗi lần kéo. Lý do: tắt theo mỗi lần kéo thì dấu nhấp nháy mất sau mọi lần đổi kích thước; giữ lại cho biết bạn bắt đầu từ đâu, và "Lưu thành…" điền sẵn tên đó.
+- **`Ctrl+Shift+Y` khi console đang bị một khung phóng to che thì hiện console** thay vì đóng nó. Lý do: bạn không thấy nó, nên "bật/tắt" nghĩa là "hiện".
+- **Hỏi ghi đè / xóa bố cục ngay trong hộp thoại**, không mở thêm hộp xác nhận chung. Lý do: tránh hai bẫy focus chồng nhau.
+- **`layouts.json` đọc không được thì bố cục chỉ đọc trong phiên đó; hỏng thì sao lưu rồi dùng Cổ điển.** Lần chạy đầu (chưa có gì) dùng Cổ điển, không thông báo.
+
+### Review và sửa
+
+- 7 task cài đặt, mỗi task có một agent viết và một agent khác review (đúng thiết kế + chất lượng), sửa rồi review lại, tối đa 5 vòng. Số vòng sửa: task 4 (explorer giao diện) 2 vòng, các task còn lại 1 vòng mỗi task, tổng 8 vòng; task nào cũng kết thúc với review sạch.
+- Hai lần review "chưa đúng thiết kế" ở task 6 và 7 (vị trí Lịch sử trong Cổ điển, và bật/tắt khung khi đang phóng to) đã được xử lý như mô tả ở trên.
+- Một **review toàn nhánh** (`ec9fc7b..7a88a37`): kết luận "sẵn sàng sau khi sửa", 10 điểm (2 quan trọng: lệnh mạng chạy ngầm làm tràn console, và bấm dòng console không thấy kết quả khi khung đang phóng to; 8 điểm nhỏ). **Một đợt sửa** (3 commit `6b2d142..6d0b53e`), review lại: 10/10 đã xử lý, không phát sinh lỗi mới.
+
+### Kiểm thử (HEAD `6d0b53e`)
+
+- `go build`, `go vet`, `go test ./...`: tất cả package ok (git và svn chạy với binary thật). `GOOS=darwin GOARCH=arm64 go vet ./...`: sạch.
+- `svelte-check`: 0 lỗi, 0 cảnh báo. vitest: 56 tệp, **566 test** qua.
+- Playwright (trừ perf): **245 test** qua, kể cả các ảnh so sánh giao diện.
+- Hiệu năng explorer: mở + lọc **10 000 tệp ≈ 0.75 s** (756 ms), ngân sách 1.5 s.
+- `SourceHub.exe`: **16 592 896 byte (15.8 MiB)**, dưới giới hạn 20 MB.
+
+### Chưa kiểm chứng / còn để lại
+
+- **`go test -race` chưa chạy**, vì máy này không có gcc. Có một chỗ nghi ngờ chạy đua (bộ đọc output sau khi tiến trình thoát). Nên chạy `-race` trên CI macOS.
+- **Giới hạn 200 000 mục của explorer chưa đo** trên repo thật lớn. Snapshot gom toàn bộ danh sách trước khi cắt, nên repo có cả triệu tệp chưa theo dõi sẽ tốn bộ nhớ.
+- **Tùy chọn explorer không bao giờ được dọn**: dự án đã xóa vẫn để lại tùy chọn trong settings.
+- **Không giới hạn số bố cục đã lưu.**
+- **Bố cục Cổ điển lần đầu không lấy lại kích thước các thanh chia cũ** đã lưu trước khi có dock.
+- **`wt.exe -d` hiểu sai thư mục có dấu `;`** trong tên (Windows Terminal coi `;` là phân cách lệnh). Dấu phẩy thì không sao.
+- **Chưa chạy trên máy Mac thật, và chưa có người dùng thử trong app thật** (bản exe trong WebView2). e2e chạy giao diện trên Chromium với dữ liệu giả; test Go chạy git/svn thật. Danh sách kiểm tra tay nằm trong [verification.md](verification.md).
+- Các điểm nhỏ khác để lại:
+  - Sửa dự án trong vòng 300 ms trước khi đóng app có thể bị mất.
+  - Trên ổ mạng chết, lệnh kiểm tra thư mục có thể treo: các goroutine `os.Stat` của danh sách dự án bị bỏ lại, và "Mở trong Explorer" của khung Dự án có thể đứng chờ (chỉ khi bạn bấm).
+  - Dự án bị đóng/xóa không hỏi khi đang có thao tác chạy (giống `Ctrl+W` hiện nay).
+  - `Esc` trên một ô tích bên trong khung không khôi phục khung đang phóng to.
+  - Bật/tắt chi tiết commit làm danh sách Lịch sử mất vị trí cuộn.
+  - Duyệt thư mục chưa theo dõi của SVN không hủy giữa chừng được và không xét `svn:ignore` bên trong.
+  - Test tốc độ xả console có ngưỡng 400 ms, có thể chập chờn trên máy CI chậm.

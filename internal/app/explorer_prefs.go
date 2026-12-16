@@ -66,6 +66,14 @@ func revealCmdLine(path string) string {
 	return `explorer.exe /select,"` + strings.ReplaceAll(path, `"`, "") + `"`
 }
 
+// explorerCmdLine is the raw command line that opens Explorer on dir. Go
+// leaves a path without spaces unquoted, and Explorer would split
+// D:\src\a,b at the comma, so the path is always quoted ('"' cannot occur in
+// a Windows path and is dropped).
+func explorerCmdLine(dir string) string {
+	return `explorer.exe "` + strings.ReplaceAll(dir, `"`, "") + `"`
+}
+
 // Test hooks: resolve symlinks, start the file manager / the default app.
 var (
 	resolvePath  = filepath.EvalSymlinks
@@ -81,8 +89,10 @@ var (
 var SafeOpenExts = []string{
 	// images
 	"png", "jpg", "jpeg", "gif", "bmp", "webp", "svg", "ico", "tif", "tiff",
-	// documents
-	"pdf", "txt", "md", "markdown", "log", "csv", "tsv", "rtf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp",
+	// documents. Not the legacy Office formats (doc, xls, ppt): they carry
+	// macros, and a clone has no Mark-of-the-Web, so Protected View would not
+	// stop them.
+	"pdf", "txt", "md", "markdown", "log", "csv", "tsv", "rtf", "docx", "xlsx", "pptx", "odt", "ods", "odp",
 	// data
 	"json", "xml", "yml", "yaml", "toml", "ini", "cfg", "conf", "properties",
 	// source text with no executable association

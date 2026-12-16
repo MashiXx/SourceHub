@@ -144,7 +144,7 @@ func TestOpenPathAllowlist(t *testing.T) {
 			t.Errorf("open %q: %v", ok, err)
 		}
 	}
-	for _, bad := range []string{"gradlew", "configure", "tool.msc", "run.py", "app.js", "page.html", "setup.exe", "x.sh", "a.AppImage", "b.iqy", "dir"} {
+	for _, bad := range []string{"gradlew", "configure", "tool.msc", "run.py", "app.js", "page.html", "setup.exe", "x.sh", "a.AppImage", "b.iqy", "macro.doc", "macro.XLS", "macro.ppt", "dir"} {
 		if bad == "dir" {
 			if err := os.Mkdir(filepath.Join(root, "dir"), 0o755); err != nil {
 				t.Fatal(err)
@@ -193,6 +193,16 @@ func TestRevealCmdLine(t *testing.T) {
 		t.Fatalf("cmdline = %s", got)
 	}
 	if got := revealCmdLine(`C:\r\/x`); !strings.HasSuffix(got, `"C:\r\/x"`) {
+		t.Fatalf("cmdline = %s", got)
+	}
+}
+
+// Opening a folder quotes it too: unquoted, Explorer splits D:\src\a,b at the comma.
+func TestExplorerCmdLine(t *testing.T) {
+	if got := explorerCmdLine(`D:\src\a,b`); got != `explorer.exe "D:\src\a,b"` {
+		t.Fatalf("cmdline = %s", got)
+	}
+	if got := explorerCmdLine(`D:\x"y\/s`); got != `explorer.exe "D:\xy\/s"` {
 		t.Fatalf("cmdline = %s", got)
 	}
 }

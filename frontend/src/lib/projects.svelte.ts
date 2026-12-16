@@ -307,7 +307,6 @@ export async function openProject(p: ProjectRow): Promise<void> {
   if (!openTabOf(p)) void loadProjects()
 }
 
-/** List mode keeps at most MAX_OPEN repos open: closes the least recently used idle ones. */
 /**
  * An open repo the open limit must not close: a running remote op or local mutation, or a merge
  * editor with unsaved edits (closing the repo would silently drop them).
@@ -316,6 +315,7 @@ export function evictionBusy(id: string): boolean {
   return !!ui.ops[id] || !!ui.mutation[id] || !!mergeEditor.dirty[id]
 }
 
+/** List mode keeps at most MAX_OPEN repos open: closes the least recently used idle ones. */
 export function enforceOpenLimit(keep: string) {
   if (projects.nav !== 'list') return
   const busy = evictionBusy

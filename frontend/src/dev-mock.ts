@@ -35,7 +35,7 @@ const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, 
 const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false, historyEdit: false, interactiveRebase: false, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: true, ignore: true, svnBranch: true, svnMerge: true, locks: true, changelists: true, properties: true, repoBrowser: true, explorer: true, explorerLastCommits: false }
 const SVN_ID = 'd:/work/legacy-svn'
 /** OpenPath's allowlist: the same list as internal/app SafeOpenExts (a Go test keeps them in step). */
-const OPEN_SAFE_EXTS = 'png jpg jpeg gif bmp webp svg ico tif tiff pdf txt md markdown log csv tsv rtf doc docx xls xlsx ppt pptx odt ods odp json xml yml yaml toml ini cfg conf properties ts tsx java c h cpp hpp cc cs go rs kt swift css scss less sass svelte vue sql gradle proto'
+const OPEN_SAFE_EXTS = 'png jpg jpeg gif bmp webp svg ico tif tiff pdf txt md markdown log csv tsv rtf docx xlsx pptx odt ods odp json xml yml yaml toml ini cfg conf properties ts tsx java c h cpp hpp cc cs go rs kt swift css scss less sass svelte vue sql gradle proto'
 const OPEN_SAFE = new Set(OPEN_SAFE_EXTS.split(/\s+/))
 /** ExplorerPrefs per repo id (the backend keeps them in settings.json). */
 const explorerPrefs: Record<string, string> = q.get('explorerprefs') ? { 'd:/mashicode/sourcehub': q.get('explorerprefs')! } : {}

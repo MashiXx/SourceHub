@@ -12,8 +12,11 @@ import (
 
 const createNewConsole = 0x00000010
 
+// launchExplorer opens Explorer on dir (see explorerCmdLine: quoted, so a
+// comma in the path is part of it).
 func launchExplorer(dir string) error {
-	cmd := exec.Command("explorer.exe", dir)
+	cmd := exec.Command("explorer.exe")
+	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: explorerCmdLine(dir)}
 	// explorer.exe returns exit code 1 even on success; only Start errors matter.
 	return cmd.Start()
 }

@@ -133,11 +133,9 @@ func (a *App) SaveProjects(projects []settings.Project, groups []settings.Projec
 		if p.Kind != "" && p.Kind != vcs.KindGit && p.Kind != vcs.KindSVN {
 			return errInvalidRequest
 		}
-		// A project is a folder: an existing file is refused (RevealProject must never be able
-		// to "open" an executable). A missing path is fine: it is listed as missing.
-		if fi, err := os.Stat(p.Path); err == nil && !fi.IsDir() {
-			return errInvalidRequest
-		}
+		// No disk access here: a stat of a dead network share has no timeout and would stall
+		// every project edit. RevealProject checks that the path is a directory when it is
+		// used (it must never "open" a file); missing paths are listed as missing.
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()

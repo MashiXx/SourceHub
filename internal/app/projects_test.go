@@ -293,10 +293,15 @@ func TestProjectsRefuseFiles(t *testing.T) {
 	if err := os.WriteFile(file, []byte("echo pwned"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SaveProjects([]settings.Project{{Path: file, Name: "evil"}}, nil); apperr.Code(err) != "invalid_request" {
-		t.Fatalf("SaveProjects(file) = %v, want invalid_request", err)
+	// SaveProjects does not touch the disk (a dead \\server\share would stall every edit):
+	// a file path is stored, and RevealProject refuses it when used.
+	if err := a.SaveProjects([]settings.Project{{Path: file, Name: "evil"}}, nil); err != nil {
+		t.Fatalf("SaveProjects(file) = %v", err)
 	}
-	// A missing path is still accepted (shown greyed as missing).
+	if err := a.RevealProject(file); apperr.Code(err) != "invalid_request" {
+		t.Fatalf("RevealProject(listed file) = %v, want invalid_request", err)
+	}
+	// A missing path is accepted too (shown greyed as missing).
 	gone := filepath.Join(dir, "gone")
 	if err := a.SaveProjects([]settings.Project{{Path: gone, Name: "gone"}}, nil); err != nil {
 		t.Fatalf("SaveProjects(missing) = %v", err)

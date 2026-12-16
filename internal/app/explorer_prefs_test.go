@@ -102,7 +102,11 @@ func TestRevealAndOpenPath(t *testing.T) {
 	if len(revealed) != 1 || revealed[0] != filepath.Join(root, "a.txt") || len(opened) != 1 || opened[0] != want {
 		t.Fatalf("revealed %v opened %v, want %s", revealed, opened, want)
 	}
-	for _, bad := range []string{"../x", "/etc/passwd", "", `..\x`} {
+	bads := []string{"../x", "/etc/passwd", ""}
+	if runtime.GOOS == "windows" {
+		bads = append(bads, `..\x`) // a separator only on Windows; elsewhere `..\x` is a legal file name
+	}
+	for _, bad := range bads {
 		if err := a.RevealPath(info.ID, bad); apperr.Code(err) != "invalid_path" {
 			t.Errorf("reveal %q: err = %v", bad, err)
 		}

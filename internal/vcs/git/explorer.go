@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -382,7 +383,10 @@ func parseLastCommitHeader(head string) (vcs.Commit, error) {
 }
 
 func cleanExplorerPath(p string) string {
-	p = strings.ReplaceAll(p, "\\", "/")
+	// '\' is a separator only on Windows; elsewhere it is a legal file-name character.
+	if filepath.Separator == '\\' {
+		p = strings.ReplaceAll(p, "\\", "/")
+	}
 	p = strings.Trim(p, "/")
 	if p == "" {
 		return ""

@@ -52,6 +52,20 @@ export const errorMessages: { vi: Record<string, string>; en: Record<string, str
     'err.stash_changed': 'Danh sách stash đã thay đổi — hãy xem lại rồi thử lại',
     'err.not_implemented': 'Chưa hỗ trợ',
 
+    // merge / rebase / cherry-pick / revert / reset
+    'err.operation_in_progress': 'Đang có thao tác {op} dở dang — hãy hoàn tất (Tiếp tục) hoặc Hủy nó trước',
+    'err.ref_not_found': 'Không tìm thấy nhánh/commit "{ref}"',
+    'err.merge_would_overwrite': 'Thay đổi chưa commit sẽ bị ghi đè — hãy commit hoặc stash trước',
+    'err.rebase_dirty': 'Không thể rebase khi còn thay đổi chưa commit — hãy commit hoặc stash trước',
+    'err.merge_commit_needs_parent': 'Commit {hash} là commit merge — chưa hỗ trợ cherry-pick/revert commit merge (cần chọn nhánh cha), hãy dùng dòng lệnh: git cherry-pick -m 1',
+    'err.invalid_reset_mode': 'Kiểu reset không hợp lệ: {mode} (soft | mixed | hard)',
+    'err.conflicts_remaining': 'Còn {count} tệp xung đột — hãy giải quyết và stage chúng trước khi tiếp tục',
+    'err.nothing_to_continue': 'Không có thao tác nào đang dở để tiếp tục',
+    'err.nothing_to_skip': 'Không có thao tác nào đang dở để bỏ qua',
+    'err.nothing_to_abort': 'Không có thao tác nào đang dở để hủy',
+    'err.cannot_skip_merge': 'Merge không thể bỏ qua — hãy tiếp tục hoặc hủy',
+    'err.op_empty_commit': 'Commit này trở nên rỗng (thay đổi đã có sẵn) — hãy Bỏ qua nó hoặc Hủy thao tác',
+
     // remotes
     'err.no_upstream': 'Nhánh hiện tại chưa theo dõi nhánh remote nào',
     'err.no_remote': 'Repo chưa có remote',
@@ -139,6 +153,20 @@ export const errorMessages: { vi: Record<string, string>; en: Record<string, str
     'err.stash_dirty': 'Local changes would be overwritten by the stash — commit or discard them first (the stash was kept)',
     'err.stash_changed': 'The stash list changed — review it and try again',
     'err.not_implemented': 'Not supported yet',
+
+    // merge / rebase / cherry-pick / revert / reset
+    'err.operation_in_progress': 'A {op} is in progress — finish it (Continue) or Abort it first',
+    'err.ref_not_found': 'Branch or commit "{ref}" not found',
+    'err.merge_would_overwrite': 'Uncommitted changes would be overwritten — commit or stash them first',
+    'err.rebase_dirty': "Can't rebase with uncommitted changes — commit or stash them first",
+    'err.merge_commit_needs_parent': 'Commit {hash} is a merge commit — cherry-picking/reverting merge commits (choosing a parent) is not supported yet; use the command line: git cherry-pick -m 1',
+    'err.invalid_reset_mode': 'Invalid reset mode: {mode} (soft | mixed | hard)',
+    'err.conflicts_remaining': '{count} conflicted file(s) left — resolve and stage them before continuing',
+    'err.nothing_to_continue': 'No operation in progress to continue',
+    'err.nothing_to_skip': 'No operation in progress to skip',
+    'err.nothing_to_abort': 'No operation in progress to abort',
+    'err.cannot_skip_merge': "A merge can't be skipped — continue or abort it",
+    'err.op_empty_commit': 'This commit became empty (its changes are already there) — Skip it or Abort the operation',
 
     // remotes
     'err.no_upstream': "The current branch isn't tracking a remote branch",

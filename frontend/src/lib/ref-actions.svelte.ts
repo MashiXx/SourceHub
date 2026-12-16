@@ -5,7 +5,8 @@ import { api, errText, type Branch, type RepoInfo } from './api'
 import { confirm } from './dialogs.svelte'
 import { errorCode, t, translateError } from './i18n/index.svelte'
 import { localNameOf } from './ref-names'
-import { runMutation } from './state.svelte'
+import { refuseDuringOperation, repoOperation, runMutation } from './state.svelte'
+import { currentBranchLabel, openMerge, rebaseOnto } from './history-edit.svelte'
 import { toast } from './toast.svelte'
 import { repoCaps } from './vcs-ui'
 
@@ -42,6 +43,7 @@ async function run(repo: RepoInfo, fn: () => Promise<unknown>, failTitle: string
 
 export function checkoutBranch(repo: RepoInfo, b: Branch): Promise<boolean> {
   if (b.tag || b.current) return Promise.resolve(false)
+  if (refuseDuringOperation(repo.id)) return Promise.resolve(false)
   return run(repo, () => api.checkoutBranch(repo.id, b.name), t('refs.err.checkout', { name: b.name }))
 }
 
@@ -120,6 +122,16 @@ export function refMenuItems(repo: RepoInfo, b: Branch, all: Branch[]): RefMenuI
     ]
   }
   if (!caps.branchOps) return []
+  /** Merge into / rebase the current branch onto this one (Git; refused while an operation is stopped). */
+  const historyItems = (): RefMenuItem[] => {
+    if (!caps.historyEdit || b.current) return []
+    const blocked = !!repoOperation(repo.id)
+    const current = currentBranchLabel(repo.id)
+    return [
+      { label: t('op.menu.mergeInto', { name: b.name, current }), run: () => openMerge(repo, b.name), disabled: blocked, separator: true },
+      { label: t('op.menu.rebaseOnto', { name: b.name, current }), run: () => void rebaseOnto(repo, b.name), disabled: blocked },
+    ]
+  }
   if (b.remote) {
     return [
       {
@@ -128,13 +140,16 @@ export function refMenuItems(repo: RepoInfo, b: Branch, all: Branch[]): RefMenuI
           ? t('refs.checkoutLocal', { name: localNameOf(b.name) })
           : t('refs.checkoutRemote', { name: localNameOf(b.name) }),
         run: () => void checkoutBranch(repo, b),
+        disabled: !!repoOperation(repo.id),
       },
       { label: t('refs.newBranchHere'), run: () => openRefDialog({ repoId: repo.id, mode: 'branch', target: b.name }) },
+      ...historyItems(),
     ]
   }
   return [
-    { label: t('refs.checkout'), run: () => void checkoutBranch(repo, b), disabled: b.current },
+    { label: t('refs.checkout'), run: () => void checkoutBranch(repo, b), disabled: b.current || !!repoOperation(repo.id) },
     { label: t('refs.newBranchHere'), run: () => openRefDialog({ repoId: repo.id, mode: 'branch', target: b.name }) },
+    ...historyItems(),
     { label: t('refs.rename'), run: () => openRefDialog({ repoId: repo.id, mode: 'rename', target: b.name }), separator: true },
     { label: t('refs.setUpstream'), run: () => openRefDialog({ repoId: repo.id, mode: 'upstream', target: b.name, suggestions: allRemote }) },
     { label: t('refs.deleteBranch'), run: () => void deleteBranch(repo, b), danger: true, disabled: b.current, separator: true },

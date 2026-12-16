@@ -8,6 +8,8 @@
   import { errorCode, errorParams, t, tn } from '../i18n/index.svelte'
   import { repoCaps } from '../vcs-ui'
   import { withAuthRetry } from '../auth.svelte'
+  import { commitBoxMode, conflictCount, operationOf } from '../operation'
+  import { continueOp, opLabel } from '../history-edit.svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -38,10 +40,21 @@
   const stagedCount = $derived(status?.staged?.length ?? 0)
   const noCommits = $derived(!!status?.noCommits)
   const subjectLen = $derived(firstLineLength(message))
-  const canCommit = $derived(message.trim() !== '' && (stagedCount > 0 || amend) && !mutation)
+  /** A stopped merge/rebase/cherry-pick/revert changes what the box does (see operation.ts). */
+  const mode = $derived(commitBoxMode(status))
+  const op = $derived(operationOf(status))
+  const opName = $derived(op ? opLabel(op) : '')
+  const conflicts = $derived(conflictCount(status))
+  /** Continue (keep git's default message) instead of Commit: rebase, or an empty message. */
+  const continues = $derived(mode === 'continue' || (mode === 'commit-or-continue' && message.trim() === ''))
+  const canContinue = $derived(continues && conflicts === 0 && !mutation)
+  // During an operation a commit concludes it, so nothing staged is fine (e.g. "keep ours").
+  const canCommit = $derived(
+    !continues && message.trim() !== '' && !mutation && (mode === 'normal' ? stagedCount > 0 || amend : conflicts === 0),
+  )
 
   $effect(() => {
-    if ((noCommits || !canAmend) && amend) amend = false
+    if ((noCommits || !canAmend || mode !== 'normal') && amend) amend = false
   })
 
   async function toggleAmend(e: Event) {
@@ -57,6 +70,10 @@
   }
 
   async function commit() {
+    if (continues) {
+      if (canContinue) await continueOp(repo)
+      return
+    }
     if (!canCommit) return
     const id = repo.id
     const gen = tabGeneration(id)
@@ -140,13 +157,13 @@
   <div class="relative min-h-0 flex-1">
     <textarea
       class="h-full w-full resize-none rounded-[6px] border border-line bg-surface-1 px-2.5 pb-5 pt-2 text-[13px] leading-[18px] text-fg shadow-[inset_0_-1px_0_var(--border-strong)] placeholder:text-muted focus:shadow-none"
-      placeholder={t('commit.placeholder')}
+      placeholder={mode === 'continue' ? t('commit.rebasePlaceholder') : mode === 'commit-or-continue' ? t('commit.opPlaceholder', { op: opName }) : t('commit.placeholder')}
       aria-label={t('commit.placeholder')}
       data-commit-message
       spellcheck="false"
       bind:value={message}
       onkeydown={key}
-      disabled={busy}
+      disabled={busy || mode === 'continue'}
     ></textarea>
     {#if message}
       <span
@@ -158,7 +175,7 @@
     {/if}
   </div>
   <div class="flex h-7 shrink-0 items-center gap-2">
-    {#if canAmend}
+    {#if canAmend && mode === 'normal'}
       <label
         class="flex min-w-0 flex-1 items-center gap-1.5 text-[12px] {noCommits ? 'text-muted opacity-60' : 'text-fg'}"
         title={noCommits ? t('commit.noCommitsYet') : ''}
@@ -172,9 +189,16 @@
     <button
       type="button"
       class="h-7 shrink-0 rounded-[6px] bg-primary px-4 text-[13px] font-medium text-on-primary hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-muted"
-      disabled={!canCommit}
+      disabled={continues ? !canContinue : !canCommit}
       onclick={commit}
-      title="Ctrl+Enter">{busy ? t('commit.committing') : t('commit.commit')}</button
+      title={continues && conflicts > 0 ? t('op.continueTip') : 'Ctrl+Enter'}
+      >{busy
+        ? t('commit.committing')
+        : continues
+          ? t('commit.continueOp', { op: opName })
+          : mode === 'normal'
+            ? t('commit.commit')
+            : t('commit.commitOp', { op: opName })}</button
     >
   </div>
 </div>

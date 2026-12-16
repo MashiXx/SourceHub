@@ -22,7 +22,12 @@ func (r *Repo) Status(ctx context.Context) (vcs.Status, error) {
 	if err != nil {
 		return vcs.Status{Staged: []vcs.FileChange{}, Unstaged: []vcs.FileChange{}}, err
 	}
-	return parseStatusV2(out)
+	st, err := parseStatusV2(out)
+	if err != nil {
+		return st, err
+	}
+	st.Operation, st.OperationStep, err = r.opState(ctx)
+	return st, err
 }
 
 // Stage adds the given paths (including deletions) to the index.

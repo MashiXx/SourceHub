@@ -13,6 +13,9 @@ import { hasPullModes, repoCaps, vcsLabels } from './vcs-ui'
 import { openRefDialog } from './ref-actions.svelte'
 import { applyStash, openStashDialog, stashState } from './stash.svelte'
 import { lineTargets } from './line-selection.svelte'
+import { copyText } from './clipboard'
+import { abortOp, continueOp, opLabel, skipOp } from './history-edit.svelte'
+import { operationBanner } from './operation'
 import type { LineAction } from './components/line-select'
 
 export type MenuId = 'file' | 'edit' | 'view' | 'repo' | 'window' | 'help'
@@ -84,14 +87,6 @@ export const windowCtl = {
   },
 }
 
-async function copyText(s: string): Promise<void> {
-  try {
-    if ((window as any).runtime?.ClipboardSetText && (await Runtime.ClipboardSetText(s))) return
-  } catch {
-    /* fall through */
-  }
-  await navigator.clipboard.writeText(s)
-}
 
 async function readText(): Promise<string> {
   try {
@@ -143,6 +138,22 @@ const idle = () => {
 }
 /** Local mutations (stage/unstage/commit/discard/cleanup/…) run one at a time per repo. */
 const noMutation = () => !ui.mutation[repoId() ?? '']
+/** No merge/rebase/cherry-pick/revert is stopped in the active repo. */
+const noOperation = () => !ui.status[repoId() ?? '']?.operation
+/** Banner state of the active repo's stopped operation (null when none). */
+const opState = () => {
+  const id = repoId()
+  return id && idle() ? operationBanner(ui.status[id], !!ui.mutation[id]) : null
+}
+/** Menu label of a Continue/Skip/Abort command, naming the operation when one is stopped. */
+const opCmdLabel = (key: string) => () => {
+  const b = opState() ?? operationBanner(ui.status[repoId() ?? ''])
+  return b ? t(`${key}Named`, { op: opLabel(b.op) }) : t(key)
+}
+const withRepo = (fn: (r: NonNullable<ReturnType<typeof activeRepo>>) => unknown) => () => {
+  const r = activeRepo()
+  if (r) void fn(r)
+}
 /** Capabilities of the active repo (git defaults when none is open). */
 const caps = () => repoCaps(activeRepo())
 const labels = () => vcsLabels(activeRepo())
@@ -309,7 +320,7 @@ export const commands: Command[] = [
   // Repository
   { id: 'repo.fetch', group: 'repo', labelKey: 'cmd.repo.fetch', label: () => t(labels().cmdFetch), shortcut: 'Ctrl+Shift+F', enabled: () => idle() && caps().fetch, run: () => op('fetch') },
   {
-    id: 'repo.pull', group: 'repo', labelKey: 'cmd.repo.pull', shortcut: 'Ctrl+Shift+L', enabled: idle, run: () => op('pull'),
+    id: 'repo.pull', group: 'repo', labelKey: 'cmd.repo.pull', shortcut: 'Ctrl+Shift+L', enabled: () => idle() && noOperation(), run: () => op('pull'),
     label: () => (hasPullModes(activeRepo()) ? `${t(labels().cmdPull)} (${pullMode.value})` : t(labels().cmdPull)),
   },
   { id: 'repo.push', group: 'repo', labelKey: 'cmd.repo.push', shortcut: 'Ctrl+Shift+K', enabled: () => idle() && caps().push, run: () => op('push') },
@@ -324,11 +335,15 @@ export const commands: Command[] = [
   { id: 'diff.prevHunk', group: 'repo', labelKey: 'cmd.diff.prevHunk', shortcut: '[', scope: 'diff', enabled: () => !!lineTarget()?.hunks, run: () => lineTarget()?.step(-1) },
   { id: 'repo.newBranch', group: 'repo', labelKey: 'cmd.repo.newBranch', enabled: () => hasRepo() && noMutation() && caps().branchOps, run: () => { const id = repoId(); if (id) openRefDialog({ repoId: id, mode: 'branch', target: '' }) } },
   { id: 'repo.newTag', group: 'repo', labelKey: 'cmd.repo.newTag', enabled: () => hasRepo() && noMutation() && caps().tags, run: () => { const id = repoId(); if (id) openRefDialog({ repoId: id, mode: 'tag', target: '' }) } },
-  { id: 'repo.stash', group: 'repo', labelKey: 'cmd.repo.stash', enabled: () => hasRepo() && noMutation() && caps().stash, run: () => { const id = repoId(); if (id) openStashDialog(id) } },
+  { id: 'repo.stash', group: 'repo', labelKey: 'cmd.repo.stash', enabled: () => hasRepo() && noMutation() && noOperation() && caps().stash, run: () => { const id = repoId(); if (id) openStashDialog(id) } },
   {
-    id: 'repo.stashPop', group: 'repo', labelKey: 'cmd.repo.stashPop', enabled: () => hasRepo() && noMutation() && caps().stash && !!stashState.list[repoId()!]?.length,
+    id: 'repo.stashPop', group: 'repo', labelKey: 'cmd.repo.stashPop', enabled: () => hasRepo() && noMutation() && noOperation() && caps().stash && !!stashState.list[repoId()!]?.length,
     run: () => { const r = activeRepo(); const s = r && stashState.list[r.id]?.[0]; if (r && s) void applyStash(r, s, true) },
   },
+  // A stopped merge / rebase / cherry-pick / revert (also offered by the banner).
+  { id: 'repo.continueOp', group: 'repo', labelKey: 'cmd.repo.continueOp', label: opCmdLabel('cmd.repo.continueOp'), enabled: () => !!opState()?.canContinue, run: withRepo(continueOp) },
+  { id: 'repo.skipOp', group: 'repo', labelKey: 'cmd.repo.skipOp', label: opCmdLabel('cmd.repo.skipOp'), enabled: () => !!opState()?.canSkip, run: withRepo(skipOp) },
+  { id: 'repo.abortOp', group: 'repo', labelKey: 'cmd.repo.abortOp', label: opCmdLabel('cmd.repo.abortOp'), enabled: () => !!opState()?.canAbort, run: withRepo(abortOp) },
   { id: 'repo.explorer', group: 'repo', labelKey: 'cmd.repo.explorer', shortcut: 'Ctrl+Shift+E', enabled: hasRepo, run: () => repoAction('explorer') },
   { id: 'repo.terminal', group: 'repo', labelKey: 'cmd.repo.terminal', shortcut: 'Ctrl+`', enabled: hasRepo, run: () => repoAction('terminal') },
   { id: 'repo.copyPath', group: 'repo', labelKey: 'cmd.repo.copyPath', enabled: hasRepo, run: () => repoAction('copy') },
@@ -421,6 +436,7 @@ export const menus: MenuDef[] = [
       c('repo.stageAll'), c('repo.unstageAll'), c('repo.commit'), sep,
       c('diff.stageSelection'), c('diff.unstageSelection'), c('diff.discardSelection'), c('diff.nextHunk'), c('diff.prevHunk'), sep,
       c('repo.newBranch'), c('repo.newTag'), c('repo.stash'), c('repo.stashPop'), sep,
+      c('repo.continueOp'), c('repo.skipOp'), c('repo.abortOp'), sep,
       c('repo.cleanup'), sep,
       c('repo.explorer'), c('repo.terminal'), c('repo.copyPath'),
     ],

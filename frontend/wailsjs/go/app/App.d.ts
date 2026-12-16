@@ -4,6 +4,8 @@ import {vcs} from '../models';
 import {app} from '../models';
 import {settings} from '../models';
 
+export function AbortOp(arg1:string):Promise<void>;
+
 export function Branches(arg1:string):Promise<Array<vcs.Branch>>;
 
 export function CancelCheckout():Promise<void>;
@@ -14,6 +16,8 @@ export function Checkout(arg1:string,arg2:string,arg3:string,arg4:string):Promis
 
 export function CheckoutBranch(arg1:string,arg2:string):Promise<void>;
 
+export function CherryPick(arg1:string,arg2:Array<string>):Promise<void>;
+
 export function Cleanup(arg1:string):Promise<void>;
 
 export function CloseRepo(arg1:string):Promise<void>;
@@ -21,6 +25,8 @@ export function CloseRepo(arg1:string):Promise<void>;
 export function Commit(arg1:string,arg2:string,arg3:boolean):Promise<void>;
 
 export function CommitFiles(arg1:string,arg2:string):Promise<Array<vcs.FileChange>>;
+
+export function ContinueOp(arg1:string):Promise<void>;
 
 export function CreateBranch(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;
 
@@ -50,6 +56,8 @@ export function HeadMessage(arg1:string):Promise<string>;
 
 export function Log(arg1:string,arg2:vcs.LogQuery):Promise<Array<vcs.Commit>>;
 
+export function Merge(arg1:string,arg2:string,arg3:vcs.MergeOptions):Promise<void>;
+
 export function OpenInExplorer(arg1:string):Promise<void>;
 
 export function OpenInTerminal(arg1:string):Promise<void>;
@@ -62,13 +70,19 @@ export function PickFolder():Promise<string>;
 
 export function PushTag(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;
 
+export function Rebase(arg1:string,arg2:string):Promise<void>;
+
 export function RecentRepos():Promise<Array<settings.RecentRepo>>;
 
 export function RenameBranch(arg1:string,arg2:string,arg3:string):Promise<void>;
 
+export function Reset(arg1:string,arg2:string,arg3:string):Promise<void>;
+
 export function Resolve(arg1:string,arg2:Array<string>):Promise<void>;
 
 export function RestoreTabs():Promise<Array<app.RepoInfo>>;
+
+export function Revert(arg1:string,arg2:Array<string>):Promise<void>;
 
 export function SVNInfo():Promise<app.GitInfo>;
 
@@ -81,6 +95,8 @@ export function SetTheme(arg1:string):Promise<void>;
 export function SetUpstream(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function SettingsNotice():Promise<app.SettingsNotice>;
+
+export function SkipOp(arg1:string):Promise<void>;
 
 export function Stage(arg1:string,arg2:Array<string>):Promise<void>;
 

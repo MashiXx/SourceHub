@@ -5,7 +5,7 @@
 import { api, errText, type RepoInfo, type Stash } from './api'
 import { confirm } from './dialogs.svelte'
 import { errorCode, t, translateError } from './i18n/index.svelte'
-import { runMutation, ui } from './state.svelte'
+import { refuseDuringOperation, runMutation, ui } from './state.svelte'
 import { toast } from './toast.svelte'
 
 export const stashState = $state<{
@@ -16,6 +16,7 @@ export const stashState = $state<{
 }>({ list: {}, selected: {}, dialog: null })
 
 export function openStashDialog(repoId: string) {
+  if (refuseDuringOperation(repoId)) return
   stashState.dialog = { repoId }
 }
 
@@ -74,6 +75,7 @@ export function saveStash(repo: RepoInfo, message: string, untracked: boolean, k
 
 export async function applyStash(repo: RepoInfo, s: Stash, pop: boolean): Promise<boolean> {
   const name = stashTitle(s)
+  if (refuseDuringOperation(repo.id)) return false
   try {
     let ok = false
     const ran = await runMutation(repo.id, 'stash', async () => {

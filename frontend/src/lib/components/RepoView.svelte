@@ -3,6 +3,7 @@
   import { ui } from '../state.svelte'
   import AppBar from './AppBar.svelte'
   import OpProgress from './OpProgress.svelte'
+  import OperationBanner from './OperationBanner.svelte'
   import Sidebar from './Sidebar.svelte'
   import SplitPane from './SplitPane.svelte'
   import LocalChanges from '../views/LocalChanges.svelte'
@@ -22,6 +23,7 @@
 <div class="fade-in flex h-full flex-col">
   <AppBar {repo} />
   <OpProgress {repo} />
+  <OperationBanner {repo} />
   <div class="workspace min-h-0 flex-1 bg-surface-0">
     <SplitPane name="sidebar" direction="h" initial={240} min={180}>
       {#snippet a()}

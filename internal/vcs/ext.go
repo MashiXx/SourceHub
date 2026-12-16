@@ -68,3 +68,36 @@ type Stasher interface {
 	// StashFiles lists the files a stash changes, untracked ones included.
 	StashFiles(ctx context.Context, ref string) ([]FileChange, error)
 }
+
+// MergeOptions: NoFF always creates a merge commit; Squash stages the merged
+// changes without committing (no merge in progress afterwards).
+type MergeOptions struct {
+	NoFF   bool `json:"noFF"`
+	Squash bool `json:"squash"`
+}
+
+// HistoryEditor is implemented by backends that can merge, rebase,
+// cherry-pick, revert and reset (Git; Capabilities.HistoryEdit). Stopping on
+// conflicts is not an error: the call returns nil and Status reports
+// Operation plus the conflicted files. Commit messages are never edited
+// interactively: the default message is kept.
+type HistoryEditor interface {
+	// Merge merges ref into the current branch. Local changes the merge would
+	// overwrite fail with merge_would_overwrite.
+	Merge(ctx context.Context, ref string, o MergeOptions) error
+	// Rebase rebases the current branch (or detached HEAD) onto onto. A dirty
+	// tree fails with rebase_dirty.
+	Rebase(ctx context.Context, onto string) error
+	// CherryPick / Revert apply (undo) the commits in the given order. Merge
+	// commits are refused with merge_commit_needs_parent.
+	CherryPick(ctx context.Context, hashes []string) error
+	Revert(ctx context.Context, hashes []string) error
+	// Reset moves the current branch (or HEAD) to target; mode is "soft",
+	// "mixed" or "hard" (hard discards uncommitted changes).
+	Reset(ctx context.Context, target, mode string) error
+	// ContinueOp / SkipOp / AbortOp act on the operation in progress; with
+	// none they fail with nothing_to_continue / nothing_to_skip / nothing_to_abort.
+	ContinueOp(ctx context.Context) error
+	SkipOp(ctx context.Context) error
+	AbortOp(ctx context.Context) error
+}

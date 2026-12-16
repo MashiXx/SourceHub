@@ -18,6 +18,7 @@ export type ChangeKind =
   | 'modified' | 'added' | 'deleted' | 'renamed' | 'copied' | 'typechange' | 'untracked' | 'conflicted'
 
 export type OpKind = 'fetch' | 'pull' | 'push'
+export type ResetMode = 'soft' | 'mixed' | 'hard'
 export interface OpProgress { opId: string; repoId: string; line: string }
 export interface OpDone { opId: string; repoId: string; kind: OpKind; error: string }
 /** `refs` is true when HEAD/refs/history may have changed (history and branches reload). */
@@ -96,6 +97,16 @@ export const api = {
   stashApply: (id: string, ref: string, hash: string, pop: boolean) => App.StashApply(id, ref, hash, pop),
   stashDrop: (id: string, ref: string, hash: string) => App.StashDrop(id, ref, hash),
   stashFiles: (id: string, ref: string) => App.StashFiles(id, ref),
+  // Merge / rebase / cherry-pick / revert / reset (Git). Stopping on conflicts resolves (not an
+  // error): the next status reports `operation` and the conflicted files.
+  merge: (id: string, ref: string, o: { noFF?: boolean; squash?: boolean } = {}) => App.Merge(id, ref, { noFF: !!o.noFF, squash: !!o.squash } as any),
+  rebase: (id: string, onto: string) => App.Rebase(id, onto),
+  cherryPick: (id: string, hashes: string[]) => App.CherryPick(id, hashes),
+  revert: (id: string, hashes: string[]) => App.Revert(id, hashes),
+  reset: (id: string, target: string, mode: ResetMode) => App.Reset(id, target, mode),
+  continueOp: (id: string) => App.ContinueOp(id),
+  skipOp: (id: string) => App.SkipOp(id),
+  abortOp: (id: string) => App.AbortOp(id),
   startFetch: (id: string) => App.StartFetch(id),
   startPull: (id: string, rebase: boolean) => App.StartPull(id, rebase),
   startPush: (id: string, forceWithLease: boolean) => App.StartPush(id, forceWithLease),

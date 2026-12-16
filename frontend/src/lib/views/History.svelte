@@ -10,6 +10,8 @@
   import VirtualList from '../components/VirtualList.svelte'
   import GraphCell from '../components/GraphCell.svelte'
   import CommitDetail from './CommitDetail.svelte'
+  import ContextMenu, { type ContextMenuItem } from '../components/ContextMenu.svelte'
+  import { commitMenuItems } from '../history-edit.svelte'
   import { historyPager, type SearchKind } from './history-store.svelte'
   import { GRAPH_LANE_W } from './graph-layout'
   import { t, translateError } from '../i18n/index.svelte'
@@ -124,7 +126,30 @@
     pager.selectedHash = commits[i].hash
   }
 
+  // ---- commit context menu (right click, Menu key / Shift+F10 on the selected row)
+  let ctx = $state<{ x: number; y: number; items: ContextMenuItem[]; label: string } | null>(null)
+
+  function openMenu(c: Commit, x: number, y: number) {
+    const items = commitMenuItems(repo, c)
+    if (items.length) ctx = { x, y, items, label: t('history.menuAria', { hash: c.shortHash }) }
+  }
+
+  function onRowMenu(e: MouseEvent, c: Commit) {
+    e.preventDefault()
+    pager.selectedHash = c.hash
+    listEl?.focus()
+    openMenu(c, e.clientX, e.clientY)
+  }
+
   function onKey(e: KeyboardEvent) {
+    if ((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu') {
+      e.preventDefault()
+      if (!selected) return
+      const row = document.getElementById(commitOptionId(repo.id, selected.hash))
+      const r = (row ?? listEl)?.getBoundingClientRect()
+      if (r) openMenu(selected, r.left + 48, row ? r.bottom : r.top + 8)
+      return
+    }
     const page = Math.max(1, Math.floor((listEl?.clientHeight ?? 280) / 28) - 2)
     const keys: Record<string, number> = {
       ArrowDown: 1, ArrowUp: -1, PageDown: page, PageUp: -page, Home: -Infinity, End: Infinity,
@@ -158,6 +183,7 @@
         pager.selectedHash = c.hash
         listEl?.focus()
       }}
+      oncontextmenu={(e) => onRowMenu(e, c)}
     >
       {#if graph && graph.rows[i]}
         <GraphCell row={graph.rows[i]} lanes={graphLanes} merge={(c.parents?.length ?? 0) > 1} />
@@ -302,6 +328,9 @@
 {/snippet}
 
 <SplitPane name="history" direction="v" initial={380} min={140} a={listPane} b={detailPane} />
+{#if ctx}
+  <ContextMenu x={ctx.x} y={ctx.y} items={ctx.items} label={ctx.label} returnFocus={listEl ?? null} onclose={() => (ctx = null)} />
+{/if}
 
 <style>
   /* Ref chips: neutral fill, semantic text + icon (readable on plain, hover and selected rows). */

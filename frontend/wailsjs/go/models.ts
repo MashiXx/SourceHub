@@ -186,6 +186,7 @@ export namespace vcs {
 	    cleanup: boolean;
 	    resolve: boolean;
 	    lineStaging: boolean;
+	    historyEdit: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Capabilities(source);
@@ -206,6 +207,7 @@ export namespace vcs {
 	        this.cleanup = source["cleanup"];
 	        this.resolve = source["resolve"];
 	        this.lineStaging = source["lineStaging"];
+	        this.historyEdit = source["historyEdit"];
 	    }
 	}
 	export class Commit {
@@ -316,6 +318,20 @@ export namespace vcs {
 	        this.all = source["all"];
 	    }
 	}
+	export class MergeOptions {
+	    noFF: boolean;
+	    squash: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new MergeOptions(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.noFF = source["noFF"];
+	        this.squash = source["squash"];
+	    }
+	}
 	export class Stash {
 	    ref: string;
 	    index: number;
@@ -348,6 +364,8 @@ export namespace vcs {
 	    behind: number;
 	    staged: FileChange[];
 	    unstaged: FileChange[];
+	    operation: string;
+	    operationStep: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Status(source);
@@ -364,6 +382,8 @@ export namespace vcs {
 	        this.behind = source["behind"];
 	        this.staged = this.convertValues(source["staged"], FileChange);
 	        this.unstaged = this.convertValues(source["unstaged"], FileChange);
+	        this.operation = source["operation"];
+	        this.operationStep = source["operationStep"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

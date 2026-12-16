@@ -40,6 +40,12 @@ type Status struct {
 	Behind    int          `json:"behind"`
 	Staged    []FileChange `json:"staged"`
 	Unstaged  []FileChange `json:"unstaged"`
+	// Operation is the multi-step operation in progress (Git): "" (none),
+	// "merge", "rebase", "cherry-pick" or "revert". Conflicted files are in
+	// Unstaged with Kind "conflicted".
+	Operation string `json:"operation"`
+	// OperationStep is the rebase position "current/total" (e.g. "3/7"); "" otherwise.
+	OperationStep string `json:"operationStep"`
 }
 
 type Capabilities struct {
@@ -62,6 +68,10 @@ type Capabilities struct {
 	Resolve bool `json:"resolve"` // implements Resolver
 	// LineStaging: LineStager (stage/unstage/discard single hunks and lines).
 	LineStaging bool `json:"lineStaging"`
+	// HistoryEdit: HistoryEditor (merge, rebase onto, cherry-pick, revert,
+	// reset, and continue/skip/abort of a stopped operation). Git only; SVN
+	// merge has its own API.
+	HistoryEdit bool `json:"historyEdit"`
 }
 
 // Resolver marks conflicted paths as resolved (SVN: keep the working file).

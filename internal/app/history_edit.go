@@ -1,0 +1,56 @@
+package app
+
+import (
+	"context"
+
+	"sourcehub/internal/vcs"
+)
+
+// withHistory runs fn on the repo's HistoryEditor (Git only) as a refs-changing
+// write: repo:changed{refs:true} also follows a stop on conflicts (nil error),
+// so status (Operation, conflicted files) and history reload.
+func (a *App) withHistory(id string, fn func(ctx context.Context, h vcs.HistoryEditor) error) error {
+	return a.withRepo(id, writeRefs, func(ctx context.Context, r vcs.Repository) error {
+		h, ok := r.(vcs.HistoryEditor)
+		if !ok || !r.Capabilities().HistoryEdit {
+			return errUnsupported
+		}
+		return fn(ctx, h)
+	})
+}
+
+// Merge merges ref into the current branch.
+func (a *App) Merge(id, ref string, o vcs.MergeOptions) error {
+	return a.withHistory(id, func(ctx context.Context, h vcs.HistoryEditor) error { return h.Merge(ctx, ref, o) })
+}
+
+// Rebase rebases the current branch onto onto.
+func (a *App) Rebase(id, onto string) error {
+	return a.withHistory(id, func(ctx context.Context, h vcs.HistoryEditor) error { return h.Rebase(ctx, onto) })
+}
+
+func (a *App) CherryPick(id string, hashes []string) error {
+	return a.withHistory(id, func(ctx context.Context, h vcs.HistoryEditor) error { return h.CherryPick(ctx, hashes) })
+}
+
+func (a *App) Revert(id string, hashes []string) error {
+	return a.withHistory(id, func(ctx context.Context, h vcs.HistoryEditor) error { return h.Revert(ctx, hashes) })
+}
+
+// Reset moves the current branch to target; mode is "soft", "mixed" or "hard".
+func (a *App) Reset(id, target, mode string) error {
+	return a.withHistory(id, func(ctx context.Context, h vcs.HistoryEditor) error { return h.Reset(ctx, target, mode) })
+}
+
+// ContinueOp continues the stopped merge/rebase/cherry-pick/revert (default message kept).
+func (a *App) ContinueOp(id string) error {
+	return a.withHistory(id, func(ctx context.Context, h vcs.HistoryEditor) error { return h.ContinueOp(ctx) })
+}
+
+func (a *App) SkipOp(id string) error {
+	return a.withHistory(id, func(ctx context.Context, h vcs.HistoryEditor) error { return h.SkipOp(ctx) })
+}
+
+func (a *App) AbortOp(id string) error {
+	return a.withHistory(id, func(ctx context.Context, h vcs.HistoryEditor) error { return h.AbortOp(ctx) })
+}

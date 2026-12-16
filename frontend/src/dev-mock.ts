@@ -8,14 +8,15 @@
 // window.__mock.diffFail is true), ?discardchanged (DiscardChecked fails with changed_since_confirm),
 // ?oldsvn (svn 1.9: password on the command line), ?watchdegraded (first tab: linked git dir not watched),
 // ?watchstatusfail (WatchStatus itself fails), ?signindelay=<ms> (SetCredentials latency),
-// ?linechanged (StageLines/DiscardLines fail with content_changed), ?notutf8 (every FileDiff is flagged not UTF-8), ?dirtycheckout (CheckoutBranch fails with checkout_would_overwrite), ?corruptsettings (startup notice: settings moved to a backup), ?commitneedschildren (SVN commit needs unmarked rows).
+// ?linechanged (StageLines/DiscardLines fail with content_changed), ?notutf8 (every FileDiff is flagged not UTF-8), ?dirtycheckout (CheckoutBranch fails with checkout_would_overwrite), ?corruptsettings (startup notice: settings moved to a backup), ?commitneedschildren (SVN commit needs unmarked rows),
+// ?mergeconflict (the SourceHub tab starts with a merge stopped on conflicts).
 // Errors follow the backend contract: known errors are JSON {"code","params","detail"} (internal/apperr).
 import { mockDiffs } from './dev-mock-data'
 
 const q = new URLSearchParams(location.search)
 const now = Math.floor(Date.now() / 1000)
-const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false, lineStaging: true }
-const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false }
+const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false, lineStaging: true, historyEdit: true }
+const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false, historyEdit: false }
 const SVN_ID = 'd:/work/legacy-svn'
 
 const repos: Record<string, any> = {
@@ -79,7 +80,7 @@ const stashes: Record<string, any[]> = {
 }
 const stashRefs = (id: string) => (stashes[id] ??= []).forEach((s, i) => { s.index = i; s.ref = `stash@{${i}}` })
 for (const id of Object.keys(stashes)) stashRefs(id)
-const mock = { stashStaleDone: false, tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[] }
+const mock = { historyCalls: [] as string[], stashStaleDone: false, tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[] }
 ;(window as any).__mock = mock
 
 let theme = q.get('theme') || 'system'
@@ -162,6 +163,28 @@ const log = [
   commit('8d2e641', ['e03b7aa'], 'Trần Minh Anh', 'minhanh@example.com', 9 * 86400, 'feat: git backend (status, stage, discard, commit, log, diff, branches)'),
   commit('e03b7aa', [], 'Trần Minh Anh', 'minhanh@example.com', 12 * 86400, 'Initial commit'),
 ]
+
+// A stopped operation: the status before it, restored by abort/skip (continue keeps the resolution).
+const opBackup: Record<string, { staged: any[]; unstaged: any[] }> = {}
+function stopOp(id: string, op: string, step: string, conflicted: string[]) {
+  const s = statuses[id]
+  if (!s) return
+  opBackup[id] = clone({ staged: s.staged, unstaged: s.unstaged })
+  s.operation = op
+  s.operationStep = step
+  s.unstaged = [...conflicted.map((p) => fc(p, 'conflicted', false)), ...s.unstaged.filter((f: any) => !conflicted.includes(f.path))]
+}
+function endOp(id: string, restore: boolean) {
+  const s = statuses[id]
+  if (!s) return
+  const b = opBackup[id]
+  delete opBackup[id]
+  if (b && restore) { s.staged = b.staged; s.unstaged = b.unstaged }
+  else if (b) { s.staged = b.staged; s.unstaged = b.unstaged.filter((f: any) => f.kind !== 'conflicted') }
+  s.operation = ''
+  s.operationStep = ''
+  changed(id, true)
+}
 
 const App = {
   GitInfo: () => delay(q.has('nogit')
@@ -302,7 +325,80 @@ const App = {
     changed(id, true)
     return delay(undefined)
   },
-  Stage: (id: string) => { mock.stageCalls++; changed(id, false); return delay(undefined, q.has('slowstage') ? 1500 : 30) },
+  // Merge / rebase / cherry-pick / revert / reset (git). Merging "feature/diff-viewer" or rebasing onto
+  // "develop" stops on conflicts (Status.operation + conflicted rows); calls are logged in __mock.historyCalls.
+  Merge: (id: string, ref: string, o: { noFF: boolean; squash: boolean }) => {
+    mock.historyCalls.push(`merge:${ref}:${o.noFF}:${o.squash}`)
+    if (statuses[id]?.operation) return reject('operation_in_progress', { op: statuses[id].operation })
+    if (ref === 'feature/diff-viewer') stopOp(id, 'merge', '', ['frontend/src/lib/components/DiffView.svelte', 'internal/vcs/git/diff.go'])
+    changed(id, true)
+    return delay(undefined)
+  },
+  Rebase: (id: string, onto: string) => {
+    mock.historyCalls.push(`rebase:${onto}`)
+    if (statuses[id]?.operation) return reject('operation_in_progress', { op: statuses[id].operation })
+    if (onto === 'develop') stopOp(id, 'rebase', '1/3', ['internal/app/app.go'])
+    changed(id, true)
+    return delay(undefined)
+  },
+  CherryPick: (id: string, hashes: string[]) => {
+    mock.historyCalls.push(`pick:${hashes.join(',')}`)
+    if (statuses[id]?.operation) return reject('operation_in_progress', { op: statuses[id].operation })
+    const merge = log.find((c) => hashes.includes(c.hash) && c.parents.length > 1)
+    if (merge) return reject('merge_commit_needs_parent', { hash: merge.hash })
+    changed(id, true)
+    return delay(undefined)
+  },
+  Revert: (id: string, hashes: string[]) => {
+    mock.historyCalls.push(`revert:${hashes.join(',')}`)
+    if (statuses[id]?.operation) return reject('operation_in_progress', { op: statuses[id].operation })
+    const merge = log.find((c) => hashes.includes(c.hash) && c.parents.length > 1)
+    if (merge) return reject('merge_commit_needs_parent', { hash: merge.hash })
+    changed(id, true)
+    return delay(undefined)
+  },
+  Reset: (id: string, target: string, mode: string) => {
+    mock.historyCalls.push(`reset:${target}:${mode}`)
+    if (statuses[id]?.operation) return reject('operation_in_progress', { op: statuses[id].operation })
+    if (mode === 'hard' && statuses[id]) { statuses[id].staged = []; statuses[id].unstaged = [] }
+    changed(id, true)
+    return delay(undefined)
+  },
+  ContinueOp: (id: string) => {
+    mock.historyCalls.push('continue')
+    const s = statuses[id]
+    if (!s?.operation) return reject('nothing_to_continue')
+    const n = s.unstaged.filter((f: any) => f.kind === 'conflicted').length
+    if (n) return reject('conflicts_remaining', { count: n })
+    endOp(id, false)
+    return delay(undefined)
+  },
+  SkipOp: (id: string) => {
+    mock.historyCalls.push('skip')
+    const s = statuses[id]
+    if (!s?.operation) return reject('nothing_to_skip')
+    if (s.operation === 'merge') return reject('cannot_skip_merge')
+    endOp(id, true)
+    return delay(undefined)
+  },
+  AbortOp: (id: string) => {
+    mock.historyCalls.push('abort')
+    if (!statuses[id]?.operation) return reject('nothing_to_abort')
+    endOp(id, true)
+    return delay(undefined)
+  },
+  Stage: (id: string, paths: string[] = []) => {
+    mock.stageCalls++
+    // Staging a conflicted file marks it resolved (like git add).
+    const s = statuses[id]
+    if (s && repos[id]?.kind === 'git') {
+      const hit = s.unstaged.filter((f: any) => f.kind === 'conflicted' && paths.includes(f.path))
+      s.unstaged = s.unstaged.filter((f: any) => !hit.includes(f))
+      for (const f of hit) s.staged.push(fc(f.path, 'modified', true))
+    }
+    changed(id, false)
+    return delay(undefined, q.has('slowstage') ? 1500 : 30)
+  },
   Unstage: (id: string) => { mock.stageCalls++; changed(id, false); return delay(undefined, q.has('slowstage') ? 1500 : 30) },
   Discard: (id: string) => { changed(id, false); return delay(undefined) },
   Fingerprints: (_id: string, paths: string[]) => delay(Object.fromEntries(paths.map((p) => [p, `file:1:${p.length}`]))),
@@ -424,6 +520,9 @@ const App = {
     return delay(undefined)
   },
 }
+
+// ?mergeconflict: the SourceHub tab starts with a merge stopped on two conflicted files.
+if (q.has('mergeconflict')) stopOp('d:/mashicode/sourcehub', 'merge', '', ['frontend/src/lib/components/DiffView.svelte', 'internal/vcs/git/diff.go'])
 
 // ?bigrepo (frontend perf e2e, frontend/e2e/perf.spec.ts): the SourceHub tab gets 5,000 unstaged
 // files, a 10,000-commit history served in pages, and 5,000-line diffs (a change every 25 lines).

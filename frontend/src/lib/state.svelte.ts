@@ -14,6 +14,7 @@ import { PendingEvents } from './pending-events'
 import { forgetHistory } from './views/history-store.svelte'
 import { forgetSelection } from './views/changes-store'
 import { forgetStashes } from './stash.svelte'
+import { operationOf } from './operation'
 
 export type View = 'changes' | 'history' | 'stash'
 
@@ -403,6 +404,23 @@ export function releaseMutation(r: NonNullable<ReturnType<typeof reserveMutation
   mutations.release(r)
 }
 
+/** The repo's stopped merge / rebase / cherry-pick / revert ('' when none). */
+export function repoOperation(id: string) {
+  return operationOf(ui.status[id])
+}
+
+/**
+ * While an operation is stopped, pull / merge / rebase / cherry-pick / revert / reset /
+ * stash / checkout are refused with a short notice (the banner offers Continue/Skip/Abort).
+ * Returns true when refused.
+ */
+export function refuseDuringOperation(id: string): boolean {
+  const op = repoOperation(id)
+  if (!op) return false
+  toast('info', t('op.blocked', { op: t(`op.name.${op}`) }))
+  return true
+}
+
 /** Remote-op bookkeeping (see ops-tracker.ts); mirrors its state into ui.ops. */
 const ops = new OpsTracker({
   set: (id, op) => {
@@ -421,6 +439,7 @@ function alreadyRunning(kind: string, repoId: string) {
  * Throws when Start* itself fails.
  */
 export async function startOp(id: string, kind: OpKind, opts: { rebase?: boolean; force?: boolean } = {}): Promise<boolean> {
+  if (kind === 'pull' && refuseDuringOperation(id)) return false
   const r = ops.reserve(id, kind)
   if (!r) {
     alreadyRunning(ops.get(id)?.kind ?? kind, id)

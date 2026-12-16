@@ -79,7 +79,8 @@ func Watch(ctx context.Context, root string, ignore func(dir string) bool, debou
 // and false for working-tree/index-only changes.
 // Directories for which ignore returns true are skipped (ignore may be nil);
 // any node_modules directory is always skipped. Inside .git only top-level
-// files and refs/** count; *.lock files are ignored. When root/.git is a
+// files, refs/** and the rebase-merge/rebase-apply directories (with their
+// step counter) count; *.lock files are ignored. When root/.git is a
 // "gitdir:" file (worktree, submodule) the referenced git dir and its common
 // dir are watched with the same .git rules. Watch blocks until ctx is done and
 // then returns nil; it returns an error if root cannot be watched or if the
@@ -292,6 +293,21 @@ func isRefs(rel string) bool {
 	return rel == "refs" || strings.HasPrefix(rel, "refs"+string(filepath.Separator))
 }
 
+// opDirs are git-dir directories of a rebase in progress: their appearance and
+// removal (and the step counter inside) change vcs.Status.Operation(Step).
+var opDirs = map[string]string{"rebase-merge": "msgnum", "rebase-apply": "next"}
+
+// opDirFile reports whether rel is inside an opDirs directory and, if so,
+// whether it is that directory's step counter.
+func opDirFile(rel string) (inside, counter bool) {
+	dir, file, ok := strings.Cut(rel, string(filepath.Separator))
+	c, isOp := opDirs[dir]
+	if !ok || !isOp {
+		return false, false
+	}
+	return true, file == c
+}
+
 // ignored reports whether p or any directory between s.dir and p is ignored.
 func (s *source) ignored(p string) bool {
 	for d := p; len(d) > len(s.dir); d = filepath.Dir(d) {
@@ -309,7 +325,8 @@ func (s *source) ignored(p string) bool {
 // that watch directory by directory).
 func (s *source) wantDir(dir string) bool {
 	if rel, in := s.gitRel(dir); in {
-		return rel == "." || isRefs(rel)
+		_, isOp := opDirs[rel]
+		return rel == "." || isRefs(rel) || isOp
 	}
 	if rel, in := s.svnRel(dir); in {
 		return rel == "."
@@ -327,6 +344,7 @@ func isDir(p string) bool {
 var refFiles = map[string]bool{
 	"HEAD": true, "packed-refs": true, "FETCH_HEAD": true, "ORIG_HEAD": true,
 	"MERGE_HEAD": true, "CHERRY_PICK_HEAD": true, "REVERT_HEAD": true, "REBASE_HEAD": true,
+	"rebase-merge": true, "rebase-apply": true,
 }
 
 // classify filters out noise (lock files, the .git dir entry itself, .git
@@ -346,6 +364,12 @@ func (s *source) classify(p string, write bool) (relevant, refs bool) {
 		}
 		if isRefs(rel) {
 			return true, true
+		}
+		if _, isOp := opDirs[rel]; isOp {
+			return true, true // a rebase started or ended
+		}
+		if inside, counter := opDirFile(rel); inside {
+			return counter, false
 		}
 		// Top-level git files (HEAD, index, packed-refs, ...) only; skip dirs
 		// such as objects/ or logs/.

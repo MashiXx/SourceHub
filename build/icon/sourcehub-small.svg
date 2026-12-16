@@ -1,16 +1,32 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
-  <!-- SourceHub mark, hinted for 16-24 px: same geometry as sourcehub.svg at 1/4 scale
-       (S-shaped graph, end dots, ringed hub), slightly heavier; no sheen (mud at this size). -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 16 16">
+  <!-- Hinted 16-24 px variant of sourcehub.svg: same layers and colours, no rim light. -->
   <defs>
-    <linearGradient id="bg" x1="2" y1="1" x2="14" y2="15" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#5B8CFF"/>
-      <stop offset="1" stop-color="#2A47C9"/>
+    <linearGradient id="cs-plate" x1="2" y1="1" x2="14" y2="15" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#294363"/>
+      <stop offset="1" stop-color="#101B31"/>
+    </linearGradient>
+    <linearGradient id="cs-cyan" x1="2" y1="3" x2="11" y2="9" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#BDFBF0"/>
+      <stop offset="1" stop-color="#29A8C2"/>
+    </linearGradient>
+    <linearGradient id="cs-amber" x1="6" y1="5" x2="14" y2="11" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFE9AA"/>
+      <stop offset="1" stop-color="#F3956D"/>
     </linearGradient>
   </defs>
-  <rect width="16" height="16" rx="3.75" fill="url(#bg)"/>
-  <path d="M9.92 3.89A2.5 2.5 0 1 0 8 8A2.5 2.5 0 1 1 6.08 12.11" fill="none" stroke="#fff" stroke-width="1.45" stroke-linecap="round"/>
-  <circle cx="9.92" cy="3.89" r="1.3" fill="#fff"/>
-  <circle cx="6.08" cy="12.11" r="1.3" fill="#fff"/>
-  <circle cx="8" cy="8" r="2.3" fill="#fff"/>
-  <circle cx="8" cy="8" r="1" fill="#2F52D8"/>
+
+  <rect x=".5" y=".5" width="15" height="15" rx="3.5" fill="url(#cs-plate)"/>
+  <rect x=".75" y=".75" width="14.5" height="14.5" rx="3.25" fill="none" stroke="#B8DEEC" stroke-opacity=".22" stroke-width=".5"/>
+
+  <path d="M2.5 5.5 7 3 11.5 5.5 7 8Z" fill="url(#cs-cyan)"/>
+  <path d="M2.5 5.5 7 8v2.5L2.5 8Z" fill="#259EB2"/>
+  <path d="M7 8 11.5 5.5V8L7 10.5Z" fill="#187F9C"/>
+
+  <path d="M4.5 8 9 5.5 13.5 8 9 10.5Z" fill="url(#cs-amber)"/>
+  <path d="M4.5 8 9 10.5V13l-4.5-2.5Z" fill="#C86F63"/>
+  <path d="M9 10.5 13.5 8v2.5L9 13Z" fill="#AE5960"/>
+
+  <path d="M4.5 8 7.5 6.3 10.5 8 7.5 9.7Z" fill="#D0F8E3"/>
+  <path d="M4.5 8 7.5 9.7v1L4.5 9Z" fill="#83D8CE"/>
+  <path d="M7.5 9.7 10.5 8v1l-3 1.7Z" fill="#6CBEB7"/>
 </svg>

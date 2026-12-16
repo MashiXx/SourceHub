@@ -884,3 +884,26 @@ Phần Git, theo dõi tệp, hàng đợi và GitHub đều qua hết test trên
 **Lý do:** ở 16px, phần bóng sáng và viền mảnh của bản lớn sẽ thành vệt mờ. Bản nhỏ giữ nguyên hình dạng nhưng nét dày hơn một chút.
 
 **Lưu ý:** nếu Explorer vẫn hiện icon cũ cho `SourceHub.exe`, đó là do Windows còn lưu icon cũ trong bộ nhớ đệm, chứ file exe đã mang icon mới. Có hai cách khắc phục: chép exe sang thư mục khác, hoặc chạy `ie4uinit.exe -show`.
+
+### Icon mới "Confluence" (yêu cầu thêm)
+
+**Vấn đề:** bạn thấy icon chữ "S" chưa đẹp và nhờ Codex làm phương án mới, tự chấm phải trên 8/10.
+
+**Cách làm:**
+- Codex vẽ SVG. Mình render ra ảnh ở các cỡ thật (16→256px, trên nền tối và nền sáng, ở 100% và 200%) rồi gửi lại cho Codex tự chấm theo ảnh, chứ không theo ý định lúc vẽ.
+- Vòng 1 ra 2 phương án: một cái giống ký hiệu "fork" của GitHub, một cái bị rối.
+- Vòng 2 ra 2 phương án tự chấm 8.3 và 8.2, nhưng bạn thấy chưa ổn.
+- Mình yêu cầu sáng tạo hơn, bỏ kiểu "hình trắng trên nền xanh". Codex làm phương án C: lúc đầu tự chấm 8.7, xem ảnh render xong thì hạ còn 7.8, sửa lại thì đạt **8.6/10**. Bạn đã chốt bản này.
+
+**Thiết kế:**
+- Hai khối isometric: **xanh ngọc** và **cam đào** là hai dòng lịch sử (Git và SVN).
+- Chỗ hai khối giao nhau là lớp **xanh bạc hà**, tức repository chung, cũng là cái "Hub".
+- Nền là ô bo góc màu mực sẫm, có cạnh vát và vệt sáng nhẹ.
+
+**Thay đổi:**
+- `build/icon/sourcehub.svg` (bản lớn) và `sourcehub-small.svg` (bản 16–24px, giữ cùng các lớp và màu).
+- `build/windows/icon.ico`, gồm 9 cỡ từ 16 đến 256px.
+- `build/appicon.png` (1024px), từ đó Wails tạo icon cho macOS.
+- `AppLogo.svelte` (logo trên thanh tiêu đề, màn hình chào, hộp thoại Giới thiệu) và favicon trong `index.html`.
+
+**Đánh đổi đã biết:** ở 16px, icon này khó nhìn hơn chữ "S" cũ. Bảng màu cam/xanh ngọc cũng khác màu xanh dương của giao diện; đây là chủ ý để làm điểm nhấn.

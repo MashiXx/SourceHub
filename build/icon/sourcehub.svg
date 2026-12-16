@@ -1,23 +1,63 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- SourceHub mark (master, used >= 32 px).
-       An "S" drawn as a commit graph: two arcs are the history line, the end dots are
-       commits, the ringed centre node is the hub where Git and SVN meet. -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 64 64">
+  <!-- SourceHub "Confluence": two revision layers (cyan, amber = two histories, e.g. Git and SVN)
+       meeting in a shared mint repository, on an ink plate. Used for 32-1024 px. -->
   <defs>
-    <linearGradient id="bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#5B8CFF"/>
-      <stop offset="1" stop-color="#2A47C9"/>
+    <linearGradient id="c-plate" x1="5" y1="3" x2="58" y2="61" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#294363"/>
+      <stop offset=".52" stop-color="#1A2D4B"/>
+      <stop offset="1" stop-color="#101B31"/>
     </linearGradient>
-    <linearGradient id="sheen" x1="32" y1="2" x2="32" y2="34" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#fff" stop-opacity=".22"/>
-      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    <linearGradient id="c-rim" x1="8" y1="3" x2="57" y2="61" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#C9EAF3" stop-opacity=".38"/>
+      <stop offset=".48" stop-color="#89B8CE" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#8CB6CE" stop-opacity=".22"/>
+    </linearGradient>
+    <linearGradient id="c-cyan" x1="11" y1="15" x2="45" y2="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#BDFBF0"/>
+      <stop offset=".46" stop-color="#65E2DB"/>
+      <stop offset="1" stop-color="#29A8C2"/>
+    </linearGradient>
+    <linearGradient id="c-cyan-side" x1="9" y1="25" x2="30" y2="45" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#37C2CB"/>
+      <stop offset="1" stop-color="#18799F"/>
+    </linearGradient>
+    <linearGradient id="c-amber" x1="24" y1="22" x2="53" y2="43" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFE9AA"/>
+      <stop offset=".55" stop-color="#FFC478"/>
+      <stop offset="1" stop-color="#F3956D"/>
+    </linearGradient>
+    <linearGradient id="c-coral" x1="28" y1="39" x2="52" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#DC8067"/>
+      <stop offset="1" stop-color="#AB5360"/>
+    </linearGradient>
+    <linearGradient id="c-mint" x1="20" y1="27" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F2FFF0"/>
+      <stop offset=".55" stop-color="#C9F6DF"/>
+      <stop offset="1" stop-color="#84D5CC"/>
     </linearGradient>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)"/>
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#sheen)"/>
-  <rect x="2.5" y="2.5" width="59" height="59" rx="13.5" fill="none" stroke="#fff" stroke-opacity=".14"/>
-  <path d="M39.66 15.57A10 10 0 1 0 32 32A10 10 0 1 1 24.34 48.43" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round"/>
-  <circle cx="39.66" cy="15.57" r="5" fill="#fff"/>
-  <circle cx="24.34" cy="48.43" r="5" fill="#fff"/>
-  <circle cx="32" cy="32" r="7.5" fill="#fff"/>
-  <circle cx="32" cy="32" r="3.25" fill="#2F52D8"/>
+
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#c-plate)"/>
+  <rect x="2.5" y="2.5" width="59" height="59" rx="13.5" fill="none" stroke="url(#c-rim)"/>
+  <path d="M12 11.5C16 7.5 19 6.5 25 6.5h14" fill="none" stroke="#C6EFFF" stroke-opacity=".07" stroke-width="1.2" stroke-linecap="round"/>
+
+  <path d="M9.5 29 28.5 18.5 54.5 33v9L35 54 9.5 39.5Z" fill="#050B19" opacity=".34"/>
+
+  <path d="M9.5 22.5 28.5 11.5 46.5 21.5 27.5 32.5Z" fill="url(#c-cyan)"/>
+  <path d="M9.5 22.5 27.5 32.5v10L9.5 32.5Z" fill="url(#c-cyan-side)"/>
+  <path d="M27.5 32.5 46.5 21.5v10l-19 11Z" fill="#187F9C"/>
+  <path d="M10.2 22.5 28.5 12 45.8 21.5" fill="none" stroke="#E8FFFA" stroke-opacity=".72" stroke-width=".7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M10 24v8" fill="none" stroke="#BFFFF4" stroke-opacity=".3" stroke-width=".7" stroke-linecap="round"/>
+
+  <path d="M17.5 32.5 36.5 21.5 54.5 31.5 35.5 42.5Z" fill="url(#c-amber)"/>
+  <path d="M17.5 32.5 35.5 42.5v10l-18-10Z" fill="#C86F63"/>
+  <path d="M35.5 42.5 54.5 31.5v10l-19 11Z" fill="url(#c-coral)"/>
+  <path d="M39.5 23.6 53.8 31.5 35.5 42" fill="none" stroke="#FFF5DB" stroke-opacity=".78" stroke-width=".7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M35.5 43.1v8.5" fill="none" stroke="#FFE1B8" stroke-opacity=".36" stroke-width=".7" stroke-linecap="round"/>
+
+  <path d="M17.5 32.5 29.5 25.6 41.5 32.4 29.5 39.3Z" fill="url(#c-mint)"/>
+  <path d="M17.5 32.5 29.5 39.3v3.2l-12-6.8Z" fill="#7DD4CC"/>
+  <path d="M29.5 39.3 41.5 32.4v3.2l-12 6.9Z" fill="#69BDB8"/>
+  <path d="M18.2 32.5 29.5 26 40.8 32.4" fill="none" stroke="#FFFFFF" stroke-opacity=".55" stroke-width=".55" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M29.5 39.5v2.4" fill="none" stroke="#E7FFF0" stroke-opacity=".28" stroke-width=".6"/>
 </svg>

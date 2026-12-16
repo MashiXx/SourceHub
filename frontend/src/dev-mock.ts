@@ -27,6 +27,7 @@
 // a corrupt layouts.json moved to a backup; calls are counted in window.__mock.layoutSaves.
 // Errors follow the backend contract: known errors are JSON {"code","params","detail"} (internal/apperr).
 import { mockDiffs, mockExplorerRemote, mockExplorerTree } from './dev-mock-data'
+import { layoutName as sharedLayoutName } from './lib/dock/layouts'
 
 const q = new URLSearchParams(location.search)
 const now = Math.floor(Date.now() / 1000)
@@ -423,10 +424,8 @@ function layoutCheck(json: string) {
   }
   return null
 }
-const layoutName = (n: string) => {
-  const t = n.trim()
-  return t && [...t].length <= 60 ? t : null
-}
+// The backend's name rules (settings.LayoutName), shared with the UI.
+const layoutName = sharedLayoutName
 
 const App = {
   LayoutsLoad: () => {

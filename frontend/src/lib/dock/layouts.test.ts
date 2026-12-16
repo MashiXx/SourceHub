@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PANEL_IDS, PRESETS, PRESET_NAMES, parseLayout, validateLayout, visiblePanels, type PanelId, type SavedLayout } from './layouts'
+import { PANEL_IDS, PRESETS, PRESET_NAMES, layoutName, parseLayout, validateLayout, visiblePanels, type PanelId, type SavedLayout } from './layouts'
 import { clone, setup, type Branch, type Leaf } from './fake-dockview'
 
 // ---------------------------------------------------------------- tests
@@ -66,6 +66,22 @@ describe('layouts', () => {
     expect(validateLayout(l)?.name).toBe('saved:Review')
     expect(validateLayout({ ...l, name: 42 })?.name).toBeUndefined()
     expect(validateLayout({ ...l, name: 'x'.repeat(500) })?.name).toBeUndefined()
+  })
+
+  it('saved-layout names follow the backend: Go whitespace, 1–60 code points, no control characters', () => {
+    expect(layoutName('  Review \t')).toBe('Review')
+    // Go's TrimSpace trims U+0085 / U+3000 / U+00A0 but not U+FEFF (JS trim() does the opposite on both).
+    expect(layoutName('\u0085Review\u3000\u00a0')).toBe('Review')
+    expect(layoutName('\ufeffReview')).toBe('\ufeffReview')
+    expect(layoutName('')).toBeNull()
+    expect(layoutName(' \u2003 ')).toBeNull()
+    // Counted in code points: 60 emoji (120 UTF-16 units) fit, 61 don't.
+    expect(layoutName('😀'.repeat(60))).toBe('😀'.repeat(60))
+    expect(layoutName('😀'.repeat(61))).toBeNull()
+    expect(layoutName('x'.repeat(60))).toBe('x'.repeat(60))
+    expect(layoutName('x'.repeat(61))).toBeNull()
+    expect(layoutName('a\u0007b')).toBeNull()
+    expect(layoutName('a\u0090b')).toBeNull()
   })
 
   it('validateLayout rejects unknown panel', () => {

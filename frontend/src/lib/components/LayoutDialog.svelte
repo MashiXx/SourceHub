@@ -9,6 +9,7 @@
   import { errorCode, errorDetail, t, translateError } from '../i18n/index.svelte'
   import { toast } from '../toast.svelte'
   import { activeSaved, applySaved, deleteLayout, renameLayout, saveLayoutAs, savedNames, type LayoutDialogMode } from '../dock/saved-layouts.svelte'
+  import { SAVED_NAME_MAX, layoutName } from '../dock/layouts'
 
   let { mode, onclose }: { mode: LayoutDialogMode; onclose: () => void } = $props()
 
@@ -51,6 +52,11 @@
 
   function submit(e: SubmitEvent) {
     e.preventDefault()
+    // The backend's rules, checked here first (code points, Go's whitespace): no round trip for a typo.
+    if (!replacing && !layoutName(name)) {
+      error = t('err.layout_name_invalid', { max: SAVED_NAME_MAX })
+      return
+    }
     if (replacing) void save(true)
     else void save(false)
   }
@@ -189,7 +195,6 @@
             class="field"
             type="text"
             name="layout-name"
-            maxlength="60"
             spellcheck="false"
             autocomplete="off"
             data-autofocus
@@ -224,8 +229,7 @@
                       class="field min-w-0 flex-1"
                       type="text"
                       name="layout-rename"
-                      maxlength="60"
-                      spellcheck="false"
+                                spellcheck="false"
                       aria-label={t('layout.renameField', { name: n })}
                       disabled={busy}
                       bind:value={newName}

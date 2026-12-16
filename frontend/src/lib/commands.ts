@@ -26,6 +26,7 @@ import { openSvnDialog, type SvnDialogMode } from './svn-ops.svelte'
 import type { LineAction } from './components/line-select'
 import { projects, setNav } from './projects.svelte'
 import { dock } from './dock/dock.svelte'
+import { pickView } from './dock/keep.svelte'
 import { PANEL_IDS, PRESET_NAMES, type PanelId } from './dock/layouts'
 import { activeSaved, applySaved, openLayoutDialog, savedNames } from './dock/saved-layouts.svelte'
 
@@ -325,7 +326,7 @@ const panelAvailable = (id: PanelId) => id !== 'projects' || projects.nav === 'l
  * behind it) is brought back on screen rather than closed.
  */
 function toggleConsole() {
-  if (dock.isVisible('console') && dock.maximized() && !dock.maximized('console')) dock.show('console')
+  if (dock.behindMaximized('console')) dock.show('console')
   else setConsoleOpen(!ui.consoleOpen)
 }
 
@@ -392,11 +393,11 @@ export const commands: Command[] = [
   { id: 'edit.selectAll', group: 'edit', labelKey: 'cmd.edit.selectAll', shortcut: 'Ctrl+A', native: true, enabled: canEdit, run: () => edit('selectAll') },
 
   // View
-  { id: 'view.changes', group: 'view', labelKey: 'cmd.view.changes', shortcut: 'Ctrl+1', radio: true, enabled: hasRepo, checked: () => !!repoId() && (ui.view[repoId()!] ?? 'changes') === 'changes', run: () => { const id = repoId(); if (id) ui.view[id] = 'changes' } },
-  { id: 'view.repoBrowser', group: 'view', labelKey: 'cmd.view.repoBrowser', radio: true, enabled: () => hasRepo() && caps().repoBrowser, checked: () => !!repoId() && ui.view[repoId()!] === 'repoBrowser', run: () => { const id = repoId(); if (id) ui.view[id] = 'repoBrowser' } },
-  { id: 'view.revGraph', group: 'view', labelKey: 'cmd.view.revGraph', radio: true, enabled: () => hasRepo() && caps().repoBrowser, checked: () => !!repoId() && ui.view[repoId()!] === 'revGraph', run: () => { const id = repoId(); if (id) ui.view[id] = 'revGraph' } },
-  { id: 'view.history', group: 'view', labelKey: 'cmd.view.history', shortcut: 'Ctrl+2', radio: true, enabled: hasRepo, checked: () => !!repoId() && ui.view[repoId()!] === 'history', run: () => { const id = repoId(); if (id) ui.view[id] = 'history' } },
-  { id: 'view.explorer', group: 'view', labelKey: 'cmd.view.explorer', shortcut: 'Ctrl+3', radio: true, enabled: () => hasRepo() && caps().explorer, checked: () => !!repoId() && ui.view[repoId()!] === 'explorer', run: () => { const id = repoId(); if (id) ui.view[id] = 'explorer' } },
+  { id: 'view.changes', group: 'view', labelKey: 'cmd.view.changes', shortcut: 'Ctrl+1', radio: true, enabled: hasRepo, checked: () => !!repoId() && (ui.view[repoId()!] ?? 'changes') === 'changes', run: () => { const id = repoId(); if (id) pickView(id, 'changes') } },
+  { id: 'view.repoBrowser', group: 'view', labelKey: 'cmd.view.repoBrowser', radio: true, enabled: () => hasRepo() && caps().repoBrowser, checked: () => !!repoId() && ui.view[repoId()!] === 'repoBrowser', run: () => { const id = repoId(); if (id) pickView(id, 'repoBrowser') } },
+  { id: 'view.revGraph', group: 'view', labelKey: 'cmd.view.revGraph', radio: true, enabled: () => hasRepo() && caps().repoBrowser, checked: () => !!repoId() && ui.view[repoId()!] === 'revGraph', run: () => { const id = repoId(); if (id) pickView(id, 'revGraph') } },
+  { id: 'view.history', group: 'view', labelKey: 'cmd.view.history', shortcut: 'Ctrl+2', radio: true, enabled: hasRepo, checked: () => !!repoId() && ui.view[repoId()!] === 'history', run: () => { const id = repoId(); if (id) pickView(id, 'history') } },
+  { id: 'view.explorer', group: 'view', labelKey: 'cmd.view.explorer', shortcut: 'Ctrl+3', radio: true, enabled: () => hasRepo() && caps().explorer, checked: () => !!repoId() && ui.view[repoId()!] === 'explorer', run: () => { const id = repoId(); if (id) pickView(id, 'explorer') } },
   ...(['system', 'dark', 'light'] as const).map((th): Command => ({
     id: `view.theme.${th}`, group: 'view', labelKey: `cmd.view.theme.${th}`, radio: true, checked: () => ui.theme === th, run: () => setThemeCmd(th),
   })),

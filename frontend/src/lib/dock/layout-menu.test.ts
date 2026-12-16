@@ -82,6 +82,23 @@ describe('View ▸ Panels', () => {
     expect(dock.maximized()).toBe(true)
   })
 
+  it('a panel behind a maximized group is shown (dock restored) rather than hidden', () => {
+    dock.show('console')
+    dock.toggleMaximize('history')
+    expect(dock.behindMaximized('console')).toBe(true)
+    void command('view.panel.console').run()
+    expect(dock.isVisible('console')).toBe(true)
+    expect(dock.maximized()).toBe(false)
+    expect(dock.isOnScreen('console')).toBe(true)
+    // Not behind anything: the same item hides it.
+    void command('view.panel.console').run()
+    expect(dock.isVisible('console')).toBe(false)
+    // A panel of the maximized group itself is hidden as usual.
+    dock.toggleMaximize('changes')
+    void command('view.panel.changes').run()
+    expect(dock.isVisible('changes')).toBe(false)
+  })
+
   it('Maximize panel / Restore acts on the focused panel’s group', () => {
     const max = command('view.maximizePanel')
     expect(max.label!()).toBe(t('cmd.view.panel.maximize'))
@@ -121,6 +138,49 @@ describe('View ▸ Layout', () => {
   })
 })
 
+describe('the layout in use', () => {
+  const checks = () => items(viewSub('menu.view.layout')).slice(0, 3).map((i) => i.checked)
+
+  it('a change by the user un-names the layout; picking it again re-applies it', () => {
+    void command('view.preset.smartsvn').run()
+    expect(checks()).toEqual([false, true, false])
+    // Resizing, switching tabs and maximizing keep the name.
+    fake.getPanel('dirs')!.group.api.setSize({ width: 300 })
+    dock.rememberSpots()
+    dock.show('changes')
+    dock.toggleMaximize('diff')
+    dock.exitMaximized()
+    expect(dock.state.active).toBe('preset:smartsvn')
+    // Hiding a panel changes the arrangement.
+    dock.hide('history')
+    expect(dock.state.active).toBeNull()
+    expect(checks()).toEqual([false, false, false])
+    expect(dock.current().name).toBeUndefined()
+    void command('view.preset.smartsvn').run()
+    expect(dock.state.active).toBe('preset:smartsvn')
+    expect(dock.isVisible('history')).toBe(true)
+    // A move, or a panel dockview closed by itself (drag-and-drop) is a change too.
+    dock.movePanel('console', 'within', 'diff')
+    expect(dock.state.active).toBeNull()
+    void command('view.preset.classic').run()
+    fake.removePanel(fake.getPanel('history')!)
+    dock.panelRemoved('history')
+    expect(dock.state.active).toBeNull()
+  })
+
+  it('a layout loaded or saved is named; the host’s own panels while loading are not a change', () => {
+    dock.restore(JSON.stringify(PRESETS.focusDiff()), { name: 'saved:Review' })
+    expect(dock.state.active).toBe('saved:Review')
+    dock.hide('console')
+    expect(dock.state.active).toBeNull()
+    dock.setActive('saved:Again') // "Save as" names what is on screen now
+    dock.rememberSpots()
+    expect(dock.state.active).toBe('saved:Again')
+    dock.show('console')
+    expect(dock.state.active).toBeNull()
+  })
+})
+
 describe('palette panel commands', () => {
   it('"Show/hide panel …" and "Move panel … to…" exist for every panel', () => {
     for (const id of PANEL_IDS) {
@@ -144,5 +204,18 @@ describe('palette panel commands', () => {
     const root = fake.toJSON().grid.root as unknown as Branch
     expect(JSON.stringify(root)).toContain('"history"')
     expect(fake.getPanel('history')!.group.id).not.toBe('g-diff')
+  })
+
+  it('move targets are listed once per group, named by its front panel', () => {
+    // Classic: diff and history share a group — its sides are one place, named by the front tab.
+    const targets = dock.moveTargets('sidebar')
+    expect(targets.filter((x) => x.ref === 'history')).toEqual([])
+    expect(targets.filter((x) => x.ref === 'diff').map((x) => x.position)).toEqual(['left', 'right', 'above', 'below', 'within'])
+    dock.show('history')
+    expect(dock.moveTargets('sidebar').filter((x) => x.ref === 'history').length).toBe(5)
+    expect(dock.moveTargets('sidebar').filter((x) => x.ref === 'diff')).toEqual([])
+    // The moving panel's own group (alone in it): no targets there.
+    expect(dock.moveTargets('sidebar').some((x) => x.ref === 'sidebar')).toBe(false)
+    expect(dock.moveTargets('sidebar').length).toBe(10)
   })
 })

@@ -15,7 +15,7 @@
   import { dock, type DockApiLike } from './dock.svelte'
   import { isPanelId, type PanelId } from './layouts'
   import { PANELS } from './registry'
-  import { isHistoryMode, lastHistoryMode } from './keep.svelte'
+  import { isHistoryMode, lastHistoryMode, viewPicks } from './keep.svelte'
   import PanelFrame from './PanelFrame.svelte'
   import { setSavedLayouts } from './saved-layouts.svelte'
 
@@ -189,30 +189,63 @@
     }
   }
 
+  /**
+   * The view a panel on screen stands for (the repo's current view when it already does — merge in
+   * the diff, blame in the history…); null for panels that are no view (navigation, console…).
+   */
+  function viewOfPanel(id: PanelId, repo: string): View | null {
+    const v = ui.view[repo] ?? 'changes'
+    if (id === 'changes' || id === 'diff') return v === 'changes' || v === 'merge' ? v : 'changes'
+    if (id === 'history' || id === 'commit-detail') return isHistoryMode(v) ? v : (lastHistoryMode[repo] ?? 'history')
+    if (id === 'dirs' || id === 'files') return 'explorer'
+    return null
+  }
+
   /** A user switched a group to the tab of `id`: the repo's view follows (spec: tabs are the views). */
   function followTabClick(id: PanelId) {
     const repo = ui.activeId
     if (!repo) return
-    const v = ui.view[repo] ?? 'changes'
-    let next: View | null = null
-    if ((id === 'changes' || id === 'diff') && (isHistoryMode(v) || v === 'explorer')) next = 'changes'
-    else if ((id === 'history' || id === 'commit-detail') && !isHistoryMode(v)) next = lastHistoryMode[repo] ?? 'history'
-    else if ((id === 'dirs' || id === 'files') && v !== 'explorer') next = 'explorer'
-    if (next) ui.view[repo] = next
+    const next = viewOfPanel(id, repo)
+    if (next && next !== (ui.view[repo] ?? 'changes')) ui.view[repo] = next
+  }
+
+  /**
+   * After a layout is loaded: the active repo's view becomes the one shown up front — the front tab
+   * of the active group, else of the first group showing a view — so View ▸ and Ctrl+1/2/3 match
+   * the screen. Its panels are already up: the change is not a pick.
+   */
+  function viewFromLayout(dv: DockviewApi) {
+    const repo = ui.activeId
+    if (!repo) return
+    for (const g of [dv.activeGroup, ...dv.groups]) {
+      const id = g?.activePanel?.id
+      const v = id && isPanelId(id) ? viewOfPanel(id, repo) : null
+      if (!v) continue
+      if (v !== (ui.view[repo] ?? 'changes')) {
+        shownView[repo] = v
+        ui.view[repo] = v
+      }
+      return
+    }
   }
 
   /** The view each repo's panels were last shown for. */
   const shownView: Record<string, View> = {}
+  /** The view picks (pickView) seen per repo: a new pick shows the view's panels even when unchanged. */
+  const seenPicks: Record<string, number> = {}
   $effect(() => {
     const repo = ui.activeId
     const v: View = repo ? (ui.view[repo] ?? 'changes') : 'changes'
+    const pick = repo ? (viewPicks[repo] ?? 0) : 0
     if (!ready || !repo) return
     untrack(() => {
+      const repicked = (seenPicks[repo] ?? 0) !== pick
+      seenPicks[repo] = pick
       if (isHistoryMode(v)) lastHistoryMode[repo] = v
       // A view picked for a repo (menu, shortcut, sidebar, console click — also one that switches to
       // that repo) shows its panels even when hidden; merely switching repos only brings the visible
       // ones to the front.
-      const picked = (shownView[repo] ?? 'changes') !== v
+      const picked = (shownView[repo] ?? 'changes') !== v || repicked
       shownView[repo] = v
       applyView(v, picked)
     })
@@ -267,7 +300,11 @@
       try {
         dock.restore(current || null)
         // First run: Classic, plus the console if the earlier session had it open.
-        if (!current && consoleWanted) dock.show('console', { inactive: true })
+        if (!current && consoleWanted) {
+          const name = dock.state.active
+          dock.show('console', { inactive: true })
+          dock.setActive(name) // still "Classic": the console is this session's carry-over, not a change by the user
+        }
       } finally {
         following--
       }
@@ -297,12 +334,13 @@
         mirror()
         scheduleSave()
       },
-      // Classic & co: the projects panel only in list navigation (and shown there).
+      // Classic & co: the projects panel only in list navigation (and shown there); the view follows.
       loaded: (preset) => {
         following++
         try {
           if (projects.nav === 'tabs') dock.hide('projects')
           else if (preset) dock.show('projects', { inactive: true })
+          viewFromLayout(dv)
         } finally {
           following--
         }

@@ -3,6 +3,7 @@
 // kept as stored; DockHost fills the store from its LayoutsLoad at startup.
 import { api } from '../api'
 import { dock } from './dock.svelte'
+import { SAVED_NAME_MAX, layoutName } from './layouts'
 
 export type LayoutDialogMode = 'save' | 'manage'
 
@@ -32,6 +33,13 @@ export function applySaved(name: string) {
   dock.restore(json, { name: SAVED + name })
 }
 
+/** A saved-layout name the backend would take (see layoutName); else throws its layout_name_invalid error. */
+export function checkedName(name: string): string {
+  const n = layoutName(name)
+  if (!n) throw JSON.stringify({ code: 'layout_name_invalid', params: { max: SAVED_NAME_MAX } })
+  return n
+}
+
 /** The layout in use as stored under a name: without the "which layout" marker. */
 function currentJSON(): string {
   const { name: _name, ...l } = dock.current()
@@ -43,7 +51,7 @@ function currentJSON(): string {
  * `overwrite`, layout_name_invalid, layout_too_large). The saved layout becomes the one in use.
  */
 export async function saveLayoutAs(name: string, overwrite: boolean): Promise<string> {
-  const n = name.trim()
+  const n = checkedName(name)
   const json = currentJSON()
   await api.layoutSaveAs(n, json, overwrite)
   layoutStore.saved = { ...layoutStore.saved, [n]: json }
@@ -52,7 +60,7 @@ export async function saveLayoutAs(name: string, overwrite: boolean): Promise<st
 }
 
 export async function renameLayout(oldName: string, newName: string): Promise<string> {
-  const n = newName.trim()
+  const n = checkedName(newName)
   await api.layoutRename(oldName, n)
   if (n === oldName) return n
   const next: Record<string, string> = {}

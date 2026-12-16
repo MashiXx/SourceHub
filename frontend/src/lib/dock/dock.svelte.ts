@@ -106,6 +106,7 @@ export function createDock() {
 
   function rememberSpots() {
     if (!api) return
+    noteChange()
     const ps = api.panels.filter((p) => isPanelId(p.id))
     if (!ps.length) return
     const json = api.toJSON()
@@ -118,6 +119,40 @@ export function createDock() {
    * so the repo's view must not follow them (DockHost checks it).
    */
   let quiet = 0
+  /** Set while a layout is being loaded (restore / preset, including the host's `loaded` rules). */
+  let loading = 0
+  /**
+   * The arrangement (groups and their tabs, no sizes) of the layout named by `state.active` as it
+   * was loaded: once the user changes it the layout is no longer "that preset / saved layout".
+   */
+  let loadedShape: string | null = null
+
+  /** The arrangement of the dock: the grid's groups and their tabs, without sizes or the active tab. */
+  function shape(): string {
+    if (!api) return ''
+    const j = api.toJSON()
+    const walk = (n: GridNode): string =>
+      n.type === 'leaf' ? `(${(n.data as { views: string[] }).views.join(',')})` : `[${(n.data as GridNode[]).map(walk).join('|')}]`
+    return `${j.grid.orientation}${walk(j.grid.root as GridNode)}`
+  }
+
+  /** The named layout in use matches the dock again (after a load or a save). */
+  function adopt() {
+    loadedShape = state.active ? shape() : null
+  }
+
+  /**
+   * After a change by the user (a drag, a panel shown / hidden / moved): when the arrangement is no
+   * longer the loaded one, the layout is not named after that preset / saved layout any more.
+   * Resizing, switching tabs and maximizing keep the name.
+   */
+  function noteChange() {
+    if (loading || quiet || !api || state.active === null) return
+    if (shape() !== loadedShape) {
+      state.active = null
+      loadedShape = null
+    }
+  }
 
   /**
    * Reactive mirror for menus/panels: which panels are in the layout, which are on screen, and the
@@ -181,14 +216,21 @@ export function createDock() {
   function restore(saved: SavedLayout | string | null | undefined, opts: { name?: string } = {}): void {
     const fresh = saved === null || saved === undefined || saved === ''
     const l = fresh ? null : typeof saved === 'string' ? parseLayout(saved) : validateLayout(saved)
-    const ok = !!l && load(l)
-    if (!ok) {
-      load(PRESETS.classic(size()))
-      if (!fresh) hooks.notify('layout_reset')
+    loading++
+    let ok = false
+    try {
+      ok = !!l && load(l)
+      if (!ok) {
+        load(PRESETS.classic(size()))
+        if (!fresh) hooks.notify('layout_reset')
+      }
+      state.active = ok ? (opts.name ?? l!.name ?? null) : 'preset:classic'
+      sync()
+      hooks.loaded(!ok)
+    } finally {
+      loading--
     }
-    state.active = ok ? (opts.name ?? l!.name ?? null) : 'preset:classic'
-    sync()
-    hooks.loaded(!ok)
+    adopt()
     hooks.changed()
   }
 
@@ -197,10 +239,16 @@ export function createDock() {
   }
 
   function applyPreset(name: PresetName) {
-    load(PRESETS[name](size()))
-    state.active = `preset:${name}`
-    sync()
-    hooks.loaded(true)
+    loading++
+    try {
+      load(PRESETS[name](size()))
+      state.active = `preset:${name}`
+      sync()
+      hooks.loaded(true)
+    } finally {
+      loading--
+    }
+    adopt()
     hooks.changed()
   }
 
@@ -246,6 +294,7 @@ export function createDock() {
       removing--
     }
     sync()
+    noteChange()
     hooks.changed()
   }
 
@@ -299,13 +348,24 @@ export function createDock() {
       p.group.api.setSize(horizontal ? { width: spot.size } : { height: spot.size })
     }
     sync()
+    noteChange()
     hooks.changed()
     if (opts.focus) hooks.focusPanel(id)
   }
 
+  /** In the layout, but behind another, maximized group: the user can't see it. */
+  function behindMaximized(id: PanelId): boolean {
+    const p = api?.getPanel(id)
+    return !!api && !!p && api.hasMaximizedGroup() && !p.api.isMaximized()
+  }
+
+  /**
+   * View ▸ Panels / "Show/hide panel": hides a panel on screen and shows a hidden one. A panel behind
+   * a maximized group is shown (the dock restored) rather than hidden — the user can't see it.
+   */
   function toggle(id: PanelId) {
-    if (isVisible(id)) hide(id)
-    else show(id)
+    if (behindMaximized(id) || !isVisible(id)) show(id)
+    else hide(id)
   }
 
   function showAll(except: PanelId[] = []) {
@@ -384,16 +444,21 @@ export function createDock() {
     return p && isPanelId(p.id) ? p.id : undefined
   }
 
-  /** "Move panel to…" targets of `id`: every side of each other visible panel, or a tab with it. */
+  /**
+   * "Move panel to…" targets of `id`, once per group (a side of a group is the same place whichever
+   * of its tabs is named): each side of every group but a group holding only `id`, or a tab in
+   * another group. A group is named by its active panel (another one when that is `id`).
+   */
   function moveTargets(id: PanelId): { position: Direction; ref: PanelId }[] {
     const p = api?.getPanel(id)
     if (!api || !p) return []
     const out: { position: Direction; ref: PanelId }[] = []
-    for (const ref of PANEL_IDS) {
-      const r = ref === id ? undefined : api.getPanel(ref)
-      if (!r) continue
+    for (const g of api.groups) {
+      const others = g.panels.filter((x) => x.id !== id && isPanelId(x.id))
+      if (!others.length) continue
+      const ref = (g.activePanel && g.activePanel.id !== id && isPanelId(g.activePanel.id) ? g.activePanel : others[0]).id as PanelId
       for (const position of ['left', 'right', 'above', 'below'] as const) out.push({ position, ref })
-      if (r.group.id !== p.group.id) out.push({ position: 'within', ref })
+      if (g.id !== p.group.id) out.push({ position: 'within', ref })
     }
     return out
   }
@@ -410,6 +475,7 @@ export function createDock() {
     exitMaximizedQuietly()
     p.api.moveTo({ group: r.group, position: MOVE[position] })
     sync()
+    noteChange()
     hooks.changed()
   }
 
@@ -434,10 +500,14 @@ export function createDock() {
     },
     /** Records which layout is in use ('preset:<name>' / 'saved:<name>', null: none of them). */
     setActive(name: string | null) {
-      if (state.active === name) return
+      const same = state.active === name
       state.active = name
-      hooks.changed()
+      adopt()
+      if (!same) hooks.changed()
     },
+    /** The dock as it is now is the named layout in use (the host's own first-run additions). */
+    adopt,
+    behindMaximized,
     /**
      * dockview removed a panel on its own (a close path not through hide()): remember it as hidden,
      * at its spot as of the last layout change.
@@ -445,6 +515,7 @@ export function createDock() {
     panelRemoved(id: string) {
       if (removing || !isPanelId(id) || hidden[id]) return
       hidden[id] = lastSpots[id] ?? {}
+      noteChange()
     },
     /** Records every panel's spot (DockHost calls it on each dockview layout change). */
     rememberSpots,

@@ -30,3 +30,15 @@ export function historyModeOf(repoId: string): View {
   const v = ui.view[repoId] ?? 'changes'
   return isHistoryMode(v) ? v : (lastHistoryMode[repoId] ?? 'history')
 }
+
+/** How many times a view was picked per repo (menu / shortcut): a pick shows its panels even unchanged. */
+export const viewPicks = $state<Record<string, number>>({})
+
+/**
+ * View ▸ Changes / History / Explorer… (Ctrl+1/2/3): sets the repo's view and always brings its
+ * panels forward (shown again when hidden), also when the view is already the selected one.
+ */
+export function pickView(repoId: string, v: View) {
+  ui.view[repoId] = v
+  viewPicks[repoId] = (viewPicks[repoId] ?? 0) + 1
+}

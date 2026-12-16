@@ -26,13 +26,40 @@ export const LAYOUT_VERSION = 1
  * `hidden` lists only the hidden panels (a panel is either in `dock.panels` or here). A panel that is
  * in neither (a layout saved before the panel existed) counts as hidden with no spot.
  */
-export type SavedLayout = { version: number; dock: SerializedDockview; hidden: Partial<Record<PanelId, HiddenSpot>>; name?: string }
+export type SavedLayout = {
+  version: number
+  dock: SerializedDockview
+  hidden: Partial<Record<PanelId, HiddenSpot>>
+  /**
+   * Which layout this is — 'preset:<PresetName>' or 'saved:<name>' — stored with the current layout
+   * so View ▸ Layout can check it after a restart; absent once the user changed the arrangement.
+   * Informational: a bad one is dropped (at most LAYOUT_NAME_MAX characters).
+   */
+  name?: string
+}
+
+export const LAYOUT_NAME_MAX = 80
+
+/** Longest saved-layout name, in characters (code points, like Go's rune count). */
+export const SAVED_NAME_MAX = 60
 
 /**
- * Which layout was last loaded — 'preset:<PresetName>' or 'saved:<name>' — stored with the current
- * layout so View ▸ Layout can check it after a restart. Informational: a bad one is dropped.
+ * Whitespace trimmed around a saved-layout name: exactly Go's unicode.IsSpace (strings.TrimSpace in
+ * settings.LayoutName) — so U+0085 and U+3000 are trimmed but U+FEFF is not (JS trim() differs).
  */
-export const LAYOUT_NAME_MAX = 80
+const GO_SPACE = '\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000'
+const TRIM = new RegExp(`^[${GO_SPACE}]+|[${GO_SPACE}]+$`, 'gu')
+/** Go's unicode.IsControl: C0, DEL and C1. */
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/u
+
+/**
+ * A saved-layout name as the backend stores it (settings.LayoutName): trimmed like Go's TrimSpace,
+ * 1–60 characters counted as code points (an emoji is one), no control characters; null otherwise.
+ */
+export function layoutName(name: string): string | null {
+  const n = name.replace(TRIM, '')
+  return n && [...n].length <= SAVED_NAME_MAX && !CONTROL.test(n) ? n : null
+}
 
 /**
  * Smallest panel sizes (px, the 32 px tab strip included in heights) — the old splitters' minimums,

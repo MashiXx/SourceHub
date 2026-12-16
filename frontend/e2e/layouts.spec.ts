@@ -110,6 +110,52 @@ test.describe('layouts', () => {
     expect(Math.abs((await box(groupOf(page, 'console'))).height - 152)).toBeLessThan(4)
   })
 
+  test('after a preset the View radio matches the screen; Ctrl+1 always brings Changes forward', async ({ page }) => {
+    await open(page)
+    await waitClassic(page)
+    const viewRadio = async (name: string) => {
+      await closeMenus(page)
+      await page.getByRole('menuitem', { name: 'View', exact: true }).click()
+      const checked = await page.getByRole('menuitemradio', { name: new RegExp(`^${name}`) }).getAttribute('aria-checked')
+      await closeMenus(page)
+      return checked
+    }
+    await preset(page, 'SmartSVN Style')
+    await expect.poll(() => groups(page)).toEqual(SMARTSVN)
+    // Folders and Files are up front: the view is Explorer.
+    await expect(page.locator('[data-dock-panel="dirs"]')).toBeVisible()
+    expect(await viewRadio('Explorer')).toBe('true')
+    expect(await viewRadio('Local Changes')).toBe('false')
+    await page.keyboard.press('Control+1')
+    await expect(page.locator('[data-dock-panel="changes"]')).toBeVisible()
+    await expect(page.locator('[data-dock-panel="dirs"]')).toBeHidden()
+    expect(await viewRadio('Local Changes')).toBe('true')
+    // Already the view: Ctrl+1 still brings the panel forward (here: back from hidden).
+    await tab(page, 'Changes').hover()
+    await tab(page, 'Changes').locator('.sh-dock-tab-close').click()
+    await expect(tab(page, 'Changes')).toHaveCount(0)
+    await page.keyboard.press('Control+1')
+    await expect(page.locator('[data-dock-panel="changes"]')).toBeVisible()
+    // Focus on diff: the diff is the active group: Local Changes.
+    await preset(page, 'Focus on Diff')
+    await expect.poll(() => groups(page)).toEqual([['changes', 'history'], ['diff'], ['console']])
+    expect(await viewRadio('Local Changes')).toBe('true')
+  })
+
+  test('a layout changed by the user is no longer checked; picking it again re-applies it', async ({ page }) => {
+    await open(page)
+    await waitClassic(page)
+    await preset(page, 'SmartSVN Style')
+    const smart = async () => (await viewSub(page, 'Layout')).getByRole('menuitemradio', { name: 'SmartSVN Style' })
+    await expect(await smart()).toHaveAttribute('aria-checked', 'true')
+    await (await panelsItem(page, 'History')).click()
+    await expect.poll(() => groups(page)).toEqual([['dirs', 'sidebar', 'changes'], ['files'], ['diff'], ['console']])
+    await expect(await smart()).toHaveAttribute('aria-checked', 'false')
+    await (await smart()).click()
+    await expect.poll(() => groups(page)).toEqual(SMARTSVN)
+    await expect(await smart()).toHaveAttribute('aria-checked', 'true')
+  })
+
   test('save as "Review" then switch presets and back restores it', async ({ page }) => {
     await open(page)
     await waitClassic(page)
@@ -311,6 +357,15 @@ test.describe('layouts', () => {
     await page.keyboard.press('Control+Shift+Y')
     await expect(page.locator('[data-dock-panel="console"]')).toBeVisible()
     await expect(groupOf(page, 'changes')).toBeVisible()
+    // View ▸ Panels ▸ Console too: behind a maximized History it is shown, not removed.
+    await tab(page, 'History').dblclick()
+    await expect(page.locator('[data-dock-panel="console"]')).toBeHidden()
+    const item = await panelsItem(page, 'Console')
+    await expect(item).toHaveAttribute('aria-checked', 'true')
+    await item.click()
+    await expect(page.locator('[data-dock-panel="console"]')).toBeVisible()
+    await expect(groupOf(page, 'changes')).toBeVisible()
+    await expect(await panelsItem(page, 'Console')).toHaveAttribute('aria-checked', 'true')
   })
 })
 

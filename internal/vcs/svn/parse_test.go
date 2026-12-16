@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -436,7 +437,10 @@ func TestCommitTargets(t *testing.T) {
 }
 
 func TestScopeError(t *testing.T) {
-	root := filepath.Join("C:"+string(filepath.Separator), "wc")
+	root := filepath.FromSlash("/wc")
+	if runtime.GOOS == "windows" {
+		root = `C:\wc`
+	}
 	ce := &execx.CmdError{Args: []string{"commit"}, ExitCode: 1, Stderr: "svn: E200009: Commit failed (details follow):\nsvn: E200009: '" +
 		filepath.Join(root, "m4") + "' is not known to exist in the repository and is not part of the commit, yet its child '" +
 		filepath.Join(root, "m4", "y.txt") + "' is part of the commit\n"}
@@ -453,5 +457,17 @@ func TestScopeError(t *testing.T) {
 func TestEscapePath(t *testing.T) {
 	if got := escapePath("/thư mục/a@b.txt"); got != "/th%C6%B0%20m%E1%BB%A5c/a%40b.txt" {
 		t.Fatal(got)
+	}
+}
+
+func TestSVNLocaleKeepsEnglishMessagesAndUTF8Paths(t *testing.T) {
+	for goos, ctype := range map[string]string{"darwin": "LC_CTYPE=en_US.UTF-8", "linux": "LC_CTYPE=C.UTF-8"} {
+		unset, env := svnLocale(goos)
+		if !reflect.DeepEqual(unset, []string{"LC_ALL"}) || !slices.Contains(env, ctype) || !slices.Contains(env, "LC_MESSAGES=C") || slices.Contains(env, "LC_ALL=C") {
+			t.Errorf("%s: unset=%v env=%v", goos, unset, env)
+		}
+	}
+	if unset, env := svnLocale("windows"); unset != nil || !slices.Contains(env, "LC_ALL=C") {
+		t.Errorf("windows: unset=%v env=%v", unset, env)
 	}
 }

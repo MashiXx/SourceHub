@@ -116,11 +116,22 @@ func (r *Repo) conflictFile(p string) (string, error) {
 	if !filepath.IsAbs(abs) {
 		abs = filepath.Join(root, abs)
 	}
-	sub, err := filepath.Rel(root, abs)
-	if err != nil || sub == ".." || strings.HasPrefix(sub, ".."+string(filepath.Separator)) || filepath.IsAbs(sub) {
-		return "", apperr.New(ErrPathOutsideRepo.Code, "path", p)
+	if within(root, abs) {
+		return abs, nil
 	}
-	return abs, nil
+	// svn reports real paths: a working copy opened through a symlink (on
+	// macOS /var and /tmp are links to /private/...) names its files under
+	// the resolved root.
+	if real, err := filepath.EvalSymlinks(root); err == nil && real != root && within(real, abs) {
+		return abs, nil
+	}
+	return "", apperr.New(ErrPathOutsideRepo.Code, "path", p)
+}
+
+// within reports whether abs is root or lies below it (lexically).
+func within(root, abs string) bool {
+	sub, err := filepath.Rel(root, abs)
+	return err == nil && sub != ".." && !strings.HasPrefix(sub, ".."+string(filepath.Separator)) && !filepath.IsAbs(sub)
 }
 
 // readConflictFile reads a side: present is false when the file is missing;

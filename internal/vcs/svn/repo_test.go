@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -301,7 +302,11 @@ func TestDiscardSafety(t *testing.T) {
 		t.Fatal("nested content deleted")
 	}
 	// Bad paths.
-	for p, code := range map[string]string{"../x": "path_outside_repo", ".svn/wc.db": "path_in_admin_dir", "": "invalid_path", `C:\x`: "invalid_path"} {
+	bad := map[string]string{"../x": "path_outside_repo", ".svn/wc.db": "path_in_admin_dir", "": "invalid_path"}
+	if runtime.GOOS == "windows" { // a legal relative file name elsewhere
+		bad[`C:\x`] = "invalid_path"
+	}
+	for p, code := range bad {
 		if err := r.Discard(bg, []vcs.FileChange{{Path: p, Kind: vcs.Untracked}}); apperr.Code(err) != code {
 			t.Errorf("%q: %v", p, err)
 		}

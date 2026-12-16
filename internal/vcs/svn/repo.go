@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -74,10 +75,14 @@ var (
 	_ vcs.Ignorer          = (*Repo)(nil)
 )
 
-// NewRunner returns a Runner for the svn binary with a C locale, so messages
-// and error codes are stable English (XML output is always UTF-8).
+// NewRunner returns a Runner for the svn binary whose messages are stable
+// English (LC_MESSAGES=C) so error codes parse the same everywhere. XML output
+// is always UTF-8. On macOS/Linux svn converts paths and messages through the
+// locale's character set, so LC_CTYPE must be UTF-8 there: with LC_ALL=C any
+// non-ASCII file name fails with E000022 (an app started from Finder has no
+// LANG at all). Windows svn uses the wide-char APIs and ignores it.
 func NewRunner(bin string) execx.Runner {
-	return execx.Runner{Bin: bin, Env: []string{"LC_ALL=C", "LC_MESSAGES=C", "LANGUAGE=C"}}
+	return execx.Runner{Bin: bin, Unset: svnUnsetEnv, Env: svnLocaleEnv}
 }
 
 // Open returns a Repo for root (the working-copy root, the folder holding .svn).
@@ -286,3 +291,18 @@ func pegEscape(p string) string { return p + "@" }
 // neither read as an option (a file named "-r" or "--force") nor split at an
 // "@" as a peg revision: "./" prefix plus a trailing "@".
 func localArg(rel string) string { return pegEscape("./" + rel) }
+
+var svnUnsetEnv, svnLocaleEnv = svnLocale(runtime.GOOS)
+
+// svnLocale returns the inherited variables to drop and the locale to set.
+func svnLocale(goos string) (unset, env []string) {
+	switch goos {
+	case "windows":
+		return nil, []string{"LC_ALL=C", "LC_MESSAGES=C", "LANGUAGE=C"}
+	case "darwin":
+		// macOS has no C.UTF-8; en_US.UTF-8 always exists.
+		return []string{"LC_ALL"}, []string{"LC_CTYPE=en_US.UTF-8", "LC_MESSAGES=C", "LANGUAGE=C"}
+	default:
+		return []string{"LC_ALL"}, []string{"LC_CTYPE=C.UTF-8", "LC_MESSAGES=C", "LANGUAGE=C"}
+	}
+}

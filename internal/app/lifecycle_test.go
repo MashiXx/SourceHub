@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -125,7 +126,11 @@ func TestFingerprints(t *testing.T) {
 	if fp2["a.txt"] == fp["a.txt"] || fp2["d"] == fp["d"] {
 		t.Fatalf("change not detected: %v vs %v", fp, fp2)
 	}
-	for _, bad := range []string{"../outside", "/abs", `C:\x`, ""} {
+	bads := []string{"../outside", "/abs", ""}
+	if runtime.GOOS == "windows" { // a legal relative file name elsewhere
+		bads = append(bads, `C:\x`)
+	}
+	for _, bad := range bads {
 		if _, err := a.Fingerprints(info.ID, []string{bad}); apperr.Code(err) != "invalid_path" {
 			t.Errorf("%q: err = %v", bad, err)
 		}

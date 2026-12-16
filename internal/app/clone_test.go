@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sourcehub/internal/apperr"
 	"strings"
 	"testing"
 )
@@ -122,5 +123,21 @@ func TestInitRepoOpensRepo(t *testing.T) {
 	}
 	if _, err := a.InitRepo(dir); err == nil || !strings.Contains(err.Error(), "already_repo") {
 		t.Fatalf("second init: %v", err)
+	}
+}
+
+func TestCloneCleanupFailureSurvivesCancel(t *testing.T) {
+	a, rec, _, _ := newTestApp(t)
+	started := make(chan struct{})
+	a.startRepoless("clone", func(ctx context.Context, p func(string)) (*RepoInfo, error) {
+		close(started)
+		<-ctx.Done()
+		return nil, apperr.Wrap("clone_cleanup_failed", ctx.Err(), "path", `D:\x\y`)
+	})
+	<-started
+	a.CancelClone()
+	d := waitDone(t, rec)
+	if d.Error == "canceled" || !strings.Contains(d.Error, "clone_cleanup_failed") || !strings.Contains(d.Error, "y") {
+		t.Fatalf("done = %+v", d)
 	}
 }

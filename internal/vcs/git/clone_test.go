@@ -3,6 +3,7 @@ package git
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -109,10 +110,13 @@ func TestValidateCloneSource(t *testing.T) {
 			t.Errorf("%q: %v", u, err)
 		}
 	}
-	for _, u := range []string{"-x", "ftp://h/x", "ext::x", "fd::3", "a b c d"} {
-		if ValidateCloneSource(u) == nil && u != "a b c d" {
+	for _, u := range []string{"-x", "ftp://h/x", "ext::x", "fd::3"} {
+		if ValidateCloneSource(u) == nil {
 			t.Errorf("%q accepted", u)
 		}
+	}
+	if ValidateCloneSource("a b c d") == nil {
+		t.Error("bare words accepted")
 	}
 }
 
@@ -133,15 +137,21 @@ func TestCloneFolderName(t *testing.T) {
 	}
 }
 
-// fakeStream replaces the git process with a clone that creates content and
-// then waits to be canceled, like a long download.
-func fakeStream(t *testing.T) <-chan struct{} {
+// fakeStream replaces git's clone with one that really clones (so .git, HEAD
+// and the checkout exist in the destination), calls onWritten, and then waits
+// to be canceled, like a long download killed half way. It returns a channel
+// closed once the destination is written.
+func fakeStream(t *testing.T, onWritten func(dst string)) <-chan struct{} {
 	t.Helper()
 	old := cloneStream
 	started := make(chan struct{})
-	cloneStream = func(ctx context.Context, _ execx.Runner, dir string, _ func(string), _ ...string) error {
-		if err := os.MkdirAll(filepath.Join(dir, ".git", "objects"), 0o755); err != nil {
+	cloneStream = func(ctx context.Context, r execx.Runner, dir string, p func(string), args ...string) error {
+		dst := args[len(args)-1]
+		if err := old(context.Background(), r, dir, p, args...); err != nil {
 			return err
+		}
+		if onWritten != nil {
+			onWritten(dst)
 		}
 		close(started)
 		<-ctx.Done()
@@ -151,15 +161,24 @@ func fakeStream(t *testing.T) <-chan struct{} {
 	return started
 }
 
-func TestCloneCancelRemovesPartialDir(t *testing.T) {
-	started := fakeStream(t)
-	dst := filepath.Join(t.TempDir(), "newdir")
+// cancelAfter cancels once the fake clone has written the destination.
+func cancelAfter(started <-chan struct{}) context.Context {
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
 		<-started
 		cancel()
 	}()
-	err := Clone(ctx, NewRunner("git"), seededSource(t), dst, false, nil)
+	return ctx
+}
+
+func TestCloneCancelRemovesPartialDir(t *testing.T) {
+	started := fakeStream(t, func(dst string) {
+		if _, err := os.Stat(filepath.Join(dst, "a.txt")); err != nil {
+			t.Errorf("fake clone wrote nothing: %v", err)
+		}
+	})
+	dst := filepath.Join(t.TempDir(), "newdir")
+	err := Clone(cancelAfter(started), NewRunner("git"), seededSource(t), dst, false, nil)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v", err)
 	}
@@ -169,14 +188,9 @@ func TestCloneCancelRemovesPartialDir(t *testing.T) {
 }
 
 func TestCloneCancelKeepsPreexistingEmptyDir(t *testing.T) {
-	started := fakeStream(t)
+	started := fakeStream(t, nil)
 	dst := t.TempDir() // user picked an existing empty folder
-	ctx, cancel := context.WithCancel(context.Background())
-	go func() {
-		<-started
-		cancel()
-	}()
-	if err := Clone(ctx, NewRunner("git"), seededSource(t), dst, false, nil); err == nil {
+	if err := Clone(cancelAfter(started), NewRunner("git"), seededSource(t), dst, false, nil); err == nil {
 		t.Fatal("want error")
 	}
 	fi, err := os.Stat(dst)
@@ -185,6 +199,89 @@ func TestCloneCancelKeepsPreexistingEmptyDir(t *testing.T) {
 	}
 	if es, _ := os.ReadDir(dst); len(es) != 0 {
 		t.Fatalf("clone leftovers remain: %v", es)
+	}
+}
+
+// A file another program adds while git runs is never deleted, whether the
+// dir was created by Clone or picked by the user.
+func TestCloneCancelNeverDeletesForeignFiles(t *testing.T) {
+	for _, existing := range []bool{false, true} {
+		t.Run(fmt.Sprint("existing=", existing), func(t *testing.T) {
+			var foreign string
+			started := fakeStream(t, func(dst string) {
+				foreign = filepath.Join(dst, "foreign.txt")
+				if err := os.WriteFile(foreign, []byte("mine"), 0o644); err != nil {
+					t.Error(err)
+				}
+				if err := os.MkdirAll(filepath.Join(dst, "sub"), 0o755); err == nil {
+					_ = os.WriteFile(filepath.Join(dst, "sub", "mine.txt"), []byte("x"), 0o644)
+				}
+			})
+			dst := t.TempDir()
+			if !existing {
+				dst = filepath.Join(dst, "new")
+			}
+			err := Clone(cancelAfter(started), NewRunner("git"), seededSource(t), dst, false, nil)
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("existing=%v err = %v", existing, err)
+			}
+			if b, err := os.ReadFile(foreign); err != nil || string(b) != "mine" {
+				t.Fatalf("existing=%v: foreign file lost: %v", existing, err)
+			}
+			if _, err := os.Stat(filepath.Join(dst, "sub", "mine.txt")); err != nil {
+				t.Fatalf("existing=%v: foreign file in subdir lost", existing)
+			}
+			if _, err := os.Stat(filepath.Join(dst, ".git")); err == nil {
+				t.Fatalf("existing=%v: .git not cleaned", existing)
+			}
+			if _, err := os.Stat(filepath.Join(dst, "a.txt")); err == nil {
+				t.Fatalf("existing=%v: cloned file not cleaned", existing)
+			}
+		})
+	}
+}
+
+func TestCloneCleanupFailureIsReported(t *testing.T) {
+	oldRm, oldDelay := cloneRemoveEntry, retryDelay
+	retryDelay = 0
+	cloneRemoveEntry = func(p string) error {
+		if filepath.Base(p) == "a.txt" {
+			return errors.New("file in use")
+		}
+		return os.Remove(p)
+	}
+	t.Cleanup(func() { cloneRemoveEntry, retryDelay = oldRm, oldDelay })
+	started := fakeStream(t, nil)
+	dst := filepath.Join(t.TempDir(), "locked")
+	err := Clone(cancelAfter(started), NewRunner("git"), seededSource(t), dst, false, nil)
+	if apperr.Code(err) != "clone_cleanup_failed" {
+		t.Fatalf("err = %v, want clone_cleanup_failed", err)
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancel cause lost: %v", err)
+	}
+	if !strings.Contains(err.Error(), "a.txt") {
+		t.Fatalf("leftover path missing: %v", err)
+	}
+}
+
+func TestRedactURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://user:p@ss@host/x.git": "https://host/x.git",
+		"https://user:pw@host/x.git":   "https://host/x.git",
+		"https://host/a@b/x.git":       "https://host/a@b/x.git",
+		"git@github.com:a/b.git":       "git@github.com:a/b.git",
+	} {
+		if got := redactURL(in); got != want {
+			t.Errorf("redactURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestInvalidCloneURLIsRedacted(t *testing.T) {
+	err := Clone(context.Background(), NewRunner("git"), "ftp://u:secret@h/x", filepath.Join(t.TempDir(), "x"), false, nil)
+	if apperr.Code(err) != "invalid_clone_url" || strings.Contains(err.Error(), "secret") {
+		t.Fatalf("err = %v", err)
 	}
 }
 

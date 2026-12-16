@@ -3,10 +3,13 @@ package git
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
+	"time"
 
 	"sourcehub/internal/apperr"
 	"sourcehub/internal/execx"
@@ -65,27 +68,50 @@ var cloneStream = func(ctx context.Context, r execx.Runner, dir string, progress
 	return r.Stream(ctx, dir, progress, args...)
 }
 
+// Test hooks for cleanup.
+var (
+	cloneRemoveEntry = os.Remove
+	cloneRemoveTree  = os.RemoveAll
+	retryDelay       = 150 * time.Millisecond
+)
+
+// cloneProtocols limits the transports of a clone, including its submodules
+// (blocks ext:: and other helpers a malicious .gitmodules could name).
+const cloneProtocols = "GIT_ALLOW_PROTOCOL=https:http:ssh:git:file"
+
 // Clone clones src into dir (absolute or relative; must not exist or be an
 // empty directory), reporting git's progress lines. recursive adds
-// --recurse-submodules. On failure or cancel the clone's leftovers are
-// removed: a directory Clone created is deleted; a pre-existing empty
-// directory stays (emptied again). A non-empty directory is refused before
-// anything happens and never touched.
+// --recurse-submodules.
+//
+// The target is claimed before git runs: a missing dir is created with
+// os.Mkdir (atomic, fails if something appeared meanwhile), an existing one
+// must be empty. A non-empty dir is refused and never touched.
+//
+// On failure or cancel only what git wrote is removed (see cleanupClone):
+// .git, the files of HEAD's tree and git-initialised submodules, then the dir
+// itself if Clone created it and it is empty. Files anyone else added are
+// never deleted. If something git wrote cannot be removed (e.g. a Windows
+// handle still open) the error is clone_cleanup_failed carrying the path.
 func Clone(ctx context.Context, r execx.Runner, src, dir string, recursive bool, progress func(string)) error {
 	if err := ValidateCloneSource(src); err != nil {
-		return err
+		return apperr.New("invalid_clone_url", "url", redactURL(src))
 	}
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return err
 	}
-	existed := false
-	if fi, err := os.Stat(abs); err == nil {
-		if !fi.IsDir() || !dirEmpty(abs) {
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		return err
+	}
+	created := false
+	switch err := os.Mkdir(abs, 0o755); {
+	case err == nil:
+		created = true
+	case errors.Is(err, fs.ErrExist):
+		if fi, serr := os.Stat(abs); serr != nil || !fi.IsDir() || !dirEmpty(abs) {
 			return apperr.New("dir_not_empty", "dir", abs)
 		}
-		existed = true
-	} else if !errors.Is(err, os.ErrNotExist) {
+	default:
 		return err
 	}
 	args := withBase([]string{"clone", "--progress"})
@@ -93,15 +119,13 @@ func Clone(ctx context.Context, r execx.Runner, src, dir string, recursive bool,
 		args = append(args, "--recurse-submodules")
 	}
 	args = append(args, "--", strings.TrimSpace(src), abs)
+	r.Env = append(append([]string{}, r.Env...), cloneProtocols)
 	err = cloneStream(ctx, r, "", progress, args...)
 	if err == nil {
 		return nil
 	}
-	// git removes what it created on its own failures but cannot when killed.
-	if existed {
-		removeContents(abs)
-	} else {
-		_ = os.RemoveAll(abs)
+	if left := cleanupClone(r, abs, created); left != "" {
+		return apperr.Wrap("clone_cleanup_failed", err, "path", left)
 	}
 	var ce *execx.CmdError
 	if errors.As(err, &ce) && ctx.Err() == nil && isAuthFailure(ce.Stderr) {
@@ -110,14 +134,79 @@ func Clone(ctx context.Context, r execx.Runner, src, dir string, recursive bool,
 	return err
 }
 
-func removeContents(dir string) {
-	es, err := os.ReadDir(dir)
-	if err != nil {
-		return
+// cleanupClone removes what a failed clone wrote into abs, never anything
+// else, and returns the path of something it could not remove ("" if clean).
+// Because abs was empty when git started, `.git` and the files of HEAD's
+// tree can only come from git.
+func cleanupClone(r execx.Runner, abs string, created bool) (left string) {
+	note := func(p string, err error) {
+		if err != nil && left == "" {
+			left = p
+		}
 	}
-	for _, e := range es {
-		_ = os.RemoveAll(filepath.Join(dir, e.Name()))
+	if _, err := os.Stat(filepath.Join(abs, ".git")); err == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		out, lerr := r.Run(ctx, abs, "ls-tree", "-r", "-z", "HEAD")
+		cancel()
+		if lerr == nil {
+			var dirs []string
+			for _, rec := range strings.Split(string(out), "\x00") {
+				tab := strings.IndexByte(rec, '\t')
+				if tab < 0 {
+					continue
+				}
+				p := filepath.Join(abs, filepath.FromSlash(rec[tab+1:]))
+				if rel, rerr := filepath.Rel(abs, p); rerr != nil || rel == "." || strings.HasPrefix(rel, "..") {
+					continue
+				}
+				if strings.HasPrefix(rec, "160000") { // submodule: remove only if git initialised it
+					if _, gerr := os.Lstat(filepath.Join(p, ".git")); gerr == nil {
+						note(p, retry(func() error { return cloneRemoveTree(p) }))
+					} else {
+						dirs = append(dirs, p)
+					}
+					continue
+				}
+				if err := retry(func() error { return gone(cloneRemoveEntry(p)) }); err != nil {
+					note(p, err)
+				}
+				for d := filepath.Dir(p); d != abs && strings.HasPrefix(d, abs); d = filepath.Dir(d) {
+					dirs = append(dirs, d)
+				}
+			}
+			// Deepest first; os.Remove only removes empty directories.
+			sort.Slice(dirs, func(i, j int) bool { return len(dirs[i]) > len(dirs[j]) })
+			for _, d := range dirs {
+				_ = cloneRemoveEntry(d)
+			}
+		}
+		g := filepath.Join(abs, ".git")
+		note(g, retry(func() error { return cloneRemoveTree(g) }))
 	}
+	if created && left == "" {
+		if err := retry(func() error { return gone(cloneRemoveEntry(abs)) }); err != nil && dirEmpty(abs) {
+			note(abs, err) // empty but cannot be removed; a dir with foreign files stays silently
+		}
+	}
+	return left
+}
+
+func gone(err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// retry runs fn up to 5 times: a killed git may hold handles for a moment.
+func retry(fn func() error) (err error) {
+	for i := 0; i < 5; i++ {
+		if err = fn(); err == nil {
+			return nil
+		}
+		time.Sleep(retryDelay)
+	}
+	return err
 }
 
 func dirEmpty(dir string) bool {
@@ -148,14 +237,20 @@ func isAuthFailure(stderr string) bool {
 	return false
 }
 
-// redactURL drops user:password@ from an http(s) URL before it is shown.
+// redactURL drops user:password@ from a URL before it is shown. The userinfo
+// ends at the last '@' of the authority (up to the first '/'), so passwords
+// containing '@' are removed whole.
 func redactURL(u string) string {
 	i := strings.Index(u, "://")
 	if i < 0 {
 		return u
 	}
 	rest := u[i+3:]
-	if at := strings.Index(rest, "@"); at >= 0 && !strings.Contains(rest[:at], "/") {
+	auth := rest
+	if sl := strings.IndexAny(rest, "/?#"); sl >= 0 {
+		auth = rest[:sl]
+	}
+	if at := strings.LastIndex(auth, "@"); at >= 0 {
 		return u[:i+3] + rest[at+1:]
 	}
 	return u

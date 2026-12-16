@@ -94,7 +94,8 @@ func (a *App) startRepoless(kind string, fn replessFunc) string {
 		msg := ""
 		if err != nil {
 			info = nil
-			if _, panicked := err.(*panicError); ctx.Err() != nil && !panicked {
+			// A cleanup failure is reported even after a cancel: the user must learn the leftover path.
+			if _, panicked := err.(*panicError); ctx.Err() != nil && !panicked && apperr.Code(err) != "clone_cleanup_failed" {
 				msg = "canceled"
 			} else {
 				msg = apperr.Public(err).Error()

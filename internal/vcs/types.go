@@ -88,6 +88,9 @@ type Capabilities struct {
 	// reset, and continue/skip/abort of a stopped operation). Git only; SVN
 	// merge has its own API.
 	HistoryEdit bool `json:"historyEdit"`
+	// InteractiveRebase: InteractiveRebaser (reorder/reword/squash/fixup/drop/
+	// edit the commits after a chosen one). Git only.
+	InteractiveRebase bool `json:"interactiveRebase"`
 	// Conflicts3: ConflictResolver (three-way merge editor for conflicted files).
 	Conflicts3 bool `json:"conflicts3"`
 	// Blame: Blamer. FileHistory: FileHistorian.

@@ -12,7 +12,7 @@
   import GraphCell from '../components/GraphCell.svelte'
   import CommitDetail from './CommitDetail.svelte'
   import ContextMenu, { type ContextMenuItem } from '../components/ContextMenu.svelte'
-  import { commitMenuItems } from '../history-edit.svelte'
+  import { commitMenuItems, historySelection } from '../history-edit.svelte'
   import { historyPager, type SearchKind } from './history-store.svelte'
   import { GRAPH_LANE_W } from './graph-layout'
   import { t, translateError } from '../i18n/index.svelte'
@@ -86,6 +86,15 @@
 
   const selectedIndex = $derived(selectedHash ? commits.findIndex((c) => c.hash === selectedHash) : -1)
   const selected = $derived(selectedIndex >= 0 ? commits[selectedIndex] : null)
+
+  // The "Interactive rebase" command works on the selected commit while this view is shown.
+  $effect(() => {
+    const id = repo.id
+    historySelection[id] = selected
+    return () => {
+      historySelection[id] = null
+    }
+  })
 
   const loadMore = () => pager.loadMore()
 

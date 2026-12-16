@@ -21,6 +21,18 @@ export type HistoryDialogRequest =
 /** Dialog request rendered by <HistoryDialog/> (mounted once in App.svelte). */
 export const historyDialog = $state<{ current: HistoryDialogRequest | null }>({ current: null })
 
+/** The commit selected in each repo's History view (target of the "Interactive rebase" command). */
+export const historySelection = $state<Record<string, Commit | null>>({})
+
+/** Interactive-rebase dialog request: the commits after `base` as the backend listed them. */
+export interface RebaseDialogRequest {
+  repoId: string
+  base: string
+  baseShort: string
+  items: { hash: string; subject: string; action: string; message: string }[]
+}
+export const rebaseDialog = $state<{ current: RebaseDialogRequest | null }>({ current: null })
+
 /** Localised operation name ("merge", "rebase", …). */
 export function opLabel(op: OperationKind): string {
   return t(`op.name.${op}`)
@@ -93,6 +105,25 @@ export async function rebaseOnto(repo: RepoInfo, onto: string): Promise<boolean>
   })
   if (!ok) return false
   return run(repo, () => api.rebase(repo.id, onto), t('op.err.rebase', { onto }), t('op.rebased', { branch, onto }))
+}
+
+/**
+ * "Interactive rebase from here": rewrite the commits from c up to HEAD (c itself included, so the
+ * base is its parent). A root commit has no parent to rebase onto, so it is not offered.
+ */
+export async function openInteractiveRebase(repo: RepoInfo, c: Commit): Promise<void> {
+  if (!repoCaps(repo).interactiveRebase || !ready(repo) || !c.parents.length) return
+  try {
+    const items = await api.rebaseTodo(repo.id, c.parents[0])
+    rebaseDialog.current = { repoId: repo.id, base: c.parents[0], baseShort: c.parents[0].slice(0, 7), items: items ?? [] }
+  } catch (e) {
+    toast('error', t('rebase.loadFailed'), translateError(errText(e)))
+  }
+}
+
+/** Run the edited list. A stop on conflicts or at an `edit` row is reported by run(); the banner takes over. */
+export function startInteractiveRebase(repo: RepoInfo, base: string, items: RebaseDialogRequest['items']): Promise<boolean> {
+  return run(repo, () => api.interactiveRebase(repo.id, base, items), t('rebase.failed'), tn('rebase.done', items.length))
 }
 
 export function cherryPick(repo: RepoInfo, c: Commit): Promise<boolean> {
@@ -190,6 +221,7 @@ export function commitMenuItems(repo: RepoInfo, c: Commit): ContextMenuItem[] {
       { label: t('op.menu.revert'), run: () => void revertCommit(repo, c), disabled: blocked },
       { label: t('op.menu.reset', { branch }), run: () => openReset(repo, c), disabled: blocked, danger: true },
     )
+    if (caps.interactiveRebase) items.push({ label: t('rebase.menu'), run: () => void openInteractiveRebase(repo, c), disabled: blocked || !c.parents.length })
   }
   if (caps.branchOps) items.push({ label: t('refs.newBranchHere'), run: () => openRefDialog({ repoId: repo.id, mode: 'branch', target: c.hash }), separator: items.length > 0 })
   if (caps.tags) items.push({ label: t('op.menu.tagHere'), run: () => openRefDialog({ repoId: repo.id, mode: 'tag', target: c.hash }) })

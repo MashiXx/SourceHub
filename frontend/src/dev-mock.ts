@@ -19,8 +19,8 @@ import { mockDiffs } from './dev-mock-data'
 
 const q = new URLSearchParams(location.search)
 const now = Math.floor(Date.now() / 1000)
-const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false, lineStaging: true, historyEdit: true, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: false, ignore: true, svnBranch: false, svnMerge: false, locks: false, changelists: false, properties: false, repoBrowser: false }
-const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false, historyEdit: false, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: true, ignore: true, svnBranch: true, svnMerge: true, locks: true, changelists: true, properties: true, repoBrowser: true }
+const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false, lineStaging: true, historyEdit: true, interactiveRebase: true, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: false, ignore: true, svnBranch: false, svnMerge: false, locks: false, changelists: false, properties: false, repoBrowser: false }
+const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false, historyEdit: false, interactiveRebase: false, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: true, ignore: true, svnBranch: true, svnMerge: true, locks: true, changelists: true, properties: true, repoBrowser: true }
 const SVN_ID = 'd:/work/legacy-svn'
 
 const repos: Record<string, any> = {
@@ -132,7 +132,7 @@ const remotes: Record<string, any[]> = {
 const lfsState: Record<string, { installed: boolean; tracked: string[]; files: number }> = {
   [SRC]: { installed: gitExtras && !q.has('lfsmissing'), tracked: gitExtras ? ['*.psd'] : [], files: gitExtras ? 3 : 0 },
 }
-const mock = { historyCalls: [] as string[], stashStaleDone: false, tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[], conflictCalls: [] as any[], svnCalls: [] as { kind: string; id: string; [k: string]: any }[], fileCalls: [] as { kind: string; id: string; paths?: string[]; from?: string; to?: string; keepLocal?: boolean; rev?: string }[], extraCalls: [] as { kind: string; id: string; [k: string]: any }[] }
+const mock = { historyCalls: [] as string[], rebaseCalls: [] as { base: string; items: any[] }[], stashStaleDone: false, tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[], conflictCalls: [] as any[], svnCalls: [] as { kind: string; id: string; [k: string]: any }[], fileCalls: [] as { kind: string; id: string; paths?: string[]; from?: string; to?: string; keepLocal?: boolean; rev?: string }[], extraCalls: [] as { kind: string; id: string; [k: string]: any }[] }
 ;(window as any).__mock = mock
 
 let theme = q.get('theme') || 'system'
@@ -421,6 +421,27 @@ const App = {
     mock.historyCalls.push(`rebase:${onto}`)
     if (statuses[id]?.operation) return reject('operation_in_progress', { op: statuses[id].operation })
     if (onto === 'develop') stopOp(id, 'rebase', '1/3', ['internal/app/app.go'])
+    changed(id, true)
+    return delay(undefined)
+  },
+  // Interactive rebase: the commits after `base` (log is newest first). A merge commit in the range is
+  // refused like git would, unless ?linear (then the whole list is a plain pick list).
+  RebaseTodo: (id: string, base: string) => {
+    if (statuses[id]?.detached) return reject('rebase_detached')
+    const i = log.findIndex((c) => c.hash === base)
+    if (i < 0) return reject('ref_not_found', { ref: base })
+    const range = log.slice(0, i)
+    if (!range.length) return reject('rebase_nothing')
+    if (!q.has('linear') && range.some((c) => c.parents.length > 1)) return reject('rebase_has_merges')
+    return delay(range.reverse().map((c) => ({ hash: c.hash, subject: c.subject, action: 'pick', message: c.subject + (c.body ? '\n\n' + c.body : '') })))
+  },
+  // The call is logged as `irebase:<base>:<action> <shortHash>,…` ("squash" with a custom message is "squash*",
+  // "reword" always carries its message: the full requests are in __mock.rebaseCalls). ?rebasestop makes the run stop.
+  InteractiveRebase: (id: string, base: string, items: any[]) => {
+    mock.historyCalls.push(`irebase:${base.slice(0, 7)}:${items.map((i) => `${i.action}${i.action === 'squash' && i.message ? '*' : ''} ${i.hash.slice(0, 7)}`).join(',')}`)
+    mock.rebaseCalls.push({ base, items: JSON.parse(JSON.stringify(items)) })
+    if (statuses[id]?.operation) return reject('operation_in_progress', { op: statuses[id].operation })
+    if (q.has('rebasestop')) stopOp(id, 'rebase', '1/' + items.length, ['internal/app/app.go'])
     changed(id, true)
     return delay(undefined)
   },

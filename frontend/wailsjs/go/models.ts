@@ -352,6 +352,7 @@ export namespace vcs {
 	    resolve: boolean;
 	    lineStaging: boolean;
 	    historyEdit: boolean;
+	    interactiveRebase: boolean;
 	    conflicts3: boolean;
 	    blame: boolean;
 	    fileHistory: boolean;
@@ -389,6 +390,7 @@ export namespace vcs {
 	        this.resolve = source["resolve"];
 	        this.lineStaging = source["lineStaging"];
 	        this.historyEdit = source["historyEdit"];
+	        this.interactiveRebase = source["interactiveRebase"];
 	        this.conflicts3 = source["conflicts3"];
 	        this.blame = source["blame"];
 	        this.fileHistory = source["fileHistory"];
@@ -679,6 +681,24 @@ export namespace vcs {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.noFF = source["noFF"];
 	        this.squash = source["squash"];
+	    }
+	}
+	export class RebaseItem {
+	    hash: string;
+	    subject: string;
+	    action: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RebaseItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.hash = source["hash"];
+	        this.subject = source["subject"];
+	        this.action = source["action"];
+	        this.message = source["message"];
 	    }
 	}
 	export class Remote {

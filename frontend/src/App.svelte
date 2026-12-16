@@ -27,7 +27,8 @@
   import { extras } from './lib/git-extras.svelte'
   import { stashState } from './lib/stash.svelte'
   import HistoryDialog from './lib/components/HistoryDialog.svelte'
-  import { historyDialog } from './lib/history-edit.svelte'
+  import { historyDialog, rebaseDialog } from './lib/history-edit.svelte'
+  import InteractiveRebaseDialog from './lib/components/InteractiveRebaseDialog.svelte'
   import CommandPalette from './lib/components/CommandPalette.svelte'
   import ActivityLog from './lib/components/ActivityLog.svelte'
   import { signIn } from './lib/auth.svelte'
@@ -56,7 +57,7 @@
   host.showActivity = () => (modal = 'activity')
   let paletteMode = $state<'commands' | 'branches' | null>(null)
   host.showPalette = (m = 'commands') => (paletteMode = m)
-  host.modalOpen = () => modal !== null || paletteMode !== null || commitReview.repoId !== null || signIn.current !== null || refDialog.current !== null || svnDialog.current !== null || stashState.dialog !== null || historyDialog.current !== null
+  host.modalOpen = () => modal !== null || paletteMode !== null || commitReview.repoId !== null || signIn.current !== null || refDialog.current !== null || svnDialog.current !== null || stashState.dialog !== null || historyDialog.current !== null || rebaseDialog.current !== null
 
   applyStoredZoom()
 
@@ -118,6 +119,10 @@
 {#if historyDialog.current}
   {@const hr = ui.tabs.find((r) => r.id === historyDialog.current?.repoId)}
   {#if hr}{#key historyDialog.current}<HistoryDialog repo={hr} request={historyDialog.current} onclose={() => (historyDialog.current = null)} />{/key}{/if}
+{/if}
+{#if rebaseDialog.current}
+  {@const rr = ui.tabs.find((r) => r.id === rebaseDialog.current?.repoId)}
+  {#if rr}{#key rebaseDialog.current}<InteractiveRebaseDialog repo={rr} request={rebaseDialog.current} onclose={() => (rebaseDialog.current = null)} />{/key}{/if}
 {/if}
 {#if stashState.dialog}
   {@const sr = ui.tabs.find((r) => r.id === stashState.dialog?.repoId)}

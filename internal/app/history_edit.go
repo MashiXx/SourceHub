@@ -52,7 +52,11 @@ func (a *App) Reset(id, target, mode string) error {
 
 // ContinueOp continues the stopped merge/rebase/cherry-pick/revert (default message kept).
 func (a *App) ContinueOp(id string) error {
-	return a.withHistory(id, func(ctx context.Context, h vcs.HistoryEditor) error { return h.ContinueOp(ctx) })
+	err := a.withHistory(id, func(ctx context.Context, h vcs.HistoryEditor) error { return h.ContinueOp(ctx) })
+	if apperr.Code(err) == "rebase_hook_failed" {
+		a.changed(id, true) // stopped again at the same commit
+	}
+	return err
 }
 
 func (a *App) SkipOp(id string) error {
@@ -61,4 +65,40 @@ func (a *App) SkipOp(id string) error {
 
 func (a *App) AbortOp(id string) error {
 	return a.withHistory(id, func(ctx context.Context, h vcs.HistoryEditor) error { return h.AbortOp(ctx) })
+}
+
+// RebaseTodo lists the commits base..HEAD (oldest first) an interactive rebase
+// from base would edit; see vcs.InteractiveRebaser.
+func (a *App) RebaseTodo(id, base string) (items []vcs.RebaseItem, err error) {
+	err = a.withRepo(id, readOnly, func(ctx context.Context, r vcs.Repository) (e error) {
+		ir, ok := r.(vcs.InteractiveRebaser)
+		if !ok || !r.Capabilities().InteractiveRebase {
+			return errUnsupported
+		}
+		items, e = ir.RebaseTodo(ctx, base)
+		return
+	})
+	return
+}
+
+// InteractiveRebase rewrites base..HEAD to items. A stop on conflicts or at an
+// `edit` item returns nil: the banner (Continue/Skip/Abort) takes over.
+func (a *App) InteractiveRebase(id, base string, items []vcs.RebaseItem) error {
+	err := a.interactiveRebase(id, base, items)
+	// A hook refusing a message stops the rebase (an error for the user), yet the
+	// repo changed: reload the status so the banner shows.
+	if apperr.Code(err) == "rebase_hook_failed" {
+		a.changed(id, true)
+	}
+	return err
+}
+
+func (a *App) interactiveRebase(id, base string, items []vcs.RebaseItem) error {
+	return a.withRepo(id, writeRefs, func(ctx context.Context, r vcs.Repository) error {
+		ir, ok := r.(vcs.InteractiveRebaser)
+		if !ok || !r.Capabilities().InteractiveRebase {
+			return errUnsupported
+		}
+		return ir.RunInteractiveRebase(ctx, base, items)
+	})
 }

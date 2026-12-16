@@ -128,8 +128,14 @@ func (r *Repo) opState(ctx context.Context) (op, stepStr string, err error) {
 // edit a commit message or todo list: ":" is git's documented no-op editor,
 // so the default message is kept and nothing interactive ever opens.
 func (r *Repo) runEdit(ctx context.Context, args ...string) ([]byte, error) {
+	return r.runEditEnv(ctx, nil, args...)
+}
+
+// runEditEnv is runEdit with extra environment entries (later entries win).
+func (r *Repo) runEditEnv(ctx context.Context, extra []string, args ...string) ([]byte, error) {
 	rr := r.runner
 	rr.Env = append(append([]string{}, rr.Env...), "GIT_EDITOR=:", "GIT_SEQUENCE_EDITOR=:", "GIT_MERGE_AUTOEDIT=no")
+	rr.Env = append(rr.Env, extra...)
 	return rr.RunInput(ctx, r.root, nil, withBase(args)...)
 }
 
@@ -141,6 +147,10 @@ func (r *Repo) idle(ctx context.Context) error {
 	}
 	if op != "" {
 		return apperr.New("operation_in_progress", "op", op)
+	}
+	// Nothing in progress: files of an interactive rebase that ended elsewhere are stale.
+	if d, err := r.rebaseTmpDir(ctx); err == nil {
+		_ = os.RemoveAll(d)
 	}
 	return nil
 }
@@ -348,13 +358,29 @@ func (r *Repo) opCommand(ctx context.Context, action, noneCode string) error {
 				return apperr.New("conflicts_remaining", "count", n)
 			}
 		}
-		_, err = r.runEdit(ctx, op, "--"+action)
+		var extra []string
+		if op == opRebase {
+			defer r.cleanRebaseTmp(ctx) // an interactive rebase's temp files (no-op while still stopped)
+			// Same message editor as the start, so a reword that stopped on conflicts
+			// still gets its message on Continue (and a Skip simply never uses it);
+			// only while that rebase is the one in progress (see boundRebaseEnv).
+			extra = r.boundRebaseEnv(ctx)
+			if action == "continue" {
+				if err := r.applyPendingMessage(ctx); err != nil {
+					return err
+				}
+			}
+		}
+		_, err = r.runEditEnv(ctx, extra, op, "--"+action)
 		if err == nil || action == "abort" {
 			return err
 		}
 		var ce *execx.CmdError
 		if !errors.As(err, &ce) || ctx.Err() != nil {
 			return err
+		}
+		if now, _, serr := r.opState(ctx); serr == nil && now == opRebase && r.hookStop(ctx) {
+			return apperr.Wrap("rebase_hook_failed", err)
 		}
 		// Stopped again at a later commit with new conflicts: not an error.
 		if now, _, serr := r.opState(ctx); serr == nil && now != "" {

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"sourcehub/internal/apperr"
+	"sourcehub/internal/execx"
 	"sourcehub/internal/github"
 	"sourcehub/internal/vcs/git"
 )
@@ -54,10 +55,22 @@ func (a *App) GitHubStatus() GitHubState {
 	return a.githubStateLocked()
 }
 
-// credRunner returns the runner for `git credential`. silent makes Git
-// Credential Manager fail instead of opening its sign-in window. No repo and
-// no write queue are involved. GIT_TERMINAL_PROMPT=0 (from git.NewRunner)
-// still forbids console prompts.
+// credGit runs `git <pre...> credential ...` so config overrides precede the subcommand.
+type credGit struct {
+	execx.Runner
+	pre []string
+}
+
+func (c credGit) RunInput(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error) {
+	return c.Runner.RunInput(ctx, dir, stdin, append(append([]string{}, c.pre...), args...)...)
+}
+
+// credRunner returns the runner for `git credential`. No repo and no write
+// queue are involved. Git falls back to an askpass program (GIT_ASKPASS,
+// core.askPass, SSH_ASKPASS) before it checks GIT_TERMINAL_PROMPT, so those are
+// emptied for both modes: an inherited editor askpass must never pop up a
+// window (or ask for an account password instead of a token). silent also
+// makes Git Credential Manager fail instead of opening its sign-in window.
 func (a *App) credRunner(silent bool) (github.GitRunner, error) {
 	if a.ghRunner != nil {
 		return a.ghRunner(silent), nil
@@ -66,10 +79,13 @@ func (a *App) credRunner(silent bool) (github.GitRunner, error) {
 		return nil, a.gitErr
 	}
 	r := git.NewRunner(a.gitPath)
+	r.Env = append(r.Env, "GIT_ASKPASS=", "SSH_ASKPASS=")
+	pre := []string{"-c", "core.askPass="}
 	if silent {
 		r.Env = append(r.Env, "GCM_INTERACTIVE=never")
+		pre = append(pre, "-c", "credential.interactive=never")
 	}
-	return r, nil
+	return credGit{Runner: r, pre: pre}, nil
 }
 
 func (a *App) newGitHubClient(token string) githubAPI {
@@ -128,36 +144,44 @@ func (a *App) githubFill(silent bool) (github.Account, error) {
 	if err != nil {
 		return github.Account{}, err
 	}
-	return a.githubSignIn(ctx, runner, token, true)
+	// The helper already holds this credential: never `approve` it again.
+	return a.githubSignIn(ctx, token)
 }
 
-// GitHubPATConnect signs in with a personal access token. It is verified with
-// GitHub and handed to the credential helper (`git credential approve`, e.g.
-// Windows Credential Manager); it is never written to settings or logged.
+// GitHubPATConnect signs in with a personal access token, verified with GitHub
+// first. It is then stored through the credential helper (`git credential
+// approve`) ONLY when a silent `credential fill` finds no GitHub credential yet;
+// otherwise it is kept in memory for this session so the user's own git
+// credentials are never overwritten. It is never written to settings or logged.
 func (a *App) GitHubPATConnect(token string) (github.Account, error) {
 	token = strings.TrimSpace(token)
-	if token == "" {
+	if !github.ValidToken(token) {
 		return github.Account{}, apperr.New("github_auth")
 	}
 	runner, err := a.credRunner(true)
 	if err != nil {
 		return github.Account{}, apperr.Public(err)
 	}
-	acc, err := a.githubSignIn(a.root, runner, token, true)
-	return acc, apperr.Public(err)
+	acc, err := a.githubSignIn(a.root, token)
+	if err != nil {
+		return github.Account{}, apperr.Public(err)
+	}
+	_ = callSafe(func() error {
+		if _, ferr := github.Fill(a.root, runner); apperr.Code(ferr) == "github_no_credential" {
+			// Best effort: the session works even if the helper cannot store it.
+			_ = github.Approve(a.root, runner, acc.Login, token)
+		}
+		return nil
+	})
+	return acc, nil
 }
 
-// githubSignIn verifies token with GET /user and, only on success, stores it
-// in memory and tells the credential helper to approve it.
-func (a *App) githubSignIn(ctx context.Context, runner github.GitRunner, token string, approve bool) (github.Account, error) {
+// githubSignIn verifies token with GET /user and, only on success, keeps it in memory.
+func (a *App) githubSignIn(ctx context.Context, token string) (github.Account, error) {
 	var acc github.Account
 	err := callSafe(func() (e error) { acc, e = a.newGitHubClient(token).User(ctx); return })
 	if err != nil {
 		return github.Account{}, err
-	}
-	if approve {
-		// Best effort: the session works even if the helper cannot store it.
-		_ = github.Approve(ctx, runner, acc.Login, token)
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()

@@ -57,12 +57,34 @@ type Client struct {
 
 // NewClient returns a client for api.github.com (the only host the token is sent to).
 func NewClient(token string) *Client {
-	return &Client{token: token, http: &http.Client{}, base: apiBase}
+	return newTestClient(token, apiBase)
 }
 
 // newTestClient points a client at a test server.
 func newTestClient(token, base string) *Client {
-	return &Client{token: token, http: &http.Client{}, base: base}
+	return &Client{token: token, base: base, http: &http.Client{
+		// The token must never follow a redirect to another scheme or host.
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 || req.URL.Scheme != via[0].URL.Scheme || req.URL.Host != via[0].URL.Host {
+				return errors.New("redirect refused")
+			}
+			return nil
+		},
+	}}
+}
+
+// ValidToken reports whether s can be an access token: printable ASCII with
+// no whitespace or control characters (checked before any request is made).
+func ValidToken(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] <= 0x20 || s[i] >= 0x7f {
+			return false
+		}
+	}
+	return true
 }
 
 var (
@@ -109,7 +131,10 @@ type apiRepo struct {
 // pagination up to MaxRepos. capped is true when the list was cut.
 func (c *Client) Repos(ctx context.Context) (repos []Repo, capped bool, err error) {
 	next := c.base + "/user/repos?per_page=100&sort=updated&affiliation=owner,collaborator,organization_member"
-	for next != "" {
+	for pages := 0; next != ""; pages++ {
+		if pages > MaxRepos/100 {
+			return repos, true, nil
+		}
 		var page []apiRepo
 		h, err := c.get(ctx, next, &page)
 		if err != nil {
@@ -119,16 +144,19 @@ func (c *Client) Repos(ctx context.Context) (repos []Repo, capped bool, err erro
 			if len(repos) >= MaxRepos {
 				return repos, true, nil
 			}
-			t, _ := time.Parse(time.RFC3339, r.UpdatedAt)
+			var updated int64
+			if t, err := time.Parse(time.RFC3339, r.UpdatedAt); err == nil {
+				updated = t.Unix()
+			}
 			repos = append(repos, Repo{
 				FullName: r.FullName, Name: r.Name, Owner: r.Owner.Login, Description: r.Description,
 				Private: r.Private, Fork: r.Fork, Archived: r.Archived, Language: r.Language,
-				Stars: r.Stars, UpdatedAt: t.Unix(), CloneURL: r.CloneURL, SSHURL: r.SSHURL, DefaultBranch: r.DefaultBr,
+				Stars: r.Stars, UpdatedAt: updated, CloneURL: r.CloneURL, SSHURL: r.SSHURL, DefaultBranch: r.DefaultBr,
 			})
 		}
 		next = nextLink(h.Get("Link"))
 		if next != "" && !c.sameHost(next) {
-			break // never follow a link off the API host
+			return repos, true, nil // never follow a link off the API host; the list is incomplete
 		}
 	}
 	return repos, false, nil
@@ -179,7 +207,11 @@ func (c *Client) get(ctx context.Context, u string, out any) (http.Header, error
 	case resp.StatusCode == http.StatusUnauthorized:
 		return nil, errAuth()
 	case resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests:
-		if resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.StatusCode == http.StatusTooManyRequests {
+		// Primary limit (Remaining 0) and secondary limits (Retry-After, or "rate limit" in
+		// the message) are not auth failures: the session must stay connected.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if resp.StatusCode == http.StatusTooManyRequests || resp.Header.Get("X-RateLimit-Remaining") == "0" ||
+			resp.Header.Get("Retry-After") != "" || strings.Contains(strings.ToLower(string(body)), "rate limit") {
 			return nil, errRateLimited()
 		}
 		return nil, errAuth()

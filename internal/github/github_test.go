@@ -57,9 +57,9 @@ func TestReposDoesNotFollowOffHostLink(t *testing.T) {
 		fmt.Fprintf(w, "[%s]", repoJSON(1))
 	}))
 	defer srv.Close()
-	repos, _, err := newTestClient("tok", srv.URL).Repos(context.Background())
-	if err != nil || len(repos) != 1 {
-		t.Fatalf("%v %d", err, len(repos))
+	repos, capped, err := newTestClient("tok", srv.URL).Repos(context.Background())
+	if err != nil || len(repos) != 1 || !capped {
+		t.Fatalf("%v %d capped=%v", err, len(repos), capped)
 	}
 }
 
@@ -197,5 +197,77 @@ func TestApproveSendsTokenOnStdinOnly(t *testing.T) {
 	}
 	if !strings.Contains(f.stdin[0], "username=octo\npassword=secret\n") || strings.Join(f.calls[0], " ") != "credential approve" {
 		t.Fatalf("%v %q", f.calls, f.stdin)
+	}
+}
+
+func TestSecondaryRateLimitsKeepSession(t *testing.T) {
+	cases := map[string]func(w http.ResponseWriter){
+		"403 Retry-After": func(w http.ResponseWriter) { w.Header().Set("Retry-After", "60"); w.WriteHeader(403) },
+		"429":             func(w http.ResponseWriter) { w.WriteHeader(429) },
+		"403 message": func(w http.ResponseWriter) {
+			w.WriteHeader(403)
+			fmt.Fprint(w, `{"message":"You have exceeded a secondary rate limit."}`)
+		},
+	}
+	for name, h := range cases {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h(w) }))
+		_, _, err := newTestClient("t", srv.URL).Repos(context.Background())
+		srv.Close()
+		if apperr.Code(err) != "github_rate_limited" {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}
+
+func TestRedirectToOtherHostRefused(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("token followed a redirect to another host")
+	}))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/x", http.StatusFound)
+	}))
+	defer srv.Close()
+	if _, err := newTestClient("t", srv.URL).User(context.Background()); err == nil {
+		t.Fatal("redirect followed")
+	}
+}
+
+func TestPageCapStopsEndlessLinks(t *testing.T) {
+	var srv *httptest.Server
+	hits := 0
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.Header().Set("Link", fmt.Sprintf(`<%s/user/repos>; rel="next"`, srv.URL))
+		fmt.Fprint(w, "[]") // empty pages never reach the repo cap
+	}))
+	defer srv.Close()
+	_, capped, err := newTestClient("t", srv.URL).Repos(context.Background())
+	if err != nil || !capped || hits > MaxRepos/100+2 {
+		t.Fatalf("hits=%d capped=%v err=%v", hits, capped, err)
+	}
+}
+
+func TestMalformedUpdatedAtIsZero(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `[{"full_name":"o/x","name":"x","owner":{"login":"o"},"updated_at":"garbage"}]`)
+	}))
+	defer srv.Close()
+	repos, _, err := newTestClient("t", srv.URL).Repos(context.Background())
+	if err != nil || repos[0].UpdatedAt != 0 {
+		t.Fatalf("%+v %v", repos, err)
+	}
+}
+
+func TestValidToken(t *testing.T) {
+	for _, ok := range []string{"ghp_abcDEF123", "github_pat_11AAA_xyz"} {
+		if !ValidToken(ok) {
+			t.Errorf("%q rejected", ok)
+		}
+	}
+	for _, bad := range []string{"", "a b", "tok\n", "tok\x00", "tök", " tok"} {
+		if ValidToken(bad) {
+			t.Errorf("%q accepted", bad)
+		}
 	}
 }

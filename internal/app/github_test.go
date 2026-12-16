@@ -59,7 +59,7 @@ func TestGitHubConnectFillsApprovesAndSavesLoginOnly(t *testing.T) {
 	if err != nil || acc.Login != "octo" {
 		t.Fatalf("%+v %v", acc, err)
 	}
-	if got := strings.Join(cred.calls, "|"); got != "credential fill|credential approve" {
+	if got := strings.Join(cred.calls, "|"); got != "credential fill" { // never approve what the helper already has
 		t.Fatalf("calls = %s", got)
 	}
 	st := a.GitHubStatus()
@@ -123,11 +123,12 @@ func TestDisconnectDoesNotReject(t *testing.T) {
 
 func TestPATNeverWrittenToSettings(t *testing.T) {
 	a, cred, _, settingsPath := ghApp(t)
+	cred.err = apperr.New("command_failed") // no existing GitHub credential
 	acc, err := a.GitHubPATConnect("  ghp_PATSECRET  ")
 	if err != nil || acc.Login != "octo" {
 		t.Fatalf("%+v %v", acc, err)
 	}
-	if len(cred.calls) != 1 || cred.calls[0] != "credential approve" || !strings.Contains(cred.stdin[0], "password=ghp_PATSECRET\n") {
+	if len(cred.calls) != 2 || cred.calls[1] != "credential approve" || !strings.Contains(cred.stdin[1], "password=ghp_PATSECRET\n") {
 		t.Fatalf("calls = %v stdin = %q", cred.calls, cred.stdin)
 	}
 	_ = a.SetGitHubSSH(true)
@@ -186,5 +187,72 @@ func TestGitHubReconnectSilent(t *testing.T) {
 	a.ghRunner = func(silent bool) github.GitRunner { sawSilent = silent; return cred }
 	if st := a.GitHubReconnect(); !st.Connected || !sawSilent {
 		t.Fatalf("state = %+v silent=%v", st, sawSilent)
+	}
+}
+
+func TestPATApprovedOnlyWhenNoExistingCredential(t *testing.T) {
+	a, cred, _, _ := ghApp(t) // fill finds an existing credential
+	if _, err := a.GitHubPATConnect("ghp_PAT"); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cred.calls {
+		if c == "credential approve" {
+			t.Fatalf("PAT approved over an existing credential: %v", cred.calls)
+		}
+	}
+	if !a.GitHubStatus().Connected {
+		t.Fatal("PAT session not kept in memory")
+	}
+}
+
+func TestPATRejectedBeforeAnyRequest(t *testing.T) {
+	a, cred, gh, _ := ghApp(t)
+	for _, bad := range []string{"", "has space", "tab\there", "ünï"} {
+		if _, err := a.GitHubPATConnect(bad); err == nil || !strings.Contains(err.Error(), "github_auth") {
+			t.Errorf("%q: err = %v", bad, err)
+		}
+	}
+	if len(cred.calls) != 0 || gh.calls != 0 || a.GitHubStatus().Connected {
+		t.Fatal("something ran for an invalid token")
+	}
+}
+
+func TestCredRunnerSuppressesAskpass(t *testing.T) {
+	a, _, _, _ := newTestApp(t)
+	a.gitPath = "git"
+	a.findGit = func() (string, string, error) { return "git", "2.40.0", nil }
+	for _, silent := range []bool{false, true} {
+		r, err := a.credRunner(silent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cg := r.(credGit)
+		env := strings.Join(cg.Env, " ")
+		pre := strings.Join(cg.pre, " ")
+		for _, want := range []string{"GIT_ASKPASS=", "SSH_ASKPASS=", "GIT_TERMINAL_PROMPT=0"} {
+			if !strings.Contains(env, want) {
+				t.Errorf("silent=%v: env lacks %s: %s", silent, want, env)
+			}
+		}
+		if !strings.Contains(pre, "core.askPass=") {
+			t.Errorf("silent=%v: pre = %q", silent, pre)
+		}
+		if silent != (strings.Contains(env, "GCM_INTERACTIVE=never") && strings.Contains(pre, "credential.interactive=never")) {
+			t.Errorf("silent=%v: wrong interactivity settings: %s / %s", silent, env, pre)
+		}
+	}
+}
+
+func TestRateLimitedKeepsSession(t *testing.T) {
+	a, _, gh, _ := ghApp(t)
+	if _, err := a.GitHubConnect(); err != nil {
+		t.Fatal(err)
+	}
+	gh.err = apperr.New("github_rate_limited")
+	if _, err := a.GitHubRepos(true); err == nil || !strings.Contains(err.Error(), "github_rate_limited") {
+		t.Fatalf("err = %v", err)
+	}
+	if !a.GitHubStatus().Connected {
+		t.Fatal("a rate limit disconnected the user")
 	}
 }

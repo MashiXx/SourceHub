@@ -14,6 +14,8 @@
   import { laneColor, layoutGraph, ROW_H, type NodeLayout } from './rev-graph-logic'
 
   let { repo }: { repo: RepoInfo } = $props()
+  const uid = $props.id()
+  const limitId = `${uid}-graph-limit`
 
   const st = $derived(graphs[repo.id])
   const layout = $derived(layoutGraph(st?.graph ?? null))
@@ -83,8 +85,8 @@
         {#if st.graph.mergesPartial}<div class="truncate text-[12px] text-modified" role="status" data-graph-partial>{t('graph.mergesPartial')}</div>{/if}
       {/if}
     </div>
-    <label class="text-[12px] text-muted" for="graph-limit">{t('graph.limit')}</label>
-    <select id="graph-limit" class="field h-[24px] w-[84px]" value={st?.limit ?? GRAPH_LIMITS[0]} disabled={st?.loading} onchange={(e) => void loadGraph(repo, Number(e.currentTarget.value))}>
+    <label class="text-[12px] text-muted" for={limitId}>{t('graph.limit')}</label>
+    <select id={limitId} class="field h-[24px] w-[84px]" value={st?.limit ?? GRAPH_LIMITS[0]} disabled={st?.loading} onchange={(e) => void loadGraph(repo, Number(e.currentTarget.value))}>
       {#each GRAPH_LIMITS as l (l)}<option value={l}>{l}</option>{/each}
     </select>
     {#if more}

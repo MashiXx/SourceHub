@@ -156,3 +156,16 @@ func TestQueueCloseIsDeterministic(t *testing.T) {
 		}
 	}
 }
+
+func TestQueuePanicIsErrorAndWorkerSurvives(t *testing.T) {
+	q := NewQueue()
+	defer q.Close()
+	err := q.Do(func() error { panic("boom") })
+	if apperr.Code(err) != "internal" {
+		t.Fatalf("panic should become an internal error, got %v", err)
+	}
+	ran := false
+	if err := q.Do(func() error { ran = true; return nil }); err != nil || !ran {
+		t.Fatalf("later job must still run: ran=%v err=%v", ran, err)
+	}
+}

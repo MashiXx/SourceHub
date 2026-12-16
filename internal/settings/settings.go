@@ -50,6 +50,7 @@ func (s *Settings) normalize() {
 	if s.Theme == "" {
 		s.Theme = "system"
 	}
+	s.EnsureProjects()
 }
 
 // MaxCorruptBackups is how many corrupt-settings backups Load keeps.

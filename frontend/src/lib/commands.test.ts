@@ -70,3 +70,19 @@ describe('command registry', () => {
     }
   })
 })
+
+describe('project navigation commands', () => {
+  it('Switch Project is Ctrl+Shift+O; Ctrl+P stays Go to Branch', () => {
+    expect(commands.find((c) => c.id === 'project.switch')?.shortcut).toBe('Ctrl+Shift+O')
+    expect(commands.find((c) => c.id === 'palette.gotoBranch')?.shortcut).toBe('Ctrl+P')
+  })
+  it('the View menu has a Project Navigation submenu with the Tabs/List radio items', () => {
+    const view = menus.find((m) => m.id === 'view')!
+    const ctx = { recent: [], openRecent: () => {} }
+    const sub = view.items(ctx).find((i) => i.kind === 'sub' && i.labelKey === 'menu.view.projectNav')
+    expect(sub && sub.kind === 'sub' && sub.items(ctx)).toEqual([{ kind: 'cmd', id: 'view.nav.tabs' }, { kind: 'cmd', id: 'view.nav.list' }])
+    for (const id of ['view.nav.tabs', 'view.nav.list']) expect(commands.find((c) => c.id === id)?.radio).toBe(true)
+    expect(menuMessages.vi['menu.view.projectNav']).toBeTruthy()
+    expect(menuMessages.en['menu.view.projectNav']).toBeTruthy()
+  })
+})

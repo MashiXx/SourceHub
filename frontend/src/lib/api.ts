@@ -52,6 +52,8 @@ export interface EventPayloads {
   'repo:changed': RepoChanged
   'watch:error': WatchError
   'settings:error': SettingsError
+  /** The backend changed the project list (an open added a project); reload it with Projects(). */
+  'projects:changed': null
 }
 export type EventName = keyof EventPayloads
 
@@ -72,6 +74,14 @@ export const api = {
   setLanguage: (lang: 'vi' | 'en') => App.SetLanguage(lang),
   openInExplorer: (id: string) => App.OpenInExplorer(id),
   openInTerminal: (id: string) => App.OpenInTerminal(id),
+  /** Project list, its groups and the navigation mode ("tabs" | "list"). */
+  projects: () => App.Projects(),
+  setProjectNav: (nav: 'tabs' | 'list') => App.SetProjectNav(nav),
+  saveProjects: (projects: { path: string; name: string; kind: string; group: string; order: number }[], groups: { id: string; name: string; order: number; collapsed: boolean }[]) =>
+    App.SaveProjects(projects as any, groups as any),
+  /** Points a (missing) project at another folder; returns the new list. */
+  relocateProject: (oldPath: string, newPath: string) => App.RelocateProject(oldPath, newPath),
+  revealProject: (path: string) => App.RevealProject(path),
   status: (id: string) => App.Status(id),
   stage: (id: string, paths: string[]) => App.Stage(id, paths),
   unstage: (id: string, paths: string[]) => App.Unstage(id, paths),

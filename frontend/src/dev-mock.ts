@@ -14,6 +14,9 @@
 // ?blamefiles (the SourceHub tab lists a .png and a latin1.txt row), ?bigblame (Blame of any .ts file returns 6,000 lines). Blame of *.png / latin1.txt / new tracked files fails like the backend (binary / not UTF-8 / untracked).
 // ?gitextras: the SourceHub repo has two submodules (one not initialised), a linked worktree and Git LFS with a tracked pattern, and origin has a separate push URL; without it there are none (the sidebar shows no such sections). ?lfsmissing: git-lfs is not installed. ?wtdirty: removing the linked worktree first fails with worktree_dirty. Calls are logged in window.__mock.extraCalls.
 // ?browserfail (SVNList of /trunk/docs fails with a network error until window.__mock.browserOk is set), ?graphfail (SVNRevisionGraph fails once).
+// Project list: kept in localStorage (sh.mock.projects) so it survives a reload; seeded from the recent list (its
+// "thư viện tiện ích" folder does not exist: a missing project). ?nav=list starts in list navigation;
+// ?manyprojects adds eight more git repos (proj-01 … proj-08); window.__mock.pickFolder overrides PickFolder's answer.
 // Errors follow the backend contract: known errors are JSON {"code","params","detail"} (internal/apperr).
 import { mockDiffs } from './dev-mock-data'
 
@@ -132,7 +135,7 @@ const remotes: Record<string, any[]> = {
 const lfsState: Record<string, { installed: boolean; tracked: string[]; files: number }> = {
   [SRC]: { installed: gitExtras && !q.has('lfsmissing'), tracked: gitExtras ? ['*.psd'] : [], files: gitExtras ? 3 : 0 },
 }
-const mock = { historyCalls: [] as string[], rebaseCalls: [] as { base: string; items: any[] }[], stashStaleDone: false, tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[], conflictCalls: [] as any[], svnCalls: [] as { kind: string; id: string; [k: string]: any }[], fileCalls: [] as { kind: string; id: string; paths?: string[]; from?: string; to?: string; keepLocal?: boolean; rev?: string }[], extraCalls: [] as { kind: string; id: string; [k: string]: any }[] }
+const mock = { pickFolder: null as string | null, historyCalls: [] as string[], rebaseCalls: [] as { base: string; items: any[] }[], stashStaleDone: false, tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[], conflictCalls: [] as any[], svnCalls: [] as { kind: string; id: string; [k: string]: any }[], fileCalls: [] as { kind: string; id: string; paths?: string[]; from?: string; to?: string; keepLocal?: boolean; rev?: string }[], extraCalls: [] as { kind: string; id: string; [k: string]: any }[] }
 ;(window as any).__mock = mock
 
 let theme = q.get('theme') || 'system'
@@ -271,14 +274,70 @@ function resolveConflictMock(id: string, path: string) {
   return delay(undefined)
 }
 
+// ---------------------------------------------------------------- project list
+type MockProject = { path: string; name: string; kind: string; group: string; order: number }
+type MockGroup = { id: string; name: string; order: number; collapsed: boolean }
+if (q.has('manyprojects')) {
+  for (let i = 1; i <= 8; i++) {
+    const n = `proj-${String(i).padStart(2, '0')}`
+    const id = `d:/work/${n}`
+    repos[id] = { id, name: n, root: `D:\\work\\${n}`, kind: 'git', capabilities: caps }
+    statuses[id] = { ...clone(statuses['d:/work/new-thing']), unstaged: [] }
+    branches[id] = []
+  }
+}
+const recentList = [
+  { path: 'D:\\mashicode\\SourceHub', name: 'SourceHub', kind: 'git', openedAt: now - 120 },
+  { path: 'D:\\work\\web-portal', name: 'web-portal', kind: 'git', openedAt: now - 3 * 3600 },
+  { path: 'D:\\work\\new-thing', name: 'new-thing', kind: 'git', openedAt: now - 86400 - 3600 },
+  { path: 'D:\\work\\legacy-svn', name: 'legacy-svn', kind: 'svn', openedAt: now - 2 * 86400 },
+  ...Object.values(repos)
+    .filter((r) => r.id.startsWith('d:/work/proj-'))
+    .map((r, i) => ({ path: r.root, name: r.name, kind: 'git', openedAt: now - (3 + i) * 86400 })),
+  { path: 'C:\\Users\\dev\\Projects\\thư viện tiện ích', name: 'thư viện tiện ích', kind: 'git', openedAt: now - 12 * 86400 },
+]
+const keyOf = (p: string) => p.replace(/\\/g, '/').toLowerCase()
+const PROJ_KEY = 'sh.mock.projects'
+const projState: { nav: string; projects: MockProject[]; groups: MockGroup[] } = (() => {
+  let saved: any = null
+  try {
+    saved = JSON.parse(localStorage.getItem(PROJ_KEY) ?? 'null')
+  } catch {
+    /* fresh list */
+  }
+  const st = saved ?? { nav: 'tabs', groups: [], projects: recentList.map((r, i) => ({ path: r.path, name: r.name, kind: r.kind, group: '', order: i })) }
+  if (q.get('nav') === 'list' || q.get('nav') === 'tabs') st.nav = q.get('nav')
+  return st
+})()
+function saveProjState() {
+  try {
+    localStorage.setItem(PROJ_KEY, JSON.stringify(projState))
+  } catch {
+    /* storage unavailable */
+  }
+}
+const projectsView = () => ({
+  nav: projState.nav,
+  groups: clone(projState.groups),
+  projects: projState.projects.map((p) => ({ ...clone(p), id: keyOf(p.path), missing: !repos[keyOf(p.path)] })),
+})
+/** Lists an opened repo (unsorted) unless known; true when the list changed. */
+function addProject(r: { root: string; name: string; kind: string }): boolean {
+  if (projState.projects.some((p) => keyOf(p.path) === keyOf(r.root))) return false
+  projState.projects.push({ path: r.root, name: r.name, kind: r.kind, group: '', order: projState.projects.filter((p) => !p.group).length })
+  saveProjState()
+  return true
+}
+
 const App = {
   GitInfo: () => delay(q.has('nogit')
     ? { ok: false, version: '', error: appErr('git_not_found', {}, 'exec: "git": executable file not found in %PATH%') }
     : { ok: true, version: '2.47.1', error: '' }),
-  PickFolder: () => delay('D:\\work\\web-portal'),
+  PickFolder: () => delay(mock.pickFolder ?? 'D:\\work\\web-portal'),
   OpenRepo: (p: string) => {
     const key = Object.keys(repos).find((k) => repos[k].root.toLowerCase() === p.replace(/\//g, '\\').toLowerCase())
     if (!key) return reject('not_repo', { path: p })
+    if (addProject(repos[key])) setTimeout(() => emit('projects:changed', null), 0)
     return delay(openInfo(key))
   },
   // ?watcherror: the first repo's watcher fails at once, i.e. before the UI registered the tab
@@ -290,17 +349,46 @@ const App = {
     return delay(undefined)
   },
   RestoreTabs: () => (emitEarlyWatchError(), delay(q.has('welcome') ? [] : ['d:/mashicode/sourcehub', 'd:/work/web-portal', 'd:/work/new-thing', SVN_ID].map(openInfo))),
-  RecentRepos: () => delay([
-    { path: 'D:\\mashicode\\SourceHub', name: 'SourceHub', kind: 'git', openedAt: now - 120 },
-    { path: 'D:\\work\\web-portal', name: 'web-portal', kind: 'git', openedAt: now - 3 * 3600 },
-    { path: 'D:\\work\\new-thing', name: 'new-thing', kind: 'git', openedAt: now - 86400 - 3600 },
-    { path: 'D:\\work\\legacy-svn', name: 'legacy-svn', kind: 'svn', openedAt: now - 2 * 86400 },
-    { path: 'C:\\Users\\dev\\Projects\\thư viện tiện ích', name: 'thư viện tiện ích', kind: 'git', openedAt: now - 12 * 86400 },
-  ]),
+  RecentRepos: () => delay(clone(recentList)),
   // ?corruptsettings: the settings file was corrupt and moved to a backup at startup.
   SettingsNotice: () =>
     delay(q.has('corruptsettings') ? { backupPath: 'C:\\Users\\dev\\AppData\\Roaming\\SourceHub\\settings.json.corrupt-20261215T100000Z.bak', readOnly: false, readError: '' } : { backupPath: '', readOnly: false, readError: '' }),
-  GetSettings: () => delay({ recent: [], openTabs: [], kindChoice: {}, theme, language, githubLogin: ghLogin, githubSSH: ghSSH }),
+  GetSettings: () => delay({ recent: [], openTabs: [], kindChoice: {}, theme, language, githubLogin: ghLogin, githubSSH: ghSSH, projectNav: projState.nav, projects: clone(projState.projects), groups: clone(projState.groups) }),
+  Projects: () => delay(projectsView()),
+  SetProjectNav: (nav: string) => {
+    if (nav !== 'tabs' && nav !== 'list') return reject('invalid_request')
+    projState.nav = nav
+    saveProjState()
+    return delay(undefined)
+  },
+  SaveProjects: (ps: MockProject[], gs: MockGroup[]) => {
+    if (ps.some((p) => !p.path || (p.kind && p.kind !== 'git' && p.kind !== 'svn'))) return reject('invalid_request')
+    const ids = new Set<string>()
+    projState.groups = gs.filter((g) => g.id && !ids.has(g.id) && ids.add(g.id)).map((g) => ({ id: g.id, name: g.name, order: g.order, collapsed: !!g.collapsed }))
+    const seen = new Set<string>()
+    projState.projects = ps
+      .filter((p) => !seen.has(keyOf(p.path)) && seen.add(keyOf(p.path)))
+      .map((p) => ({ path: p.path, name: p.name, kind: p.kind, group: ids.has(p.group) ? p.group : '', order: p.order }))
+    saveProjState()
+    return delay(undefined)
+  },
+  RelocateProject: (oldPath: string, newPath: string) => {
+    const r = repos[keyOf(newPath)]
+    if (!r) return reject('not_a_repository')
+    const p = projState.projects.find((x) => keyOf(x.path) === keyOf(oldPath))
+    if (!p) return reject('invalid_request')
+    if (p.kind && p.kind !== r.kind) return reject('repo_kind_mismatch')
+    projState.projects = projState.projects.filter((x) => x === p || keyOf(x.path) !== keyOf(r.root))
+    p.path = r.root
+    p.kind = r.kind
+    saveProjState()
+    return delay(projectsView())
+  },
+  RevealProject: (path: string) => {
+    if (!projState.projects.some((p) => keyOf(p.path) === keyOf(path))) return reject('invalid_request')
+    console.info('[mock] reveal', path)
+    return delay(undefined)
+  },
   SetTheme: (t: string) => { theme = t; return delay(undefined) },
   SetLanguage: (l: string) => { language = l; return delay(undefined) },
   OpenInExplorer: (id: string) => { console.info('[mock] explorer', id); return delay(undefined) },

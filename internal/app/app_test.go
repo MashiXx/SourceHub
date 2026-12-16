@@ -79,14 +79,22 @@ func (r *recorder) emit(name string, data any) {
 	r.ch <- event{name, data}
 }
 
+// next returns the next event other than projects:changed (sent when an open
+// adds a project; tests that care read r.events).
 func (r *recorder) next(t *testing.T) event {
 	t.Helper()
-	select {
-	case e := <-r.ch:
-		return e
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for event")
-		return event{}
+	timeout := time.After(5 * time.Second)
+	for {
+		select {
+		case e := <-r.ch:
+			if e.name == EventProjectsChanged {
+				continue
+			}
+			return e
+		case <-timeout:
+			t.Fatal("timed out waiting for event")
+			return event{}
+		}
 	}
 }
 
@@ -821,10 +829,17 @@ func TestWatchStaleFailureIgnoredAfterReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	close(release)
-	select {
-	case e := <-rec.ch:
-		t.Fatalf("unexpected event %+v", e)
-	case <-time.After(200 * time.Millisecond):
+	quiet := time.After(200 * time.Millisecond)
+wait:
+	for {
+		select {
+		case e := <-rec.ch:
+			if e.name != EventProjectsChanged { // the first open listed the project
+				t.Fatalf("unexpected event %+v", e)
+			}
+		case <-quiet:
+			break wait
+		}
 	}
 	if ws := a.WatchStatus(info2.ID); ws != "" {
 		t.Fatalf("WatchStatus = %q", ws)

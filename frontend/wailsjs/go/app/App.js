@@ -226,6 +226,10 @@ export function PickFolder() {
   return window['go']['app']['App']['PickFolder']();
 }
 
+export function Projects() {
+  return window['go']['app']['App']['Projects']();
+}
+
 export function Properties(arg1, arg2) {
   return window['go']['app']['App']['Properties'](arg1, arg2);
 }
@@ -244,6 +248,10 @@ export function RebaseTodo(arg1, arg2) {
 
 export function RecentRepos() {
   return window['go']['app']['App']['RecentRepos']();
+}
+
+export function RelocateProject(arg1, arg2) {
+  return window['go']['app']['App']['RelocateProject'](arg1, arg2);
 }
 
 export function RemoteAdd(arg1, arg2, arg3) {
@@ -294,6 +302,10 @@ export function RestoreTabs() {
   return window['go']['app']['App']['RestoreTabs']();
 }
 
+export function RevealProject(arg1) {
+  return window['go']['app']['App']['RevealProject'](arg1);
+}
+
 export function Revert(arg1, arg2) {
   return window['go']['app']['App']['Revert'](arg1, arg2);
 }
@@ -334,6 +346,10 @@ export function SVNRevisionInfo(arg1, arg2, arg3, arg4) {
   return window['go']['app']['App']['SVNRevisionInfo'](arg1, arg2, arg3, arg4);
 }
 
+export function SaveProjects(arg1, arg2) {
+  return window['go']['app']['App']['SaveProjects'](arg1, arg2);
+}
+
 export function SetCredentials(arg1, arg2, arg3, arg4) {
   return window['go']['app']['App']['SetCredentials'](arg1, arg2, arg3, arg4);
 }
@@ -344,6 +360,10 @@ export function SetGitHubSSH(arg1) {
 
 export function SetLanguage(arg1) {
   return window['go']['app']['App']['SetLanguage'](arg1);
+}
+
+export function SetProjectNav(arg1) {
+  return window['go']['app']['App']['SetProjectNav'](arg1);
 }
 
 export function SetProperty(arg1, arg2, arg3, arg4) {

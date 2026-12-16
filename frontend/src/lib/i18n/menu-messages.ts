@@ -12,6 +12,10 @@ const vi: Record<string, string> = {
   'menu.view.theme': 'Giao diện',
   'menu.view.language': 'Ngôn ngữ',
   'menu.view.diff': 'Bố cục diff',
+  'menu.view.projectNav': 'Điều hướng dự án',
+  'cmd.view.nav.tabs': 'Tab',
+  'cmd.view.nav.list': 'Danh sách',
+  'cmd.project.switch': 'Chuyển dự án…',
   'menu.window.noTabs': 'Chưa mở repo nào',
 
   // Commands
@@ -151,6 +155,10 @@ const en: Record<string, string> = {
   'menu.view.theme': 'Theme',
   'menu.view.language': 'Language',
   'menu.view.diff': 'Diff Layout',
+  'menu.view.projectNav': 'Project Navigation',
+  'cmd.view.nav.tabs': 'Tabs',
+  'cmd.view.nav.list': 'List',
+  'cmd.project.switch': 'Switch Project…',
   'menu.window.noTabs': 'No open repositories',
 
   'cmd.file.open': 'Open Repository…',

@@ -149,8 +149,18 @@ function setWatchError(id: string, error: string) {
   ui.watchUnknown[id] = undefined
 }
 
-/** Register an opened repo (OpenRepo / Checkout result) as a tab and activate it. */
-export function addTab(info: RepoInfo) {
+type TabAdded = (info: RepoInfo, isNew: boolean, restore: boolean) => void
+const tabAddedHooks: TabAdded[] = []
+/** Runs `fn` after every addTab (the project list notes opened repos and keeps the open limit). */
+export function onTabAdded(fn: TabAdded) {
+  tabAddedHooks.push(fn)
+}
+
+/**
+ * Register an opened repo (OpenRepo / Checkout result) as a tab and activate it.
+ * `restore`: the tab is one restored at startup (not a new open by the user).
+ */
+export function addTab(info: RepoInfo, restore = false) {
   const i = ui.tabs.findIndex((t) => t.id === info.id)
   const isNew = i < 0
   if (isNew) ui.tabs.push(info)
@@ -161,6 +171,7 @@ export function addTab(info: RepoInfo) {
   ui.activeId = info.id
   refresh(info.id)
   if (isNew) checkWatch(info.id)
+  for (const fn of tabAddedHooks) fn(info, isNew, restore)
 }
 
 /**
@@ -329,7 +340,7 @@ export async function startApp() {
     .catch(() => {})
   ui.git = await api.gitInfo().catch(() => null)
   const tabs = await api.restoreTabs().catch(() => [])
-  for (const t of tabs ?? []) addTab(t)
+  for (const t of tabs ?? []) addTab(t, true)
   if (tabs?.length) ui.activeId = tabs[0].id
 }
 

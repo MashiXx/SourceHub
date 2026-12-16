@@ -400,6 +400,14 @@ func (a *App) open(path string, forced vcs.Kind) (RepoInfo, error) {
 	}
 	root := res.Root
 	id := repoID(root)
+	// Every successful open lists the repository as a project (unsorted, when
+	// absent); the event is sent after a.mu is released.
+	projectsChanged := false
+	defer func() {
+		if projectsChanged {
+			a.send(EventProjectsChanged, nil)
+		}
+	}()
 
 	a.mu.Lock()
 	kind := res.Kind
@@ -421,6 +429,9 @@ func (a *App) open(path string, forced vcs.Kind) (RepoInfo, error) {
 		kind = k
 	}
 	if r, ok := a.repos[id]; ok {
+		if projectsChanged = a.addProjectLocked(r.info); projectsChanged {
+			a.saveBackgroundLocked()
+		}
 		a.mu.Unlock()
 		return r.info, nil
 	}
@@ -446,6 +457,7 @@ func (a *App) open(path string, forced vcs.Kind) (RepoInfo, error) {
 	if !containsFold(a.set.OpenTabs, root) {
 		a.set.OpenTabs = append(a.set.OpenTabs, root)
 	}
+	projectsChanged = a.addProjectLocked(info)
 	a.saveBackgroundLocked()
 	if a.watch != nil {
 		ctx, cancel := context.WithCancel(a.root)
@@ -620,6 +632,8 @@ func (a *App) GetSettings() settings.Settings {
 	s := *a.set
 	s.Recent = append([]settings.RecentRepo{}, a.set.Recent...)
 	s.OpenTabs = append([]string{}, a.set.OpenTabs...)
+	s.Projects = append([]settings.Project{}, a.set.Projects...)
+	s.Groups = append([]settings.ProjectGroup{}, a.set.Groups...)
 	s.KindChoice = make(map[string]vcs.Kind, len(a.set.KindChoice))
 	for k, v := range a.set.KindChoice {
 		s.KindChoice[k] = v

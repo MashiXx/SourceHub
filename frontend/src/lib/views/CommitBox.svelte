@@ -7,6 +7,7 @@
   import { commitProblemPath, firstLineLength } from './changes-logic'
   import { errorCode, errorParams, t, tn } from '../i18n/index.svelte'
   import { repoCaps } from '../vcs-ui'
+  import { shortcutText } from '../commands'
   import { withAuthRetry } from '../auth.svelte'
   import { commitBoxMode, commitNeedsStaged, conflictCount, operationOf } from '../operation'
   import { continueOp, opLabel } from '../history-edit.svelte'
@@ -222,7 +223,7 @@
       class="h-7 shrink-0 rounded-[6px] bg-primary px-4 text-[13px] font-medium text-on-primary hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-muted"
       disabled={continues ? !canContinue : !canCommit}
       onclick={commit}
-      title={continues && conflicts > 0 ? t('op.continueTip') : !continues && emptyPick && conflicts === 0 ? t('commit.emptyPickTip', { op: opName }) : 'Ctrl+Enter'}
+      title={continues && conflicts > 0 ? t('op.continueTip') : !continues && emptyPick && conflicts === 0 ? t('commit.emptyPickTip', { op: opName }) : shortcutText('Ctrl+Enter')}
       >{busy
         ? t('commit.committing')
         : continues

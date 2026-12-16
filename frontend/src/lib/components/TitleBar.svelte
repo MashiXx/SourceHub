@@ -5,6 +5,7 @@
   import { host, windowCtl } from '../commands'
   import { t } from '../i18n/index.svelte'
   import { activeRepo, ui } from '../state.svelte'
+  import { isMac } from '../platform'
   import AppLogo from './AppLogo.svelte'
   import MenuBar from './MenuBar.svelte'
 
@@ -59,6 +60,7 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
+  data-mac={isMac() ? '' : undefined}
   class="titlebar relative z-40 grid h-[34px] shrink-0 grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center bg-chrome {focused
     ? ''
     : 'inactive'}"
@@ -66,6 +68,10 @@
   ondblclick={onDblClick}
 >
   <div class="flex h-full min-w-0 items-center">
+    {#if isMac()}
+      <!-- Room for the native traffic lights (TitleBarHiddenInset draws them over the web view). -->
+      <div class="h-full w-[78px] shrink-0" aria-hidden="true" data-traffic-lights></div>
+    {/if}
     <div class="grid h-full w-[38px] shrink-0 place-items-center pl-0.5">
       <AppLogo size={16} />
     </div>
@@ -76,6 +82,10 @@
 
   <div class="dim min-w-0 truncate px-4 text-center text-[12px] text-muted" title={title}>{title}</div>
 
+  {#if isMac()}
+    <!-- Keeps the title centred; macOS draws its own window buttons. -->
+    <div></div>
+  {:else}
   <div class="flex h-full items-stretch justify-self-end" style="--wails-draggable:no-drag">
     <button
       type="button"
@@ -119,6 +129,7 @@
       </svg>
     </button>
   </div>
+  {/if}
 </div>
 
 <style>

@@ -511,3 +511,42 @@ Cách đăng nhập (Git Credential Manager qua `git credential fill`, PAT dự 
 **Quyết định:** `Properties` giải mã `encoding="base64"` của `proplist --xml`; giá trị không phải UTF-8 hợp lệ được trả kèm danh sách chỉ-đọc (`PropertiesEx`, `App.Properties` trả `{values, readOnly}`) và `PropsDialog` hiện chúng chỉ xem, tắt nút Lưu — **Lý do:** sửa rồi lưu sẽ ghi base64/ký tự thay thế vào thuộc tính. `Ignore` đọc `svn:ignore` qua cùng đường này. Test: `TestSVNPropertiesBase64` (ký tự điều khiển `\x01` giải mã đúng; byte `0xff` → chỉ đọc).
 **Quyết định:** Chỉnh lại ghi chú về CR: `encoding/xml` chỉ chuẩn hóa CR đứng trần; svn trên Windows in xuống dòng dạng thực thể `&#13;&#10;` nên được GIỮ lại, vì vậy `\r\n`→`\n` vẫn cần cho giá trị không phải base64 (bỏ đi thì `svn:ignore` lỗi E135000 — test `TestSVNIgnoreHidesUnversioned` bắt được). Hệ quả: thuộc tính tự đặt chứa CR sẽ mất CR khi sửa và lưu.
 **Quyết định:** Bỏ `W170000`/`E170000` khỏi `absentCodes` (lại như cũ) và thu hẹp vào `urlMissing` chỉ dùng cho kiểm tra "đích đã tồn tại" của `SVNBranchTag` (chỉ chấp nhận W170000 + E200009, mã khác là lỗi thật) — **Lý do:** `absentCodes` được dùng cho diff/blame/CheckMove, nơi E170000 "Illegal repository URL" không được coi là "không tồn tại".
+
+### Task 16 — Sẵn sàng build macOS + CI
+
+**Đã làm**
+- `platform_darwin.go` / `platform_other.go` (package main): trên macOS cửa sổ dùng `mac.TitleBarHiddenInset()`, bổ sung PATH (`/opt/homebrew/bin`, `/usr/local/bin`, `/opt/local/bin`) vì app mở từ Finder chỉ có PATH tối thiểu.
+- `internal/vcs/svn/find.go`: thêm ứng viên `svn` ở Homebrew (Apple silicon/Intel) và MacPorts khi chạy trên darwin.
+- Frontend: `lib/platform.ts` (nguồn sự thật về OS), `shortcutKeys/shortcutText/effectiveShortcut/matchShortcut` trong `commands.ts` hiểu macOS (⌘ ⌃ ⌥ ⇧, khớp `metaKey`), `t()` đổi chuỗi "Ctrl+X" trong tooltip thành "⌘X" trên Mac, Welcome/CommitBox không còn hard-code "Ctrl".
+- TitleBar: trên Mac chừa 78px cho đèn giao thông, ẩn nút thu nhỏ/phóng to/đóng của app; MenuBar bỏ phím Alt (Option gõ ký tự đặc biệt).
+- Menu "Mở trong File Explorer" đổi thành "Hiện trong Finder" / "Reveal in Finder" trên Mac (vi + en). `open <dir>` / `open -a Terminal <dir>` đã có sẵn trong `launch_other.go`.
+- GitHub: trên Mac form dán Personal Access Token mở sẵn kèm ghi chú (Keychain không có đăng nhập trình duyệt).
+- CI `.github/workflows/macos.yml` (macos-14): chạy khi push/PR/workflow_dispatch, không cần secret, build universal, ad-hoc codesign, tạo `.dmg`, upload artifact; chạy thêm `go test ./...` (informational, `continue-on-error`).
+- dev-mock trả `Environment()` theo `?os=darwin` để test giao diện Mac trong trình duyệt.
+
+**Quyết định**
+- **Quyết định:** nguồn sự thật về nền tảng là `Runtime.Environment().platform` của Wails, đọc một lần trong `main.ts` trước khi mount — **Lý do:** không cần binding mới, đồng bộ cho mọi component sau khi mount, và dev-mock giả lập được bằng `?os=darwin`.
+- **Quyết định:** trong registry giữ cách viết `Ctrl+...` với nghĩa "Mod"; trên Mac tự đổi sang ⌘/`metaKey`. Ngoại lệ tường minh: `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+\``(⌘Tab và ⌘\` là của hệ điều hành → giữ ⌃); `Alt+F4` → ⌘Q, `Ctrl+Y` → ⇧⌘Z — **Lý do:** một nguồn dữ liệu cho cả hai OS, không phải viết lại 40 phím tắt; ngoại lệ đúng thói quen macOS. Có test vitest kiểm tra không trùng phím trên cả hai nền tảng.
+- **Quyết định:** trên Mac đặt `Frameless=false` + `TitleBarHiddenInset` thay vì giữ `Frameless=true` — **Lý do:** đọc mã Wails v2.17.2 (`WailsContext.m`): `Frameless` bỏ cờ Titled/Closable nên mất luôn đèn giao thông.
+- **Quyết định:** giữ MenuBar trong cửa sổ, KHÔNG làm menu gốc của macOS từ registry — **Lý do:** menu có trạng thái động (enabled, radio, danh sách repo/tab gần đây), nối sang `menu.Menu` của Wails cần đồng bộ hai chiều và không thể kiểm thử ở đây. Wails tự tạo menu App/Edit/Window mặc định khi `Menu == nil` (⌘Q, ⌘C/⌘V, ⌘M), đủ cho thao tác sao chép/dán trong ô nhập. Có thể nâng cấp sau khi chạy thử trên Mac.
+- **Quyết định:** không tạo `build/darwin/iconfile.icns` — **Lý do:** Wails (`processDarwinIcon` trong `pkg/commands/build/packager.go`) luôn sinh `iconfile.icns` từ `build/appicon.png` (1024px, đã có) khi đóng gói darwin; Info.plist đã trỏ `iconfile`. Đây là đường đơn giản và đúng nhất, không cần iconutil/Pillow.
+- **Quyết định:** workflow dùng `go-version-file: go.mod` và cài `wails` đúng phiên bản trong go.mod (`go list -m`) — **Lý do:** yêu cầu ghi Go 1.27 nhưng go.mod hiện là 1.26.0; một nguồn duy nhất tránh lệch phiên bản.
+- **Quyết định:** thêm bước `codesign --sign -` (ad-hoc) — **Lý do:** arm64 cần chữ ký tối thiểu để chạy; không phải chữ ký Developer ID nên Gatekeeper vẫn cảnh báo (xem checklist). Cách thêm ký + notarize thật ghi ở cuối file workflow.
+- **Quyết định:** `repoID` vẫn hạ chữ thường đường dẫn (không đổi) — **Lý do:** macOS mặc định APFS không phân biệt hoa/thường nên khớp hành vi Windows; volume phân biệt hoa/thường là rủi ro đã biết, chưa xử lý.
+- **Quyết định:** PAT không lưu vào settings/log, không gọi `git credential reject` (giữ nguyên Task 8B) — **Lý do:** ràng buộc bảo mật đã có.
+
+**Kiểm thử**
+- `go build/vet/test ./...` (Windows) pass; `GOOS=darwin GOARCH=arm64|amd64 go vet ./...` pass (vet cũng biên dịch cả file `_test.go`). Chạy test thật cho darwin không thực hiện được trên Windows (`-run XXX` tạo file .test không chạy được) nên kiểm chứng bằng vet.
+- Lưu ý phạm vi: khi cross-compile từ Windows, `CGO_ENABLED=0` nên các file cgo của Wails (`internal/frontend/desktop/darwin`) không được biên dịch; chúng chỉ được biên dịch thật trong CI trên macos-14.
+- `npm run check`, `npm test` (vitest `platform.test.ts` cho ánh xạ ⌘), Playwright `macos.spec.ts` (cổng 5233) và toàn bộ e2e `--grep-invert perf` pass; baseline hình Windows không đổi.
+- Chưa kiểm chứng: toàn bộ chạy thật trên macOS (WKWebView, đèn giao thông, kéo cửa sổ, build universal trong CI, ad-hoc codesign, Keychain). Cú pháp YAML workflow đã parse hợp lệ.
+
+**Cách test trên Mac**
+1. Vào GitHub → Actions → workflow `macos` → chạy mới nhất → tải artifact `SourceHub-macos-universal` (file zip chứa `.dmg`).
+2. Mở `.dmg`, kéo SourceHub vào Applications. Lần đầu: chuột phải vào app → **Open** → Open (hoặc `xattr -dr com.apple.quarantine /Applications/SourceHub.app`), vì chưa notarize.
+3. Kiểm tra: đèn giao thông đỏ/vàng/xanh hiện đúng chỗ, không chồng lên logo/menu, kéo thanh tiêu đề di chuyển được cửa sổ; không có nút thu/phóng/đóng tự vẽ.
+4. Phím tắt hiện ⌘ (Welcome: ⌘O; menu; Help → Keyboard Shortcuts); thử ⌘O, ⌘W, ⌘⇧P, ⌘C/⌘V trong ô commit, ⌘Q.
+5. Menu Repository → "Reveal in Finder" mở Finder, "Open in Terminal" mở Terminal.
+6. Mở repo git (nếu git/svn cài bằng Homebrew, app phải tự tìm thấy); thử fetch/commit; repo SVN nếu có `brew install subversion`.
+7. GitHub (Clone → tab GitHub): form PAT hiện sẵn; dán token → kết nối được; thử "Connect" khi Keychain đã có token github.com.
+8. Icon ở Dock/Finder đúng icon SourceHub.

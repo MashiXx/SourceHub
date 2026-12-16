@@ -27,7 +27,7 @@ func main() {
 	})
 	startup, shutdown := app.Lifecycle(a)
 
-	err := wails.Run(&options.App{
+	opts := &options.App{
 		Title:     "SourceHub",
 		Width:     1280,
 		Height:    800,
@@ -43,7 +43,9 @@ func main() {
 		},
 		OnShutdown: shutdown,
 		Bind:       []interface{}{a},
-	})
+	}
+	platformOptions(opts)
+	err := wails.Run(opts)
 	if err != nil {
 		println("Error:", err.Error())
 	}

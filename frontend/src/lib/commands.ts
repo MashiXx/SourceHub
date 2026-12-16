@@ -2,6 +2,7 @@
 // Keyboard Shortcuts dialog. Labels are i18n keys (see i18n/menu-messages.ts).
 import { tick } from 'svelte'
 import * as Runtime from '../../wailsjs/runtime/runtime'
+import { isMac, platform, type OS } from './platform'
 import { api, errText } from './api'
 import { dialog } from './dialogs.svelte'
 import { diffMode, setDiffMode } from './diff-mode.svelte'
@@ -381,7 +382,7 @@ export const commands: Command[] = [
   { id: 'merge.prevConflict', group: 'repo', labelKey: 'cmd.merge.prevConflict', shortcut: 'Shift+F7', enabled: () => !!mergeTarget()?.count, run: () => mergeTarget()?.step(-1) },
   { id: 'file.history', group: 'repo', labelKey: 'cmd.file.history', enabled: () => hasRepo() && caps().fileHistory && !!activeFocus(repoId()!), run: withRepo((r) => { const f = activeFocus(r.id); if (f) openFileHistory(r, f.path) }) },
   { id: 'file.blame', group: 'repo', labelKey: 'cmd.file.blame', enabled: () => hasRepo() && caps().blame && !!activeFocus(repoId()!) && canBlameKind(activeFocus(repoId()!)!.kind) && activeFocus(repoId()!)!.blame, run: withRepo((r) => { const f = activeFocus(r.id); if (f && f.blame && canBlameKind(f.kind)) openBlame(r, f.path, f.rev) }) },
-  { id: 'repo.explorer', group: 'repo', labelKey: 'cmd.repo.explorer', shortcut: 'Ctrl+Shift+E', enabled: hasRepo, run: () => repoAction('explorer') },
+  { id: 'repo.explorer', group: 'repo', labelKey: 'cmd.repo.explorer', label: () => t(isMac() ? 'cmd.repo.finder' : 'cmd.repo.explorer'), shortcut: 'Ctrl+Shift+E', enabled: hasRepo, run: () => repoAction('explorer') },
   { id: 'repo.terminal', group: 'repo', labelKey: 'cmd.repo.terminal', shortcut: 'Ctrl+`', enabled: hasRepo, run: () => repoAction('terminal') },
   { id: 'repo.copyPath', group: 'repo', labelKey: 'cmd.repo.copyPath', enabled: hasRepo, run: () => repoAction('copy') },
   { id: 'repo.cleanup', group: 'repo', labelKey: 'cmd.repo.cleanup', enabled: () => idle() && noMutation() && caps().cleanup, run: cleanup },
@@ -407,14 +408,47 @@ export function command(id: string): Command {
 }
 
 /**
- * Display keys of a shortcut ("Ctrl+Shift+P" → ["Ctrl", "Shift", "P"]); the one place that turns
- * the registry's shortcut text into what the UI shows (menus, the shortcuts dialog, the palette).
+ * Registry shortcuts are written with Windows/Linux names where "Ctrl" means "the platform's command
+ * key" (Mod semantics). On macOS that becomes Command (metaKey, shown as ⌘). Exceptions are explicit:
+ * MAC_LITERAL_CTRL keeps a real Control (Cmd+Tab / Cmd+` belong to the OS), MAC_OVERRIDE swaps the
+ * whole chord for the Mac convention (Quit is ⌘Q, Redo is ⇧⌘Z).
  */
-export function shortcutKeys(shortcut: string | undefined): string[] {
+const MAC_LITERAL_CTRL = new Set(['Tab', '`'])
+const MAC_OVERRIDE: Record<string, string> = { 'Alt+F4': 'Ctrl+Q', 'Ctrl+Y': 'Ctrl+Shift+Z' }
+
+/** The chord actually bound on `os` ("Ctrl+W" → "Meta+W" on macOS; unchanged elsewhere). */
+export function effectiveShortcut(shortcut: string, os: OS = platform.os): string {
+  if (!isMac(os)) return shortcut
+  const s = MAC_OVERRIDE[shortcut] ?? shortcut
+  const parts = s.split('+')
+  const last = parts[parts.length - 1] === '' ? '+' : parts[parts.length - 1]
+  if (MAC_LITERAL_CTRL.has(last)) return s
+  return parts.map((p) => (p === 'Ctrl' ? 'Meta' : p)).join('+')
+}
+
+const MAC_GLYPH: Record<string, string> = { Ctrl: '⌃', Alt: '⌥', Shift: '⇧', Meta: '⌘' }
+const MAC_ORDER = ['Ctrl', 'Alt', 'Shift', 'Meta']
+
+/**
+ * Display keys of a shortcut ("Ctrl+Shift+P" → ["Ctrl", "Shift", "P"]; on macOS ["⇧", "⌘", "P"]); the one
+ * place that turns the registry's shortcut text into what the UI shows (menus, the shortcuts dialog, the palette).
+ */
+export function shortcutKeys(shortcut: string | undefined, os: OS = platform.os): string[] {
   if (!shortcut) return []
-  const parts = shortcut.split('+')
+  const eff = effectiveShortcut(shortcut, os)
+  const parts = eff.split('+')
   // "Ctrl++" splits into ["Ctrl", "", ""]: the last key is "+".
-  return parts.flatMap((p, i) => (p === '' ? (i === parts.length - 1 ? ['+'] : []) : [p]))
+  const keys = parts.flatMap((p, i) => (p === '' ? (i === parts.length - 1 ? ['+'] : []) : [p]))
+  if (!isMac(os)) return keys
+  const mods = keys.slice(0, -1)
+  const key = keys[keys.length - 1]
+  return [...MAC_ORDER.filter((m) => mods.includes(m)).map((m) => MAC_GLYPH[m]), key]
+}
+
+/** One-line text of a shortcut: "Ctrl+Shift+P", or "⇧⌘P" on macOS. */
+export function shortcutText(shortcut: string | undefined, os: OS = platform.os): string {
+  const keys = shortcutKeys(shortcut, os)
+  return isMac(os) ? keys.join('') : keys.join('+')
 }
 
 export function commandLabel(c: Command): string {
@@ -528,7 +562,7 @@ export function resolve(items: MenuItem[], ctx: MenuContext): ResolvedItem[] {
     return {
       type: 'item',
       label: commandLabel(cmd),
-      shortcut: cmd.shortcut,
+      shortcut: cmd.shortcut && isMac() ? shortcutText(cmd.shortcut) : cmd.shortcut,
       enabled: cmd.enabled ? cmd.enabled() : true,
       checked: cmd.checked?.(),
       radio: cmd.radio,
@@ -552,8 +586,8 @@ const KEY_ALIASES: Record<string, { keys: string[]; codes: string[] }> = {
  * case-insensitively and by physical key too (non-US layouts, Vietnamese IMEs).
  * "Ctrl+=" also accepts Shift ("Ctrl++") and the numpad plus, like browsers and VS Code.
  */
-export function matchShortcut(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey'>, shortcut: string): boolean {
-  const parts = shortcut.split('+')
+export function matchShortcut(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey'>, shortcut: string, os: OS = platform.os): boolean {
+  const parts = effectiveShortcut(shortcut, os).split('+')
   // "Ctrl++" would split into ["Ctrl", "", ""]; we write "Ctrl+=" instead, but be lenient.
   let key = parts.pop() ?? ''
   if (key === '' && parts[parts.length - 1] === '') {

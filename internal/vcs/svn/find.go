@@ -38,6 +38,9 @@ var versionOf = func(path string) (string, error) {
 // FindSVN, or lazily by stdinPasswordOK).
 var knownVersions sync.Map
 
+// macSVNDirs: Homebrew (Apple silicon, Intel) and MacPorts install folders.
+var macSVNDirs = []string{"/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"}
+
 // svnCandidates lists where svn is looked for, in order: PATH, then the
 // usual Windows install folders (TortoiseSVN with command line tools,
 // SlikSVN, CollabNet/plain Subversion) under %ProgramFiles% and
@@ -62,6 +65,15 @@ func svnCandidates() []string {
 	exe := "svn"
 	if runtime.GOOS == "windows" {
 		exe = "svn.exe"
+	}
+	if runtime.GOOS == "darwin" {
+		// A Finder-launched app gets a minimal PATH (/usr/bin:/bin:...), without Homebrew/MacPorts.
+		for _, dir := range macSVNDirs {
+			p := filepath.Join(dir, exe)
+			if fi, err := statFile(p); err == nil && fi.Mode().IsRegular() {
+				add(p)
+			}
+		}
 	}
 	for _, env := range []string{"ProgramFiles", "ProgramFiles(x86)"} {
 		base := getenv(env)

@@ -1,6 +1,7 @@
 // Dev-only fake Wails backend so the UI can run in a plain browser (`npx vite`).
 // Loaded from main.ts only when import.meta.env.DEV && !window.go.
 // Query params: ?welcome (no restored tabs), ?nogit (git missing), ?theme=light|dark|system, ?lang=vi|en,
+// ?os=darwin|linux (simulated platform; default windows),
 // ?watcherror (watch:error for the first tab), ?opfail (fetch/pull/push end with a structured error),
 // ?commitunsafe (an SVN commit fails with svn_commit_unsafe_dir on the first marked row),
 // ?nosvn (svn missing: Checkout shows the error), ?nosvnauth (the SVN repo's first Update no longer fails with svn_auth_required).
@@ -843,6 +844,8 @@ w.runtime = {
   WindowUnfullscreen: () => {},
   WindowIsFullscreen: () => Promise.resolve(false),
   Quit: () => console.info('[mock] quit'),
+  // ?os=darwin simulates macOS (⌘ shortcuts, traffic-light inset, no window buttons).
+  Environment: () => Promise.resolve({ buildType: 'dev', platform: q.get('os') || 'windows', arch: 'amd64' }),
   EventsOn: (name: string, cb: (data: unknown) => void) => w.runtime.EventsOnMultiple(name, cb, -1),
   EventsOff: (...names: string[]) => names.forEach((n) => listeners.delete(n)),
   EventsEmit: () => {},

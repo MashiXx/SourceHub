@@ -5,11 +5,14 @@
   import { cancelConnect, connect, connectPAT, disconnect, gh } from '../github.svelte'
   import { errorCode, translateError, t } from '../i18n/index.svelte'
   import { toast } from '../toast.svelte'
+  import { isMac } from '../platform'
   import { errText } from '../api'
 
   let { onconnected }: { onconnected?: () => void } = $props()
 
-  let patOpen = $state(false)
+  // macOS: the Keychain helper has no browser sign-in, so the token form is the main path there.
+  const mac = isMac()
+  let patOpen = $state(mac)
   let pat = $state('')
 
   const reconnecting = $derived(!gh.status.connected && gh.status.savedLogin !== '')
@@ -58,6 +61,7 @@
     <p class="text-[13px] leading-snug">
       {reconnecting ? t('gh.reconnectHint', { login: gh.status.savedLogin }) : t('gh.notConnected')}
     </p>
+    {#if mac}<p class="text-[12px] leading-snug text-muted" data-gh-mac-note>{t('gh.macNote')}</p>{/if}
     <div class="flex items-center gap-2">
       <button type="button" class="btn-primary flex items-center gap-2" disabled={gh.connecting} onclick={doConnect}>
         {#if gh.connecting}<LoaderCircle size={14} class="animate-spin" aria-hidden="true" />{/if}

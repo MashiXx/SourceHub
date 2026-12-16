@@ -181,6 +181,8 @@
       e.preventDefault()
       openMenuForActive()
     } else if (e.key === 'Escape' && menu) {
+      // The key is used up: a maximized dock group must not also be restored by it (DockHost).
+      e.preventDefault()
       menu = null
     }
   }

@@ -200,7 +200,9 @@
       // Hashing can take long on big files/folders: show it and let Escape stop it.
       const token = `fp-${id}-${Date.now()}`
       const onEsc = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') void api.fingerprintsCancel(token).catch(() => {})
+        if (e.key !== 'Escape') return
+        e.preventDefault() // used up: it stops the hashing, not also a maximized dock group
+        void api.fingerprintsCancel(token).catch(() => {})
       }
       window.addEventListener('keydown', onEsc, true)
       toast('info', t('changes.discardChecking'), t('changes.discardCheckingHint'))

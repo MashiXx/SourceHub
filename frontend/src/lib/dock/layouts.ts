@@ -26,7 +26,13 @@ export const LAYOUT_VERSION = 1
  * `hidden` lists only the hidden panels (a panel is either in `dock.panels` or here). A panel that is
  * in neither (a layout saved before the panel existed) counts as hidden with no spot.
  */
-export type SavedLayout = { version: number; dock: SerializedDockview; hidden: Partial<Record<PanelId, HiddenSpot>> }
+export type SavedLayout = { version: number; dock: SerializedDockview; hidden: Partial<Record<PanelId, HiddenSpot>>; name?: string }
+
+/**
+ * Which layout was last loaded — 'preset:<PresetName>' or 'saved:<name>' — stored with the current
+ * layout so View ▸ Layout can check it after a restart. Informational: a bad one is dropped.
+ */
+export const LAYOUT_NAME_MAX = 80
 
 /**
  * Smallest panel sizes (px, the 32 px tab strip included in heights) — the old splitters' minimums,
@@ -91,32 +97,47 @@ function classic(size: DockSize = DEFAULT_SIZE): SavedLayout {
   })
 }
 
-/** SmartSVN-like: folders left, files table right with the diff under it, console at the bottom. */
+/** The dockview tab strip above every group (px): preset console heights are of the console itself. */
+const TAB_STRIP = 32
+
+/**
+ * SmartSVN-like: folders 260 px on the left (Navigation, Changes and History as tabs beside them) |
+ * the files table on the right with the diff under it (40 %), the console 180 px across the bottom.
+ */
 function smartsvn(size: DockSize = DEFAULT_SIZE): SavedLayout {
-  const consoleH = Math.min(200, Math.round(size.height * 0.3))
+  const consoleH = 180 + TAB_STRIP
   const top = size.height - consoleH
-  const dirsW = clampW(size, 280, 320)
+  const dirsW = clampW(size, 260, 320)
   const right = size.width - dirsW
-  const filesH = Math.round(top * 0.55)
+  const diffH = Math.round(top * 0.4)
   const root = branch(
     size.width,
-    branch(top, leaf('g-dirs', ['dirs', 'sidebar', 'projects'], dirsW, 'dirs'), branch(right, leaf('g-files', ['files', 'changes', 'history'], filesH, 'files'), leaf('g-diff', ['diff', 'commit-detail'], top - filesH, 'diff'))),
+    branch(top, leaf('g-dirs', ['dirs', 'sidebar', 'changes', 'history'], dirsW, 'dirs'), branch(right, leaf('g-files', ['files'], top - diffH), leaf('g-diff', ['diff'], diffH))),
     leaf('g-console', ['console'], consoleH),
   )
-  return build(root, 'VERTICAL', size, 'g-files', {})
+  return build(root, 'VERTICAL', size, 'g-files', {
+    projects: { group: 'g-dirs', refPanel: 'dirs', position: 'within' },
+    'commit-detail': { group: 'g-diff', refPanel: 'diff', position: 'within' },
+  })
 }
 
-/** Focus on the diff: a narrow changes list, the diff takes most of the window, a small console. */
+/** Focus on the diff: changes 260 px (History a tab beside it) | the diff, a 120 px console. */
 function focusDiff(size: DockSize = DEFAULT_SIZE): SavedLayout {
-  const consoleH = Math.min(120, Math.round(size.height * 0.2))
+  const consoleH = 120 + TAB_STRIP
   const top = size.height - consoleH
-  const list = clampW(size, 280, 400)
+  const list = clampW(size, 260, 400)
   const root = branch(
     size.width,
-    branch(top, leaf('g-changes', ['changes', 'sidebar', 'history', 'files', 'dirs'], list, 'changes'), leaf('g-diff', ['diff', 'commit-detail'], size.width - list, 'diff')),
+    branch(top, leaf('g-changes', ['changes', 'history'], list, 'changes'), leaf('g-diff', ['diff'], size.width - list)),
     leaf('g-console', ['console'], consoleH),
   )
-  return build(root, 'VERTICAL', size, 'g-diff', { projects: { position: 'left', size: 260 } })
+  return build(root, 'VERTICAL', size, 'g-diff', {
+    projects: { position: 'left', size: 260 },
+    sidebar: { group: 'g-changes', refPanel: 'changes', position: 'within' },
+    dirs: { group: 'g-changes', refPanel: 'changes', position: 'within' },
+    files: { group: 'g-diff', refPanel: 'diff', position: 'within' },
+    'commit-detail': { group: 'g-diff', refPanel: 'diff', position: 'within' },
+  })
 }
 
 export const PRESETS: Record<PresetName, (size?: DockSize) => SavedLayout> = { classic, smartsvn, focusDiff }
@@ -206,7 +227,8 @@ export function validateLayout(x: unknown): SavedLayout | null {
       if (!(ids as string[]).includes(k)) hidden[k] = s // shown and hidden at once: it is shown
     }
   }
-  return { version: LAYOUT_VERSION, dock: { grid: grid as never, panels: panels as never, ...(dock.activeGroup ? { activeGroup: dock.activeGroup as string } : {}) }, hidden }
+  const name = typeof x.name === 'string' && x.name.length <= LAYOUT_NAME_MAX ? { name: x.name } : {}
+  return { version: LAYOUT_VERSION, dock: { grid: grid as never, panels: panels as never, ...(dock.activeGroup ? { activeGroup: dock.activeGroup as string } : {}) }, hidden, ...name }
 }
 
 /**

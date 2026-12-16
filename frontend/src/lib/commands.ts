@@ -26,14 +26,19 @@ import { openSvnDialog, type SvnDialogMode } from './svn-ops.svelte'
 import type { LineAction } from './components/line-select'
 import { projects, setNav } from './projects.svelte'
 import { dock } from './dock/dock.svelte'
+import { PANEL_IDS, PRESET_NAMES, type PanelId } from './dock/layouts'
+import { activeSaved, applySaved, openLayoutDialog, savedNames } from './dock/saved-layouts.svelte'
 
 export type MenuId = 'file' | 'edit' | 'view' | 'repo' | 'window' | 'help'
+export type PaletteMode = 'commands' | 'branches' | 'projects' | 'move'
 
 export interface Command {
   id: string
   labelKey: string
   /** Overrides t(labelKey) for the menu (e.g. "Maximize" vs "Restore"). */
   label?: () => string
+  /** The palette's text, for a menu label that needs its submenu for context ("Console" → "Show/Hide Panel: Console"). */
+  paletteLabel?: () => string
   /** Display form, e.g. "Ctrl+Shift+K". Matched by matchShortcut. */
   shortcut?: string
   /** Shown in menus/dialog but left to the browser/OS (Ctrl+C in an input, …). */
@@ -62,8 +67,11 @@ export const host = {
   showClone: (_source?: string) => {},
   showGitHubAccount: () => {},
   showActivity: () => {},
-  /** Opens the command palette: the command list, the "Go to branch" list or the "Switch project" list. */
-  showPalette: (_mode: 'commands' | 'branches' | 'projects' = 'commands') => {},
+  /**
+   * Opens the command palette: the command list, the "Go to branch" list, the "Switch project" list
+   * or the "Move panel to…" targets of `panel`.
+   */
+  showPalette: (_mode: PaletteMode = 'commands', _panel?: PanelId) => {},
   /** True while one of the app's own modal dialogs (shortcuts/about) is open. */
   modalOpen: () => false,
   maximised: false,
@@ -306,6 +314,62 @@ function setThemeCmd(th: 'system' | 'dark' | 'light') {
   api.setTheme(th).catch((e) => toast('error', t('theme.saveFailed'), errText(e)))
 }
 
+// ---------------------------------------------------------------- dock panels and layouts
+
+const panelName = (id: PanelId) => t(`dock.panel.${id}`)
+/** The projects panel only exists in list navigation (spec §8.3). */
+const panelAvailable = (id: PanelId) => id !== 'projects' || projects.nav === 'list'
+
+/**
+ * View ▸ Console / Ctrl+Shift+Y. While another group is maximized the console (in the layout, but
+ * behind it) is brought back on screen rather than closed.
+ */
+function toggleConsole() {
+  if (dock.isVisible('console') && dock.maximized() && !dock.maximized('console')) dock.show('console')
+  else setConsoleOpen(!ui.consoleOpen)
+}
+
+/** The panel the user is in: the one focused before the menu / palette opened. */
+const userPanel = () => dock.focusedPanel(editTarget.el?.isConnected ? editTarget.el : typeof document !== 'undefined' ? document.activeElement : null)
+
+const dockCommands: Command[] = [
+  ...PRESET_NAMES.map((n): Command => ({
+    id: `view.preset.${n}`, group: 'view', labelKey: `cmd.view.preset.${n}`, radio: true,
+    paletteLabel: () => t('cmd.view.preset.apply', { name: t(`cmd.view.preset.${n}`) }),
+    checked: () => dock.state.active === `preset:${n}`, run: () => dock.applyPreset(n),
+  })),
+  { id: 'view.layout.saveAs', group: 'view', labelKey: 'cmd.view.layout.saveAs', run: () => openLayoutDialog('save') },
+  { id: 'view.layout.manage', group: 'view', labelKey: 'cmd.view.layout.manage', enabled: () => savedNames().length > 0, run: () => openLayoutDialog('manage') },
+  { id: 'view.layout.reset', group: 'view', labelKey: 'cmd.view.layout.reset', run: () => dock.reset() },
+  ...PANEL_IDS.map((id): Command => ({
+    id: `view.panel.${id}`, group: 'view', labelKey: 'cmd.view.panel.toggle',
+    label: () => panelName(id), paletteLabel: () => t('cmd.view.panel.toggleNamed', { name: panelName(id) }),
+    enabled: () => panelAvailable(id), checked: () => dock.isVisible(id), run: () => dock.toggle(id),
+  })),
+  {
+    id: 'view.panels.showAll', group: 'view', labelKey: 'cmd.view.panels.showAll',
+    run: () => dock.showAll(PANEL_IDS.filter((id) => !panelAvailable(id))),
+  },
+  { id: 'view.panels.reset', group: 'view', labelKey: 'cmd.view.panels.reset', run: () => dock.reset() },
+  {
+    id: 'view.maximizePanel', group: 'view', labelKey: 'cmd.view.panel.maximize',
+    label: () => t(dock.maximized() ? 'cmd.view.panel.restore' : 'cmd.view.panel.maximize'),
+    enabled: () => dock.maximized() || !!userPanel(),
+    run: () => {
+      if (dock.maximized()) dock.exitMaximized()
+      else {
+        const id = userPanel()
+        if (id) dock.toggleMaximize(id)
+      }
+    },
+  },
+  // Palette only: "Move panel … to…" lists the targets (spec §5.4, keyboard alternative to dragging).
+  ...PANEL_IDS.map((id): Command => ({
+    id: `view.move.${id}`, group: 'view', labelKey: 'cmd.view.move', label: () => t('cmd.view.moveNamed', { name: panelName(id) }),
+    enabled: () => dock.moveTargets(id).length > 0, run: () => host.showPalette('move', id),
+  })),
+]
+
 // ---------------------------------------------------------------- registry
 
 export const commands: Command[] = [
@@ -346,7 +410,8 @@ export const commands: Command[] = [
   ...(['tabs', 'list'] as const).map((n): Command => ({
     id: `view.nav.${n}`, group: 'view', labelKey: `cmd.view.nav.${n}`, radio: true, checked: () => projects.nav === n, run: () => setNav(n),
   })),
-  { id: 'view.console', group: 'view', labelKey: 'cmd.view.console', shortcut: 'Ctrl+Shift+Y', checked: () => ui.consoleOpen, run: () => setConsoleOpen(!ui.consoleOpen) },
+  { id: 'view.console', group: 'view', labelKey: 'cmd.view.console', shortcut: 'Ctrl+Shift+Y', checked: () => ui.consoleOpen, run: toggleConsole },
+  ...dockCommands,
   { id: 'view.focusNextPanel', group: 'view', labelKey: 'cmd.view.focusNextPanel', shortcut: 'F6', run: () => dock.focusNext(1) },
   { id: 'view.focusPrevPanel', group: 'view', labelKey: 'cmd.view.focusPrevPanel', shortcut: 'Shift+F6', run: () => dock.focusNext(-1) },
   { id: 'view.zoomIn', group: 'view', labelKey: 'cmd.view.zoomIn', shortcut: 'Ctrl+=', run: () => stepZoom(1) },
@@ -530,7 +595,24 @@ export const menus: MenuDef[] = [
   {
     id: 'view', labelKey: 'menu.view', accessKey: 'v',
     items: () => [
-      c('view.changes'), c('view.history'), c('view.explorer'), c('view.repoBrowser'), c('view.revGraph'), sep, c('view.console'), sep,
+      c('view.changes'), c('view.history'), c('view.explorer'), c('view.repoBrowser'), c('view.revGraph'), sep, c('view.console'),
+      {
+        kind: 'sub', labelKey: 'menu.view.panels',
+        items: () => [...PANEL_IDS.map((id) => c(`view.panel.${id}`)), sep, c('view.panels.showAll'), c('view.panels.reset'), sep, c('view.maximizePanel')],
+      },
+      {
+        kind: 'sub', labelKey: 'menu.view.layout',
+        items: () => {
+          const saved = savedNames()
+          const cur = activeSaved()
+          return [
+            ...PRESET_NAMES.map((n) => c(`view.preset.${n}`)), sep,
+            ...(saved.length ? [...saved.map((n): MenuItem => ({ kind: 'dyn', label: n, radio: true, checked: n === cur, run: () => applySaved(n) })), sep] : []),
+            c('view.layout.saveAs'), c('view.layout.manage'), sep, c('view.layout.reset'),
+          ]
+        },
+      },
+      sep,
       { kind: 'sub', labelKey: 'menu.view.theme', items: () => [c('view.theme.system'), c('view.theme.dark'), c('view.theme.light')] },
       { kind: 'sub', labelKey: 'menu.view.language', items: () => [c('view.lang.vi'), c('view.lang.en')] },
       { kind: 'sub', labelKey: 'menu.view.diff', items: () => [c('view.diff.split'), c('view.diff.unified')] },

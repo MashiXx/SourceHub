@@ -9,8 +9,9 @@
   let { onclose }: { onclose: () => void } = $props()
   let q = $state('')
 
-  // Radio choices (theme/language/diff layout) are settings, not actions — skip them here.
-  const listed = commands.filter((c) => !c.id.match(/^view\.(theme|lang|diff)\./))
+  // Radio choices (theme/language/diff layout/layout presets) are settings, not actions, and the
+  // per-panel show/hide and move commands are menu / palette lists — skip them here.
+  const listed = commands.filter((c) => !c.id.match(/^view\.(theme|lang|diff|preset|panel|move)\./))
 
   const groups = $derived.by(() => {
     const needle = q.trim().toLowerCase()

@@ -112,8 +112,18 @@ export function createDock() {
     for (const p of ps) lastSpots[p.id as PanelId] = spotOf(p, json)
   }
 
-  /** Reactive mirror for menus/panels: which panels are in the layout, which are on screen. */
-  const state = $state({ visible: {} as Partial<Record<PanelId, boolean>>, onScreen: {} as Partial<Record<PanelId, boolean>>, version: 0 })
+  /**
+   * Set while the controller itself changes what is on screen — loading a layout, maximizing or
+   * restoring a group: the panels coming up fire visibility changes that are not a user's tab click,
+   * so the repo's view must not follow them (DockHost checks it).
+   */
+  let quiet = 0
+
+  /**
+   * Reactive mirror for menus/panels: which panels are in the layout, which are on screen, and the
+   * layout last loaded ('preset:<name>' / 'saved:<name>', null when unknown) for View ▸ Layout.
+   */
+  const state = $state({ visible: {} as Partial<Record<PanelId, boolean>>, onScreen: {} as Partial<Record<PanelId, boolean>>, version: 0, active: null as string | null })
 
   function sync() {
     const vis: Partial<Record<PanelId, boolean>> = {}
@@ -139,6 +149,9 @@ export function createDock() {
   /** Loads a valid layout into dockview; false when dockview refuses it. */
   function load(l: SavedLayout): boolean {
     if (!api) return false
+    exitMaximizedQuietly()
+    // The panels coming up are the layout's, not tab clicks: the repo's view must not follow them.
+    quiet++
     try {
       removing++
       api.fromJSON(l.dock)
@@ -151,6 +164,7 @@ export function createDock() {
       return false
     } finally {
       removing--
+      quiet--
     }
     hidden = {}
     lastSpots = {}
@@ -164,7 +178,7 @@ export function createDock() {
    * Anything that can't be used (malformed JSON, unknown panel, wrong version, refused by dockview)
    * gives Classic and a light notice — never an empty window.
    */
-  function restore(saved: SavedLayout | string | null | undefined): void {
+  function restore(saved: SavedLayout | string | null | undefined, opts: { name?: string } = {}): void {
     const fresh = saved === null || saved === undefined || saved === ''
     const l = fresh ? null : typeof saved === 'string' ? parseLayout(saved) : validateLayout(saved)
     const ok = !!l && load(l)
@@ -172,17 +186,19 @@ export function createDock() {
       load(PRESETS.classic(size()))
       if (!fresh) hooks.notify('layout_reset')
     }
+    state.active = ok ? (opts.name ?? l!.name ?? null) : 'preset:classic'
     sync()
     hooks.loaded(!ok)
     hooks.changed()
   }
 
   function current(): SavedLayout {
-    return { version: LAYOUT_VERSION, dock: api ? api.toJSON() : PRESETS.classic().dock, hidden: { ...hidden } }
+    return { version: LAYOUT_VERSION, dock: api ? api.toJSON() : PRESETS.classic().dock, hidden: { ...hidden }, ...(state.active ? { name: state.active } : {}) }
   }
 
   function applyPreset(name: PresetName) {
     load(PRESETS[name](size()))
+    state.active = `preset:${name}`
     sync()
     hooks.loaded(true)
     hooks.changed()
@@ -221,6 +237,8 @@ export function createDock() {
     const p = api?.getPanel(id)
     if (!api || !p) return
     hidden[id] = spotOf(p)
+    // The last panel of a maximized group: restore the dock first, so its group can go.
+    if (p.api.isMaximized() && p.group.panels.length === 1) exitMaximizedQuietly()
     removing++
     try {
       api.removePanel(p)
@@ -231,10 +249,31 @@ export function createDock() {
     hooks.changed()
   }
 
+  /** Restores a maximized group without the groups coming back counting as tab clicks. */
+  function exitMaximizedQuietly(): boolean {
+    if (!api?.hasMaximizedGroup()) return false
+    quiet++
+    try {
+      api.exitMaximizedGroup()
+    } finally {
+      quiet--
+    }
+    return true
+  }
+
+  /**
+   * Puts a panel on screen. While a group is maximized the dock is restored first (else the panel
+   * would come up behind it), unless the panel is already in that maximized group.
+   */
   function show(id: PanelId, opts: { focus?: boolean; inactive?: boolean } = {}) {
     if (!api) return
-    if (api.getPanel(id)) {
-      if (!opts.inactive) api.getPanel(id)!.api.setActive()
+    const there = api.getPanel(id)
+    // A panel already in the layout and left inactive, or in the maximized group itself, needs no room.
+    const keep = there ? opts.inactive || there.api.isMaximized() : false
+    if (!keep) exitMaximizedQuietly()
+    if (there) {
+      if (!opts.inactive) there.api.setActive()
+      sync()
       if (opts.focus) hooks.focusPanel(id)
       return
     }
@@ -308,10 +347,15 @@ export function createDock() {
   function toggleMaximize(id: PanelId) {
     const p = api?.getPanel(id)
     if (!api || !p) return
-    if (api.hasMaximizedGroup()) api.exitMaximizedGroup()
-    else {
-      p.api.setActive()
-      api.maximizeGroup(p)
+    quiet++
+    try {
+      if (api.hasMaximizedGroup()) api.exitMaximizedGroup()
+      else {
+        p.api.setActive()
+        api.maximizeGroup(p)
+      }
+    } finally {
+      quiet--
     }
     sync()
   }
@@ -324,10 +368,34 @@ export function createDock() {
 
   /** Restores a maximized group; false when none was maximized. */
   function exitMaximized(): boolean {
-    if (!api?.hasMaximizedGroup()) return false
-    api.exitMaximizedGroup()
+    if (!exitMaximizedQuietly()) return false
     sync()
     return true
+  }
+
+  /**
+   * The panel the user is in: the active tab of the group holding `el` (the element focused before
+   * a menu or the palette opened), else of dockview's active group, else of the first group.
+   */
+  function focusedPanel(el: Element | null = typeof document !== 'undefined' ? document.activeElement : null): PanelId | undefined {
+    if (!api) return undefined
+    const g = (el && api.groups.find((x) => x.element.contains?.(el))) || api.activeGroup || api.groups.find((x) => x.panels.length)
+    const p = g?.activePanel ?? g?.panels[0]
+    return p && isPanelId(p.id) ? p.id : undefined
+  }
+
+  /** "Move panel to…" targets of `id`: every side of each other visible panel, or a tab with it. */
+  function moveTargets(id: PanelId): { position: Direction; ref: PanelId }[] {
+    const p = api?.getPanel(id)
+    if (!api || !p) return []
+    const out: { position: Direction; ref: PanelId }[] = []
+    for (const ref of PANEL_IDS) {
+      const r = ref === id ? undefined : api.getPanel(ref)
+      if (!r) continue
+      for (const position of ['left', 'right', 'above', 'below'] as const) out.push({ position, ref })
+      if (r.group.id !== p.group.id) out.push({ position: 'within', ref })
+    }
+    return out
   }
 
   /** "Move panel to…": puts `id` on a side of `ref`'s group, or into it as a tab (within). */
@@ -338,7 +406,8 @@ export function createDock() {
     const p = api.getPanel(id)
     const r = api.getPanel(ref)
     if (!p || !r) return
-    if (position === 'within' && p.group === r.group) return
+    if (position === 'within' && p.group.id === r.group.id) return
+    exitMaximizedQuietly()
     p.api.moveTo({ group: r.group, position: MOVE[position] })
     sync()
     hooks.changed()
@@ -358,6 +427,16 @@ export function createDock() {
     },
     get attached() {
       return api !== null
+    },
+    /** True while the controller itself changes what is on screen (a load, maximize / restore): not a tab click. */
+    get quiet() {
+      return quiet > 0
+    },
+    /** Records which layout is in use ('preset:<name>' / 'saved:<name>', null: none of them). */
+    setActive(name: string | null) {
+      if (state.active === name) return
+      state.active = name
+      hooks.changed()
     },
     /**
      * dockview removed a panel on its own (a close path not through hide()): remember it as hidden,
@@ -384,6 +463,8 @@ export function createDock() {
     reset,
     focusNext,
     movePanel,
+    moveTargets,
+    focusedPanel,
     toggleMaximize,
     exitMaximized,
     maximized,

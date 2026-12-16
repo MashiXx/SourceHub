@@ -2,7 +2,7 @@
   import { onMount, untrack } from 'svelte'
   import { tabDomIds } from './lib/tabs'
   import { startApp, ui } from './lib/state.svelte'
-  import { applyStoredZoom, handleShortcut, host } from './lib/commands'
+  import { applyStoredZoom, handleShortcut, host, type PaletteMode } from './lib/commands'
   import TitleBar from './lib/components/TitleBar.svelte'
   import TabBar from './lib/components/TabBar.svelte'
   import Welcome from './lib/components/Welcome.svelte'
@@ -36,6 +36,9 @@
   import { historyDialog, rebaseDialog } from './lib/history-edit.svelte'
   import InteractiveRebaseDialog from './lib/components/InteractiveRebaseDialog.svelte'
   import CommandPalette from './lib/components/CommandPalette.svelte'
+  import LayoutDialog from './lib/components/LayoutDialog.svelte'
+  import { closeLayoutDialog, layoutStore } from './lib/dock/saved-layouts.svelte'
+  import type { PanelId } from './lib/dock/layouts'
   import ActivityLog from './lib/components/ActivityLog.svelte'
   import { signIn } from './lib/auth.svelte'
   import { commitReview } from './lib/commit-review.svelte'
@@ -65,8 +68,9 @@
   host.showClone = (source = 'url') => ((cloneSource = source), (modal = 'clone'))
   host.showGitHubAccount = () => (modal = 'github')
   host.showActivity = () => (modal = 'activity')
-  let paletteMode = $state<'commands' | 'branches' | 'projects' | null>(null)
-  host.showPalette = (m = 'commands') => (paletteMode = m)
+  let paletteMode = $state<PaletteMode | null>(null)
+  let palettePanel = $state<PanelId | undefined>(undefined)
+  host.showPalette = (m = 'commands', panel) => ((palettePanel = panel), (paletteMode = m))
   // One list of every dialog store: a dialog missing here would let global shortcuts and Alt menus fire
   // underneath it. Add new dialog stores here (and nowhere else).
   const openDialogs: Array<() => unknown> = [
@@ -82,6 +86,7 @@
     () => fileDialog.current,
     () => extras.dialog,
     () => revInfoDialog.current,
+    () => layoutStore.dialog,
   ]
   host.modalOpen = () => openDialogs.some((d) => d() != null)
 
@@ -149,7 +154,8 @@
 {#if modal === 'checkout'}<CheckoutDialog initialUrl={checkoutUrl} onclose={() => (modal = null)} />{/if}
 {#if modal === 'clone'}<CloneDialog initialSource={cloneSource} onclose={() => (modal = null)} />{/if}
 {#if modal === 'github'}<GitHubAccountDialog onclose={() => (modal = null)} />{/if}
-{#if paletteMode}<CommandPalette mode={paletteMode} onclose={() => (paletteMode = null)} />{/if}
+{#if paletteMode}<CommandPalette mode={paletteMode} panel={palettePanel} onclose={() => (paletteMode = null)} />{/if}
+{#if layoutStore.dialog}{#key layoutStore.dialog}<LayoutDialog mode={layoutStore.dialog.mode} onclose={closeLayoutDialog} />{/key}{/if}
 {#if modal === 'activity'}<ActivityLog onclose={() => (modal = null)} />{/if}
 {#if refDialog.current}
   {#key refDialog.current}<BranchDialog request={refDialog.current} onclose={() => (refDialog.current = null)} />{/key}

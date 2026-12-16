@@ -17,6 +17,7 @@
   import { PANELS } from './registry'
   import { isHistoryMode, lastHistoryMode } from './keep.svelte'
   import PanelFrame from './PanelFrame.svelte'
+  import { setSavedLayouts } from './saved-layouts.svelte'
 
   let el: HTMLElement
   let ready = $state(false)
@@ -68,7 +69,7 @@
         subs.push(
           params.api.onDidVisibilityChange((e) => {
             dock.sync()
-            if (e.isVisible && !following && ready) untrack(() => followTabClick(id))
+            if (e.isVisible && !following && !dock.quiet && ready) untrack(() => followTabClick(id))
           }),
         )
       },
@@ -326,6 +327,7 @@
         (l) => {
           // layouts.json was corrupt and moved aside: say so once (its named layouts are in the backup).
           backupNote = l?.backup ?? ''
+          setSavedLayouts(l?.saved)
           return l?.current ?? ''
         },
         () => '',

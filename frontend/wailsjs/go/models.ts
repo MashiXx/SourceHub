@@ -341,6 +341,9 @@ export namespace vcs {
 	    conflicts3: boolean;
 	    blame: boolean;
 	    fileHistory: boolean;
+	    fileOps: boolean;
+	    updateToRev: boolean;
+	    ignore: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Capabilities(source);
@@ -365,6 +368,9 @@ export namespace vcs {
 	        this.conflicts3 = source["conflicts3"];
 	        this.blame = source["blame"];
 	        this.fileHistory = source["fileHistory"];
+	        this.fileOps = source["fileOps"];
+	        this.updateToRev = source["updateToRev"];
+	        this.ignore = source["ignore"];
 	    }
 	}
 	export class Commit {

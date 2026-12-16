@@ -86,6 +86,7 @@ func (r *Repo) Capabilities() vcs.Capabilities {
 	return vcs.Capabilities{
 		Staging: true, VirtualStaging: true,
 		Fetch: true, Branches: true, Cleanup: true, Resolve: true, Conflicts3: true, Blame: true, FileHistory: true,
+		FileOps: true, UpdateToRev: true,
 	}
 }
 
@@ -270,3 +271,8 @@ func targetsFile(paths []string) (string, func(), error) {
 
 // pegEscape appends "@" so an "@" inside a path is not taken as a peg revision.
 func pegEscape(p string) string { return p + "@" }
+
+// localArg turns a WC-relative path into one command-line target that svn can
+// neither read as an option (a file named "-r" or "--force") nor split at an
+// "@" as a peg revision: "./" prefix plus a trailing "@".
+func localArg(rel string) string { return pegEscape("./" + rel) }

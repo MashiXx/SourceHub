@@ -16,8 +16,8 @@ import { mockDiffs } from './dev-mock-data'
 
 const q = new URLSearchParams(location.search)
 const now = Math.floor(Date.now() / 1000)
-const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false, lineStaging: true, historyEdit: true, conflicts3: true, blame: true, fileHistory: true }
-const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false, historyEdit: false, conflicts3: true, blame: true, fileHistory: true }
+const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false, lineStaging: true, historyEdit: true, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: false, ignore: true }
+const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false, historyEdit: false, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: true, ignore: false }
 const SVN_ID = 'd:/work/legacy-svn'
 
 const repos: Record<string, any> = {
@@ -84,7 +84,7 @@ const stashes: Record<string, any[]> = {
 }
 const stashRefs = (id: string) => (stashes[id] ??= []).forEach((s, i) => { s.index = i; s.ref = `stash@{${i}}` })
 for (const id of Object.keys(stashes)) stashRefs(id)
-const mock = { historyCalls: [] as string[], stashStaleDone: false, tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[], conflictCalls: [] as any[] }
+const mock = { historyCalls: [] as string[], stashStaleDone: false, tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[], conflictCalls: [] as any[], fileCalls: [] as { kind: string; id: string; paths?: string[]; from?: string; to?: string; keepLocal?: boolean; rev?: string }[] }
 ;(window as any).__mock = mock
 
 let theme = q.get('theme') || 'system'
@@ -111,7 +111,7 @@ const changed = (repoId: string, refs: boolean) => setTimeout(() => emit('repo:c
 let opSeq = 0
 const running = new Map<string, { opId: string; kind: string }>() // repoId → active op
 const opTimers = new Map<string, ReturnType<typeof setTimeout>[]>()
-function startOp(repoId: string, kind: 'fetch' | 'pull' | 'push'): Promise<string> {
+function startOp(repoId: string, kind: 'fetch' | 'pull' | 'push' | 'update'): Promise<string> {
   if (!repos[repoId]) {
     const opId = `op-${++opSeq}`
     setTimeout(() => emit('op:done', { opId, repoId, kind, error: appErr('repo_not_open') }), 0)
@@ -136,7 +136,7 @@ function finishOp(repoId: string, kind: string, opId: string, error: string) {
   opTimers.delete(opId)
   if (running.get(repoId)?.opId !== opId) return
   running.delete(repoId)
-  if (!error && kind === 'pull' && statuses[repoId] && repos[repoId]?.kind === 'svn') statuses[repoId].behind = 0
+  if (!error && (kind === 'pull' || kind === 'update') && statuses[repoId] && repos[repoId]?.kind === 'svn') statuses[repoId].behind = 0
   emit('op:done', { opId, repoId, kind, error })
   changed(repoId, true)
 }
@@ -484,6 +484,8 @@ const App = {
   },
   HeadMessage: () => delay(''),
   Log: (id: string, lq: { skip: number; limit: number; search?: string; searchKind?: string }) => {
+    if (id === SVN_ID && lq.skip === 0 && !lq.search)
+      return delay(clone(log.slice(0, 6)).map((c: any, i: number) => ({ ...c, hash: String(1287 - i), shortHash: `r${1287 - i}`, parents: i < 5 ? [String(1286 - i)] : [], refs: i === 0 ? ['HEAD'] : [] })))
     if (id !== 'd:/mashicode/sourcehub' || lq.skip !== 0) return delay([])
     const term = (lq.search ?? '').trim().toLowerCase()
     if (!term) return delay(clone(log))
@@ -538,6 +540,20 @@ const App = {
   StartFetch: (id: string) => startOp(id, 'fetch'),
   StartPull: (id: string) => startOp(id, 'pull'),
   StartPush: (id: string) => startOp(id, 'push'),
+  StartUpdate: (id: string, rev: string) => {
+    mock.fileCalls.push({ kind: 'update', id, rev })
+    return startOp(id, 'update')
+  },
+  // File operations (context menu): recorded in __mock.fileCalls; a target ending in "/existing.txt" already exists.
+  AddFiles: (id: string, paths: string[]) => { mock.fileCalls.push({ kind: 'add', id, paths }); changed(id, false); return delay(undefined) },
+  RemoveFiles: (id: string, paths: string[], keepLocal: boolean) => { mock.fileCalls.push({ kind: 'remove', id, paths, keepLocal }); changed(id, false); return delay(undefined) },
+  IgnoreFiles: (id: string, paths: string[]) => { mock.fileCalls.push({ kind: 'ignore', id, paths }); changed(id, false); return delay(undefined) },
+  MoveFile: (id: string, from: string, to: string) => {
+    mock.fileCalls.push({ kind: 'move', id, from, to })
+    if (to.endsWith('existing.txt')) return reject('move_target_exists', { path: to })
+    changed(id, false)
+    return delay(undefined)
+  },
   // SVN
   SVNInfo: () => delay(q.has('nosvn')
     ? { ok: false, version: '', error: appErr('svn_not_found', {}, 'exec: "svn": executable file not found in %PATH%') }

@@ -935,3 +935,34 @@ func TestImageDiffKnownKeySkipsPayload(t *testing.T) {
 		t.Fatalf("changed %+v %v", chg, err)
 	}
 }
+
+// A working copy of a folder created at revision N (not copied, so the path has no earlier
+// history): search windows below N fail with "path not found" and must end the scan instead.
+func TestLogSearchPathCreatedLater(t *testing.T) {
+	f := newFixture(t)
+	for i := 1; i <= 6; i++ {
+		writeFile(t, f.wc, "t.txt", strconv.Itoa(i))
+		commitAll(t, f.wc, "trunk noise "+strconv.Itoa(i))
+	}
+	sv(t, "", "mkdir", "-m", "needle: new folder", f.url+"/branches/late")
+	late := filepath.Join(f.dir, "late")
+	sv(t, "", "checkout", f.url+"/branches/late", late)
+	for i := 1; i <= 3; i++ {
+		writeFile(t, late, "b.txt", strconv.Itoa(i))
+		commitAll(t, late, "needle "+strconv.Itoa(i))
+	}
+	old := searchWindow
+	t.Cleanup(func() { searchWindow = old })
+	r := openTest(t, late)
+	// 2: a window lies wholly before the folder; 3: one straddles its first revision (8).
+	for _, w := range []int64{2, 3} {
+		searchWindow = w
+		got, err := r.Log(bg, vcs.LogQuery{Search: "needle", Limit: 50})
+		if err != nil {
+			t.Fatalf("window %d: search failed at an older window: %v", w, err)
+		}
+		if len(got) != 4 || got[3].Subject != "needle: new folder" {
+			t.Fatalf("window %d: got %d results: %+v", w, len(got), got)
+		}
+	}
+}

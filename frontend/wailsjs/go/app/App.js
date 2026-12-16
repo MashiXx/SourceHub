@@ -6,6 +6,10 @@ export function AbortOp(arg1) {
   return window['go']['app']['App']['AbortOp'](arg1);
 }
 
+export function AddFiles(arg1, arg2) {
+  return window['go']['app']['App']['AddFiles'](arg1, arg2);
+}
+
 export function Blame(arg1, arg2, arg3) {
   return window['go']['app']['App']['Blame'](arg1, arg2, arg3);
 }
@@ -146,6 +150,10 @@ export function HeadMessage(arg1) {
   return window['go']['app']['App']['HeadMessage'](arg1);
 }
 
+export function IgnoreFiles(arg1, arg2) {
+  return window['go']['app']['App']['IgnoreFiles'](arg1, arg2);
+}
+
 export function InitRepo(arg1) {
   return window['go']['app']['App']['InitRepo'](arg1);
 }
@@ -156,6 +164,10 @@ export function Log(arg1, arg2) {
 
 export function Merge(arg1, arg2, arg3) {
   return window['go']['app']['App']['Merge'](arg1, arg2, arg3);
+}
+
+export function MoveFile(arg1, arg2, arg3) {
+  return window['go']['app']['App']['MoveFile'](arg1, arg2, arg3);
 }
 
 export function OpenInExplorer(arg1) {
@@ -188,6 +200,10 @@ export function Rebase(arg1, arg2) {
 
 export function RecentRepos() {
   return window['go']['app']['App']['RecentRepos']();
+}
+
+export function RemoveFiles(arg1, arg2, arg3) {
+  return window['go']['app']['App']['RemoveFiles'](arg1, arg2, arg3);
 }
 
 export function RenameBranch(arg1, arg2, arg3) {
@@ -272,6 +288,10 @@ export function StartPull(arg1, arg2) {
 
 export function StartPush(arg1, arg2) {
   return window['go']['app']['App']['StartPush'](arg1, arg2);
+}
+
+export function StartUpdate(arg1, arg2) {
+  return window['go']['app']['App']['StartUpdate'](arg1, arg2);
 }
 
 export function StashApply(arg1, arg2, arg3, arg4) {

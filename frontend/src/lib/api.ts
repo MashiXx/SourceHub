@@ -24,7 +24,7 @@ export type ConflictSide = 'ours' | 'theirs'
 export type ChangeKind =
   | 'modified' | 'added' | 'deleted' | 'renamed' | 'copied' | 'typechange' | 'untracked' | 'conflicted'
 
-export type OpKind = 'fetch' | 'pull' | 'push'
+export type OpKind = 'fetch' | 'pull' | 'push' | 'update'
 export type ResetMode = 'soft' | 'mixed' | 'hard'
 export interface OpProgress { opId: string; repoId: string; line: string }
 /** `repo` is set when a repo-less op (clone, kind "clone", repoId "") opened a repository. */
@@ -128,6 +128,14 @@ export const api = {
   startFetch: (id: string) => App.StartFetch(id),
   startPull: (id: string, rebase: boolean) => App.StartPull(id, rebase),
   startPush: (id: string, forceWithLease: boolean) => App.StartPush(id, forceWithLease),
+  /** SVN `svn update` to rev ("" = HEAD) as a background op (caps.updateToRev). */
+  startUpdate: (id: string, rev: string) => App.StartUpdate(id, rev),
+  // File operations of the file list's context menu (caps.fileOps; ignore: caps.ignore, Git .gitignore).
+  addFiles: (id: string, paths: string[]) => App.AddFiles(id, paths),
+  removeFiles: (id: string, paths: string[], keepLocal: boolean) => App.RemoveFiles(id, paths, keepLocal),
+  /** Rename/move; the backend validates the target (empty, outside the repo, already exists, …). */
+  moveFile: (id: string, from: string, to: string) => App.MoveFile(id, from, to),
+  ignoreFiles: (id: string, paths: string[]) => App.IgnoreFiles(id, paths),
   cancelOp: (opId: string) => App.CancelOp(opId),
   // SVN
   svnInfo: () => App.SVNInfo(),

@@ -329,9 +329,13 @@ export async function startApp() {
 
 /** Display name of a remote operation ("Fetch", "Pull", "Push"; SVN: "Check for updates", "Update"). */
 export function opName(kind: string, repoId?: string): string {
+  if (kind === 'update') return t('ops.svn.updateRev')
   if (kind !== 'fetch' && kind !== 'pull' && kind !== 'push') return kind
   return t(vcsLabels(repoId ? repoById(repoId) : activeRepo())[kind])
 }
+
+/** Revision of each repo's running "update to revision" (a sign-in retry starts the same update again). */
+const updateRevs = new Map<string, string>()
 
 /** Repos whose current op is the one retry after an SVN sign-in (a second auth failure is just shown). */
 const authRetried = new Set<string>()
@@ -340,7 +344,7 @@ function opFinished(p: DoneEvent) {
   const name = opName(p.kind, p.repoId)
   const retried = authRetried.delete(p.repoId)
   const url = p.error ? authRequiredUrl(p.error) : null
-  if (url !== null && !retried && isOpen(p.repoId) && (p.kind === 'fetch' || p.kind === 'pull')) {
+  if (url !== null && !retried && isOpen(p.repoId) && (p.kind === 'fetch' || p.kind === 'pull' || p.kind === 'update')) {
     void retryAfterSignIn(p, url, name)
     return
   }
@@ -355,6 +359,15 @@ function opFinished(p: DoneEvent) {
       if (!isCurrent(id, gen)) return
       const sum = !ui.statusError[id] ? updateCheckSummary(repoById(id), p.kind, ui.status[id]?.behind) : null
       toast('success', t('ops.done', { name }), sum ? tn(sum[0], sum[1]) : undefined)
+    })
+  } else if (p.kind === 'update') {
+    // Conflicts are postponed by the update: say how many files now need the merge editor.
+    const id = p.repoId
+    const gen = tabGeneration(id)
+    refresh(id).finally(() => {
+      if (!isCurrent(id, gen)) return
+      const n = ui.statusError[id] ? 0 : (ui.status[id]?.unstaged ?? []).filter((f) => f.kind === 'conflicted').length
+      toast('success', t('ops.done', { name }), n ? tn('ops.svn.updateConflicts', n) : undefined)
     })
   } else toast('success', t('ops.done', { name }))
 }
@@ -371,7 +384,11 @@ async function retryAfterSignIn(p: DoneEvent, url: string, name: string) {
   const kind = p.kind as OpKind
   authRetried.add(p.repoId)
   try {
-    const started = await startOp(p.repoId, kind, kind === 'pull' ? { rebase: pullMode.value === 'rebase' && repoCaps(repoById(p.repoId)).rebase } : {})
+    const started = await startOp(
+      p.repoId,
+      kind,
+      kind === 'pull' ? { rebase: pullMode.value === 'rebase' && repoCaps(repoById(p.repoId)).rebase } : kind === 'update' ? { rev: updateRevs.get(p.repoId) ?? '' } : {},
+    )
     if (!started) authRetried.delete(p.repoId)
   } catch (e) {
     authRetried.delete(p.repoId)
@@ -462,8 +479,8 @@ function alreadyRunning(kind: string, repoId: string) {
  * so repeated calls before Start* returns are refused. Returns false when nothing started.
  * Throws when Start* itself fails.
  */
-export async function startOp(id: string, kind: OpKind, opts: { rebase?: boolean; force?: boolean } = {}): Promise<boolean> {
-  if (kind === 'pull' && refuseDuringOperation(id)) return false
+export async function startOp(id: string, kind: OpKind, opts: { rebase?: boolean; force?: boolean; rev?: string } = {}): Promise<boolean> {
+  if ((kind === 'pull' || kind === 'update') && refuseDuringOperation(id)) return false
   const r = ops.reserve(id, kind)
   if (!r) {
     alreadyRunning(ops.get(id)?.kind ?? kind, id)
@@ -471,8 +488,15 @@ export async function startOp(id: string, kind: OpKind, opts: { rebase?: boolean
   }
   let opId: string
   try {
+    if (kind === 'update') updateRevs.set(id, opts.rev ?? '')
     opId =
-      kind === 'fetch' ? await api.startFetch(id) : kind === 'pull' ? await api.startPull(id, !!opts.rebase) : await api.startPush(id, !!opts.force)
+      kind === 'fetch'
+        ? await api.startFetch(id)
+        : kind === 'pull'
+          ? await api.startPull(id, !!opts.rebase)
+          : kind === 'update'
+            ? await api.startUpdate(id, opts.rev ?? '')
+            : await api.startPush(id, !!opts.force)
   } catch (e) {
     ops.fail(r)
     throw e

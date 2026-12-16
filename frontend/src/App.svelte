@@ -16,6 +16,8 @@
   import GitHubAccountDialog from './lib/components/GitHubAccountDialog.svelte'
   import SignInDialog from './lib/components/SignInDialog.svelte'
   import BranchDialog from './lib/components/BranchDialog.svelte'
+  import FileOpsDialog from './lib/components/FileOpsDialog.svelte'
+  import { fileDialog } from './lib/file-ops.svelte'
   import { refDialog } from './lib/ref-actions.svelte'
   import StashDialog from './lib/components/StashDialog.svelte'
   import { stashState } from './lib/stash.svelte'
@@ -98,6 +100,10 @@
 {#if modal === 'activity'}<ActivityLog onclose={() => (modal = null)} />{/if}
 {#if refDialog.current}
   {#key refDialog.current}<BranchDialog request={refDialog.current} onclose={() => (refDialog.current = null)} />{/key}
+{/if}
+{#if fileDialog.current}
+  {@const fr = ui.tabs.find((r) => r.id === fileDialog.current?.repoId)}
+  {#if fr}{#key fileDialog.current}<FileOpsDialog repo={fr} request={fileDialog.current} onclose={() => (fileDialog.current = null)} />{/key}{/if}
 {/if}
 {#if historyDialog.current}
   {@const hr = ui.tabs.find((r) => r.id === historyDialog.current?.repoId)}

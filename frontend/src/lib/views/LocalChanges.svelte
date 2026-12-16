@@ -28,6 +28,7 @@
   import { EyeOff, LoaderCircle, TriangleAlert } from '@lucide/svelte'
   import { repoCaps, resolvablePaths, vcsLabels } from '../vcs-ui'
   import { openConflict } from '../merge-editor.svelte'
+  import { fileOpsItems } from '../file-ops.svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -303,9 +304,12 @@
     ...mergeItems(fs),
     ...(busy ? [] : [{ label: t(L.stage), run: () => stage(fs) }]),
     ...(busy ? [] : resolveItems(fs)),
+    ...(busy ? [] : fileOpsItems(repo, fs)),
     ...(unsure || busy ? [] : [{ label: t('changes.discardMenu'), danger: true, run: () => discard(fs) }]),
   ]
-  const stagedMenu = (fs: FileChange[]) => [...(busy ? [] : [{ label: t(L.unstage), run: () => unstage(fs) }, ...resolveItems(fs)])]
+  const stagedMenu = (fs: FileChange[]) => [
+    ...(busy ? [] : [{ label: t(L.unstage), run: () => unstage(fs) }, ...resolveItems(fs), ...fileOpsItems(repo, fs)]),
+  ]
 </script>
 
 {#snippet header(title: string, n: number, action: string, onclick: () => void, showWatch = false)}

@@ -77,6 +77,12 @@ type Capabilities struct {
 	// Blame: Blamer. FileHistory: FileHistorian.
 	Blame       bool `json:"blame"`
 	FileHistory bool `json:"fileHistory"`
+	// FileOps: FileOps (add, delete, rename/move). UpdateToRev: Updater
+	// (update the working copy to a chosen revision; SVN). Ignore: Ignorer
+	// (add paths to an ignore list; Git appends to .gitignore).
+	FileOps     bool `json:"fileOps"`
+	UpdateToRev bool `json:"updateToRev"`
+	Ignore      bool `json:"ignore"`
 }
 
 // Resolver marks conflicted paths as resolved (SVN: keep the working file).

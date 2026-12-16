@@ -171,3 +171,32 @@ type Blamer interface {
 type FileHistorian interface {
 	FileLog(ctx context.Context, path string, q LogQuery) ([]Commit, error)
 }
+
+// Updater updates the working copy to a revision (SVN; Capabilities.UpdateToRev).
+type Updater interface {
+	// Update runs `svn update`; rev "" or "HEAD" = newest, else a revision
+	// number ("1234" or "r1234"). Text conflicts are postponed: they show up as
+	// conflicted in Status. Invalid revisions fail with svn_invalid_revision.
+	Update(ctx context.Context, rev string, progress func(string)) error
+}
+
+// FileOps are the versioned file operations of the file list's context menu
+// (Capabilities.FileOps). Paths are repo-relative, slash-separated.
+type FileOps interface {
+	// Add puts untracked paths under version control (Git: stages them; SVN:
+	// schedules them, with parents, for the next commit).
+	Add(ctx context.Context, paths []string) error
+	// Remove deletes tracked paths from version control and from disk, or only
+	// from version control when keepLocal is set (local modifications are
+	// discarded without keeping them: the UI asks for confirmation first).
+	Remove(ctx context.Context, paths []string, keepLocal bool) error
+	// Move renames/moves a file or folder, keeping its history (untracked
+	// paths are plainly renamed on disk). The target is validated by CheckMove.
+	Move(ctx context.Context, from, to string) error
+}
+
+// Ignorer adds paths to the repository's ignore list (Capabilities.Ignore).
+// Git appends one anchored, escaped line per path to the root .gitignore.
+type Ignorer interface {
+	Ignore(ctx context.Context, paths []string) error
+}

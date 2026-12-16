@@ -57,7 +57,7 @@ func (r *Repo) FileDiff(ctx context.Context, req vcs.DiffRequest) (vcs.FileDiff,
 		}
 		oldSide = diffSide{base: oldPath}
 		newSide = diffSide{disk: filepath.Join(r.root, filepath.FromSlash(p))}
-		mimeTarget = pegEscape(p)
+		mimeTarget = localArg(p)
 	} else {
 		rev, err := parseRev(req.Commit)
 		if err != nil {
@@ -166,7 +166,7 @@ func (r *Repo) sideSize(ctx context.Context, s *diffSide) error {
 		}
 		s.size = fi.Size()
 	case s.base != "":
-		out, err := r.run(ctx, false, "info", "--xml", pegEscape(s.base))
+		out, err := r.run(ctx, false, "info", "--xml", localArg(s.base))
 		if err != nil {
 			if !isAbsent(ctx, err) {
 				return err
@@ -221,7 +221,7 @@ func (r *Repo) sideRead(ctx context.Context, s diffSide) ([]byte, error) {
 	case s.disk != "":
 		return os.ReadFile(s.disk)
 	case s.base != "":
-		out, err := r.run(ctx, false, "cat", "-r", "BASE", pegEscape(s.base))
+		out, err := r.run(ctx, false, "cat", "-r", "BASE", localArg(s.base))
 		if err != nil {
 			if !isAbsent(ctx, err) {
 				return nil, err

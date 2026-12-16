@@ -5,7 +5,7 @@
 // backend and releases it only after the follow-up status refresh finished, so repeated
 // clicks or keys while a slow action runs are refused instead of queued or overlapped.
 
-export type MutationKind = 'staging' | 'unstaging' | 'discarding' | 'committing' | 'resolving' | 'cleanup' | 'refs' | 'lines' | 'stash' | 'history'
+export type MutationKind = 'staging' | 'unstaging' | 'discarding' | 'committing' | 'resolving' | 'cleanup' | 'refs' | 'lines' | 'stash' | 'history' | 'fileops'
 
 export interface Reservation {
   readonly repoId: string

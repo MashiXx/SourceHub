@@ -11,6 +11,7 @@ import { refuseDuringOperation, repoOperation, runMutation, ui } from './state.s
 import { toast } from './toast.svelte'
 import { repoCaps } from './vcs-ui'
 import { openRefDialog } from './ref-actions.svelte'
+import { openUpdateDialog } from './file-ops.svelte'
 import type { ContextMenuItem } from './components/ContextMenu.svelte'
 
 export type HistoryDialogRequest =
@@ -192,6 +193,7 @@ export function commitMenuItems(repo: RepoInfo, c: Commit): ContextMenuItem[] {
   }
   if (caps.branchOps) items.push({ label: t('refs.newBranchHere'), run: () => openRefDialog({ repoId: repo.id, mode: 'branch', target: c.hash }), separator: items.length > 0 })
   if (caps.tags) items.push({ label: t('op.menu.tagHere'), run: () => openRefDialog({ repoId: repo.id, mode: 'tag', target: c.hash }) })
+  if (caps.updateToRev) items.push({ label: t('fileops.menu.updateHere', { rev: c.shortHash }), run: () => openUpdateDialog(repo, c.hash), separator: items.length > 0 })
   items.push({ label: t('op.menu.copyHash'), run: () => void copyHash(c.hash), separator: true })
   return items
 }

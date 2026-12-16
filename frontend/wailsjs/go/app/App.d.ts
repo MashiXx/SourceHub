@@ -7,6 +7,8 @@ import {github} from '../models';
 
 export function AbortOp(arg1:string):Promise<void>;
 
+export function AddFiles(arg1:string,arg2:Array<string>):Promise<void>;
+
 export function Blame(arg1:string,arg2:string,arg3:string):Promise<Array<vcs.BlameLine>>;
 
 export function Branches(arg1:string):Promise<Array<vcs.Branch>>;
@@ -77,11 +79,15 @@ export function GitInfo():Promise<app.GitInfo>;
 
 export function HeadMessage(arg1:string):Promise<string>;
 
+export function IgnoreFiles(arg1:string,arg2:Array<string>):Promise<void>;
+
 export function InitRepo(arg1:string):Promise<app.RepoInfo>;
 
 export function Log(arg1:string,arg2:vcs.LogQuery):Promise<Array<vcs.Commit>>;
 
 export function Merge(arg1:string,arg2:string,arg3:vcs.MergeOptions):Promise<void>;
+
+export function MoveFile(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function OpenInExplorer(arg1:string):Promise<void>;
 
@@ -98,6 +104,8 @@ export function PushTag(arg1:string,arg2:string,arg3:string,arg4:boolean):Promis
 export function Rebase(arg1:string,arg2:string):Promise<void>;
 
 export function RecentRepos():Promise<Array<settings.RecentRepo>>;
+
+export function RemoveFiles(arg1:string,arg2:Array<string>,arg3:boolean):Promise<void>;
 
 export function RenameBranch(arg1:string,arg2:string,arg3:string):Promise<void>;
 
@@ -140,6 +148,8 @@ export function StartFetch(arg1:string):Promise<string>;
 export function StartPull(arg1:string,arg2:boolean):Promise<string>;
 
 export function StartPush(arg1:string,arg2:boolean):Promise<string>;
+
+export function StartUpdate(arg1:string,arg2:string):Promise<string>;
 
 export function StashApply(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;
 

@@ -19,6 +19,7 @@ import { operationBanner } from './operation'
 import { conflictedFiles, openConflict } from './merge-editor.svelte'
 import { activeFocus, canBlameKind, openBlame, openFileHistory } from './file-views.svelte'
 import { mergeTargets } from './merge-targets.svelte'
+import { openUpdateDialog } from './file-ops.svelte'
 import type { LineAction } from './components/line-select'
 
 export type MenuId = 'file' | 'edit' | 'view' | 'repo' | 'window' | 'help'
@@ -340,6 +341,7 @@ export const commands: Command[] = [
     id: 'repo.pull', group: 'repo', labelKey: 'cmd.repo.pull', shortcut: 'Ctrl+Shift+L', enabled: () => idle() && noOperation(), run: () => op('pull'),
     label: () => (hasPullModes(activeRepo()) ? `${t(labels().cmdPull)} (${pullMode.value})` : t(labels().cmdPull)),
   },
+  { id: 'repo.updateToRev', group: 'repo', labelKey: 'cmd.repo.updateToRev', enabled: () => idle() && noMutation() && noOperation() && caps().updateToRev, run: withRepo((r) => openUpdateDialog(r)) },
   { id: 'repo.push', group: 'repo', labelKey: 'cmd.repo.push', shortcut: 'Ctrl+Shift+K', enabled: () => idle() && caps().push, run: () => op('push') },
   { id: 'repo.stageAll', group: 'repo', labelKey: 'cmd.repo.stageAll', label: () => t(labels().cmdStageAll), shortcut: 'Ctrl+Shift+S', enabled: () => idle() && noMutation() && caps().staging && !!ui.status[repoId()!]?.unstaged?.length, run: () => stageAll(true) },
   { id: 'repo.unstageAll', group: 'repo', labelKey: 'cmd.repo.unstageAll', label: () => t(labels().cmdUnstageAll), shortcut: 'Ctrl+Shift+U', enabled: () => idle() && noMutation() && caps().staging && !!ui.status[repoId()!]?.staged?.length, run: () => stageAll(false) },
@@ -466,7 +468,7 @@ export const menus: MenuDef[] = [
   {
     id: 'repo', labelKey: 'menu.repo', accessKey: 'r',
     items: () => [
-      c('repo.fetch'), c('repo.pull'), c('repo.push'), sep,
+      c('repo.fetch'), c('repo.pull'), c('repo.updateToRev'), c('repo.push'), sep,
       c('repo.stageAll'), c('repo.unstageAll'), c('repo.commit'), sep,
       c('diff.stageSelection'), c('diff.unstageSelection'), c('diff.discardSelection'), c('diff.nextHunk'), c('diff.prevHunk'), sep,
       c('repo.newBranch'), c('palette.gotoBranch'), c('repo.newTag'), c('repo.stash'), c('repo.stashPop'), sep,

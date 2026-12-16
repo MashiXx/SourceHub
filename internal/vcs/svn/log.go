@@ -170,23 +170,57 @@ func (r *Repo) searchLog(ctx context.Context, u string, wcRev int64, term, kind 
 	}
 	newest := top[0].Revision
 	var es []xLogEntry
+	done := false
 	for hi := newest; hi >= 1 && len(es) < skip+limit; hi -= searchWindow {
 		lo := max(hi-searchWindow+1, 1)
-		out, err := r.run(ctx, true, "log", "--xml", "--search="+term, "-r", strconv.FormatInt(hi, 10)+":"+strconv.FormatInt(lo, 10),
-			u+"@"+strconv.FormatInt(newest, 10))
-		if err != nil {
-			return nil, err
+		part, err := r.searchWindowLog(ctx, u, newest, hi, lo, term)
+		if err != nil && pathMissingAtRev(ctx, err) {
+			// The window reaches back before the path's first revision (a folder
+			// created, not copied, at some revision N): svn can't resolve the path
+			// there. The window's older half, if any, is the end of the history.
+			part, err = r.searchWindowLog(ctx, u, newest, hi, 1, term)
+			if err != nil && pathMissingAtRev(ctx, err) {
+				break // the whole window is older than the path
+			}
+			done = true
 		}
-		part, err := parseLog(out)
 		if err != nil {
 			return nil, err
 		}
 		es = append(es, part...)
+		if done {
+			break
+		}
 	}
 	if skip >= len(es) {
 		return []vcs.Commit{}, nil
 	}
 	return entriesToCommits(es[skip:min(len(es), skip+limit)]), nil
+}
+
+// searchWindowLog runs one search over revisions hi..lo of u pegged at newest.
+func (r *Repo) searchWindowLog(ctx context.Context, u string, newest, hi, lo int64, term string) ([]xLogEntry, error) {
+	out, err := r.run(ctx, true, "log", "--xml", "--search="+term, "-r", strconv.FormatInt(hi, 10)+":"+strconv.FormatInt(lo, 10),
+		u+"@"+strconv.FormatInt(newest, 10))
+	if err != nil {
+		return nil, err
+	}
+	return parseLog(out)
+}
+
+// pathMissingAtRev reports an svn failure meaning the path has no location at
+// the requested revision (E195012 "Unable to find repository location",
+// E160013 "path not found"), not a network or auth problem.
+func pathMissingAtRev(ctx context.Context, err error) bool {
+	if err == nil || ctx.Err() != nil || apperr.Code(err) != "" {
+		return false
+	}
+	var ce *execx.CmdError
+	if !errors.As(err, &ce) {
+		return false
+	}
+	text := ce.Stderr + "\n" + ce.Stdout
+	return strings.Contains(text, "E195012") || strings.Contains(text, "E160013")
 }
 
 // searchWindow is how many revisions one search request scans.

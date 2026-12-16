@@ -23,6 +23,19 @@
   let dims = $state<{ old: { w: number; h: number } | null; new: { w: number; h: number } | null }>({ old: null, new: null })
   let failed = $state({ old: false, new: false })
 
+  // Size and decode state belong to one URL: reset them (before the DOM updates) when it changes,
+  // so a failed decode doesn't stick and sizes never come from the previous file.
+  $effect.pre(() => {
+    void oldImage
+    dims.old = null
+    failed.old = false
+  })
+  $effect.pre(() => {
+    void newImage
+    dims.new = null
+    failed.new = false
+  })
+
   function loaded(side: 'old' | 'new', e: Event) {
     const img = e.currentTarget as HTMLImageElement
     dims[side] = { w: img.naturalWidth, h: img.naturalHeight }

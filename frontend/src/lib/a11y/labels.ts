@@ -43,8 +43,9 @@ export function fnv1a(s: string): string {
  * DOM id of a history row: unique per repository (hash of the full repo id, not just its length)
  * and stable across re-renders. Only [A-Za-z0-9_-] so it is safe in selectors and IDREFs.
  */
-export function commitOptionId(repoId: string, hash: string): string {
-  return `commit-${fnv1a(repoId)}-${hash.replace(/[^A-Za-z0-9_-]/g, '_')}`
+export function commitOptionId(repoId: string, hash: string, scope = ''): string {
+  // `scope` namespaces the id per view instance (History and File history are mounted together).
+  return `commit-${scope ? scope.replace(/[^A-Za-z0-9_-]/g, '_') + '-' : ''}${fnv1a(repoId)}-${hash.replace(/[^A-Za-z0-9_-]/g, '_')}`
 }
 
 /** "12 additions, 3 deletions" (line counts) for the diff header. */

@@ -52,6 +52,10 @@
   let cur = $state(-1)
   /** The file on disk has no conflict markers left and differs from the rendered merge. */
   let diskDiffers = $state(false)
+  /** The result started from the file on disk (it had no readable conflict markers) — see build(). */
+  let fromDisk = $state(false)
+  /** Reload asked to rebuild the merge from the sides instead of starting from the disk file. */
+  let forceGenerated = false
 
   const textMode = $derived(!!sides && !sides.binary && sides.hasOurs && sides.hasTheirs)
 
@@ -144,11 +148,22 @@
       if (ft >= 0) th = ft + c.theirs.length
     }
     const marker = { ours: s.oursLabel || roles.ours, theirs: s.theirsLabel || roles.theirs, eol }
-    const { text, ranges } = renderRanges(chunks, {}, marker)
+    let { text, ranges } = renderRanges(chunks, {}, marker)
+    // No readable markers on disk (resolved by hand, or unbalanced markers) and the file differs
+    // from the generated merge: start from the file on disk so Save cannot replace manual work;
+    // the generated merge stays one click away.
+    diskDiffers = false
+    fromDisk = false
+    if (!parsed && s.hasWorking && s.working !== text && !forceGenerated) {
+      text = s.working
+      ranges = []
+      chunks = []
+      fromDisk = true
+    } else if (s.hasWorking && s.working !== text) {
+      diskDiffers = true
+    }
+    forceGenerated = false
     initialText = text
-    // Not started from the file on disk (no markers there, e.g. already resolved by hand, or
-    // markers that could not be read): offer to start from it instead.
-    diskDiffers = s.hasWorking && s.working !== text
     oursView = createSide(oursEl, s.ours, sideMarks(sideChunks, 'ours'), oursTitle, lang, eol)
     theirsView = createSide(theirsEl, s.theirs, sideMarks(sideChunks, 'theirs'), theirsTitle, lang, eol)
     const regions = ranges.map((r) => ({ ...r, initial: text.slice(r.from, r.to) }))
@@ -213,7 +228,18 @@
     left = 0
     cur = -1
     diskDiffers = false
+    fromDisk = false
     mergeEditor.dirty[repo.id] = false
+  }
+
+  /** Replace the result with the merge generated from the two sides (the file on disk is dropped). */
+  async function useGenerated() {
+    if (mergeEditor.dirty[repo.id]) {
+      const ok = await confirm({ title: t('merge.dropTitle'), message: t('merge.dropMessage', { path }), okLabel: t('merge.dropOk'), danger: true })
+      if (!ok) return
+    }
+    forceGenerated = true
+    reloadSeq++
   }
 
   async function reload() {
@@ -376,6 +402,12 @@
       <button type="button" class={btn} disabled={!regionCount} onclick={() => take('theirs')} aria-label={`${t('merge.takeTheirs')}: ${theirsTitle}`}>{t('merge.takeTheirs')}</button>
       <button type="button" class={btn} disabled={!regionCount} onclick={() => take('ours-theirs')}>{t('merge.bothOursFirst')}</button>
       <button type="button" class={btn} disabled={!regionCount} onclick={() => take('theirs-ours')}>{t('merge.bothTheirsFirst')}</button>
+      {#if fromDisk}
+        <span class="ml-auto flex items-center gap-1 text-muted" data-merge-from-disk>
+          <TriangleAlert size={13} class="text-modified" aria-hidden="true" />{t('merge.fromDisk')}
+          <button type="button" class={btn} onclick={useGenerated}>{t('merge.useGenerated')}</button>
+        </span>
+      {/if}
       {#if diskDiffers}
         <span class="ml-auto flex items-center gap-1 text-muted">
           <TriangleAlert size={13} class="text-modified" aria-hidden="true" />{t('merge.diskDiffers')}

@@ -49,6 +49,11 @@ describe('commitOptionId', () => {
     expect(id).toMatch(/^commit-[0-9a-f]{8}-deadbeef$/)
     expect(commitOptionId('r', 'r12:x')).toMatch(/^[A-Za-z0-9_-]+$/)
   })
+  it('scope namespaces ids per view instance', () => {
+    expect(commitOptionId('r', 'abc', 'v1')).not.toBe(commitOptionId('r', 'abc', 'v2'))
+    expect(commitOptionId('r', 'abc', 'v:1')).toMatch(/^[A-Za-z0-9_-]+$/)
+    expect(commitOptionId('r', 'abc')).toBe(commitOptionId('r', 'abc', ''))
+  })
   it('fnv1a matches the reference vectors', () => {
     expect(fnv1a('')).toBe('811c9dc5')
     expect(fnv1a('a')).toBe('e40c292c')

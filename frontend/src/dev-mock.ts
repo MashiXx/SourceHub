@@ -153,6 +153,8 @@ const openInfo = (key: string) => {
 
 const listeners = new Map<string, Set<(data: unknown) => void>>()
 const emit = (name: string, data: unknown) => listeners.get(name)?.forEach((cb) => cb(data))
+// Tests: window.__mockEmit('repo:changed', { repoId, refs: false }) simulates a file-watcher event.
+;(window as any).__mockEmit = emit
 const changed = (repoId: string, refs: boolean) => setTimeout(() => emit('repo:changed', { repoId, refs }), 10)
 
 // One remote op per repo, like the backend: a second Start* returns "".
@@ -569,6 +571,8 @@ const App = {
   CommitFiles: () => delay([fc('internal/app/app.go', 'modified', false), fc('frontend/src/App.svelte', 'modified', false), fc('frontend/src/lib/i18n/messages.ts', 'modified', false), fc('frontend/src/dev-mock.ts', 'added', false)]),
   FileDiff: (_id: string, r: any) => {
     // Image files (e.g. assets/logo.png from ?blamefiles): a 64x48 red "before" and a 96x64 green "after".
+    const imgOv = (window as any).__imgOverride?.[r.path]
+    if (imgOv) return delay({ path: r.path, old: '', new: '', binary: true, tooLarge: false, notUtf8: false, notRegular: false, imageKey: imgOv.key ?? 'ov', oldImage: imgOv.oldImage ?? '', newImage: imgOv.newImage ?? '' })
     if (/\.png$/i.test(r.path)) return delay({ path: r.path, old: '', new: '', binary: true, tooLarge: false, notUtf8: false, notRegular: false, imageKey: 'mock-img', ...(r.knownImageKey === 'mock-img' ? { imageUnchanged: true, oldImage: '', newImage: '' } : { oldImage: IMG_OLD, newImage: IMG_NEW }) })
     if (mock.diffFail) return Promise.reject(`fatal: unable to read tree object for ${r.path}\nerror: inflate: data stream error (incorrect header check)`)
     const d = mockDiffs[r.path] ?? { old: '', new: `// ${r.path}\n` }
@@ -782,7 +786,7 @@ const App = {
       : ''
     return delay({
       path, base: binary ? '' : base, ours: binary ? '' : ours, theirs: binary ? '' : theirs,
-      working: binary ? '' : partly || 'HEADER\n<<<<<<< HEAD\nalpha OURS\n=======\nalpha THEIRS\n>>>>>>> feature\nkeep 1\nkeep 2\n<<<<<<< HEAD\nbeta OURS\n=======\nbeta THEIRS\n>>>>>>> feature\nkeep 3\ntail\n',
+      working: binary ? '' : ((window as any).__workingOverride?.[path] ?? partly) || 'HEADER\n<<<<<<< HEAD\nalpha OURS\n=======\nalpha THEIRS\n>>>>>>> feature\nkeep 1\nkeep 2\n<<<<<<< HEAD\nbeta OURS\n=======\nbeta THEIRS\n>>>>>>> feature\nkeep 3\ntail\n',
       hasBase: true, hasOurs: true, hasTheirs: true, hasWorking: true, binary, workingHash: 'h-' + path,
       operation: svn ? 'update' : (s.operation ?? ''),
       oursLabel: svn ? 'r1287' : 'HEAD (main)', theirsLabel: svn ? 'r1289' : 'feature/diff-viewer',

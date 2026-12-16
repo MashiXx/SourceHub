@@ -79,7 +79,7 @@ test.describe('file status is part of the option name', () => {
     const history = page.getByRole('listbox', { name: 'Commit history' })
     await expect(history.getByRole('option').first()).toBeVisible()
     const ids = await history.getByRole('option').evaluateAll((els) => els.map((e) => e.id))
-    for (const id of ids) expect(id).toMatch(/^commit-[0-9a-f]{8}-[A-Za-z0-9_-]+$/)
+    for (const id of ids) expect(id).toMatch(/^commit-[A-Za-z0-9_-]+-[0-9a-f]{8}-[A-Za-z0-9_-]+$/)
     expect(new Set(ids).size).toBe(ids.length)
     await history.focus()
     await page.keyboard.press('ArrowDown')

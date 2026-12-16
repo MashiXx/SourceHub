@@ -8,6 +8,7 @@
   import { api, errText, type FileChange, type FileDiff, type RepoInfo } from '../api'
   import { focusTrap } from '../a11y/focus-trap'
   import { portal } from '../a11y/portal'
+  import { fileAccessibleName } from '../a11y/labels'
   import { changeColor, changeLetter } from '../format'
   import { t, tn } from '../i18n/index.svelte'
   import DiffView from './DiffView.svelte'
@@ -20,16 +21,23 @@
     amendHash = null,
     amend = false,
     canCommit,
+    generation = 0,
+    stale = false,
     onCommit,
     onclose,
   }: {
     repo: RepoInfo
+    /** The staged files (Git) / "Will commit" rows (SVN). */
     files: FileChange[]
     message: string
     /** Short hash of the commit being amended (null when unknown). */
     amendHash?: string | null
     amend?: boolean
     canCommit: boolean
+    /** Changes whenever a new status (index) snapshot arrives: the shown diffs are reloaded. */
+    generation?: number
+    /** True while the status shown may be outdated (reload pending or failed). */
+    stale?: boolean
     onCommit: () => void
     onclose: () => void
   } = $props()
@@ -37,36 +45,74 @@
   const uid = $props.id()
   const titleId = `${uid}-title`
 
-  let selected = $state<string | null>(untrack(() => files[0]?.path ?? null))
+  type Item = { key: string; group: 'staged' | 'head'; f: FileChange }
+  // Amend: the commit's own changes (HEAD) are part of the result as well as what is staged now.
+  let headFiles = $state<FileChange[] | null>(null)
+  let headError = $state<string | null>(null)
+  let headSeq = 0
+  $effect(() => {
+    if (!amend) {
+      headFiles = null
+      headError = null
+      return
+    }
+    void generation
+    const my = ++headSeq
+    api
+      .commitFiles(repo.id, 'HEAD')
+      .then((r) => {
+        if (my === headSeq) {
+          headFiles = r ?? []
+          headError = null
+        }
+      })
+      .catch((e) => {
+        if (my === headSeq) headError = errText(e)
+      })
+  })
+  const items = $derived<Item[]>([
+    ...files.map((f) => ({ key: `staged:${f.path}`, group: 'staged' as const, f })),
+    ...(amend ? (headFiles ?? []).map((f) => ({ key: `head:${f.path}`, group: 'head' as const, f })) : []),
+  ])
+
+  let selected = $state<string | null>(untrack(() => files[0] && `staged:${files[0].path}`))
   // The selected file may leave the list (status refresh while open): fall back to the first.
   $effect(() => {
-    if (selected && !files.some((f) => f.path === selected)) selected = files[0]?.path ?? null
-    else if (!selected && files.length) selected = files[0].path
+    if (selected && !items.some((i) => i.key === selected)) selected = items[0]?.key ?? null
+    else if (!selected && items.length) selected = items[0].key
   })
+  const selItem = $derived(items.find((i) => i.key === selected) ?? null)
 
   let diff = $state<FileDiff | null>(null)
   let loading = $state(false)
   let error = $state<string | null>(null)
   let retry = $state(0)
+  /** Generation the shown diff (or error) was loaded for. */
+  let diffGen = $state(-1)
   let seq = 0
-  // Lazy: only the selected file's diff is requested.
+  // Lazy: only the selected file's diff is requested; it reloads when the index changes.
   $effect(() => {
-    const path = selected
+    const it = selItem
     void retry
-    const f = untrack(() => files.find((x) => x.path === path))
+    const gen = generation
     const my = ++seq
-    if (!f) {
+    if (!it) {
       diff = null
       error = null
       loading = false
+      diffGen = gen
       return
     }
     loading = true
     error = null
+    const req = it.group === 'head' ? { path: it.f.path, oldPath: it.f.oldPath || undefined, commit: 'HEAD' } : { path: it.f.path, oldPath: it.f.oldPath || undefined, staged: true }
     api
-      .fileDiff(repo.id, { path: f.path, oldPath: f.oldPath || undefined, staged: true })
+      .fileDiff(repo.id, req)
       .then((d) => {
-        if (my === seq) diff = d
+        if (my === seq) {
+          diff = d
+          diffGen = gen
+        }
       })
       .catch((e) => {
         if (my !== seq) return
@@ -77,6 +123,8 @@
         if (my === seq) loading = false
       })
   })
+  /** The review shows the current index: Commit waits until it does. */
+  const fresh = $derived(!stale && !loading && !error && !headError && diffGen === generation && (!amend || headFiles !== null))
 
   function key(e: KeyboardEvent) {
     if (e.key === 'Escape') {
@@ -85,9 +133,9 @@
       onclose()
     } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && (e.target as HTMLElement | null)?.closest('[data-review-files]')) {
       e.preventDefault()
-      const i = files.findIndex((f) => f.path === selected)
-      const n = files.length
-      if (n) selected = files[(i + (e.key === 'ArrowDown' ? 1 : -1) + n) % n].path
+      const i = items.findIndex((x) => x.key === selected)
+      const n = items.length
+      if (n) selected = items[(i + (e.key === 'ArrowDown' ? 1 : -1) + n) % n].key
       requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-review-files] [aria-selected="true"]`)?.focus())
     }
   }
@@ -133,32 +181,38 @@
 
     <div class="flex min-h-0 flex-1">
       <div class="flex w-[300px] shrink-0 flex-col border-r border-line">
-        <div class="section-header px-3 pt-2 pb-1">{t('review.files')} · {files.length}</div>
-        {#if files.length}
+        <div class="section-header px-3 pt-2 pb-1">{t('review.files')} · {items.length}</div>
+        {#if items.length}
           <ul class="min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5" role="listbox" aria-label={t('review.fileList')} data-review-files>
-            {#each files as f (f.path)}
+            {#each items as it, i (it.key)}
+              {#if amend && (i === 0 || items[i - 1].group !== it.group)}
+                <li role="presentation" class="section-header px-1.5 pt-2 pb-1" data-review-group={it.group}>
+                  {it.group === 'staged' ? t('review.groupStaged') : amendHash ? t('review.groupHead', { hash: amendHash }) : t('review.groupHeadNoHash')}
+                </li>
+              {/if}
               <!-- svelte-ignore a11y_click_events_have_key_events -->
               <li
                 role="option"
-                aria-selected={f.path === selected}
-                tabindex={f.path === selected ? 0 : -1}
-                class="flex h-7 cursor-pointer items-center gap-2 rounded-md px-1.5 {f.path === selected ? 'bg-selection text-selection-fg' : 'hover:bg-hover'}"
-                title={f.path}
-                onclick={() => (selected = f.path)}
+                aria-selected={it.key === selected}
+                tabindex={it.key === selected ? 0 : -1}
+                aria-label={(amend ? (it.group === 'staged' ? t('review.groupStaged') : t('review.groupHeadShort')) + ', ' : '') + fileAccessibleName(it.f)}
+                class="flex h-7 cursor-pointer items-center gap-2 rounded-md px-1.5 {it.key === selected ? 'bg-selection text-selection-fg' : 'hover:bg-hover'}"
+                title={it.f.path}
+                onclick={() => (selected = it.key)}
               >
-                <span class="w-3.5 shrink-0 text-center font-mono text-[11px] font-semibold" style:color={changeColor(f.kind)} aria-hidden="true">{changeLetter(f.kind)}</span>
-                <span class="min-w-0 flex-1 truncate"><span class="text-muted">{dir(f.path)}</span>{base(f.path)}</span>
+                <span class="w-3.5 shrink-0 text-center font-mono text-[11px] font-semibold" style:color={changeColor(it.f.kind)} aria-hidden="true">{changeLetter(it.f.kind)}</span>
+                <span class="min-w-0 flex-1 truncate"><span class="text-muted">{dir(it.f.path)}</span>{base(it.f.path)}</span>
               </li>
             {/each}
           </ul>
         {:else}
-          <div class="px-3 py-4 text-[12px] text-muted" role="status">{t('review.noFiles')}</div>
+          <div class="px-3 py-4 text-[12px] text-muted" role="status">{headError ? headError : t('review.noFiles')}</div>
         {/if}
       </div>
       <div class="min-w-0 flex-1">
-        {#if error && selected}
-          <DiffError path={selected} {error} retrying={loading} onretry={() => retry++} />
-        {:else if files.length}
+        {#if error && selItem}
+          <DiffError path={selItem.f.path} {error} retrying={loading} onretry={() => retry++} />
+        {:else if items.length}
           <DiffView {diff} {loading} />
         {:else}
           <div class="flex h-full items-center justify-center text-muted">{t('review.selectFile')}</div>
@@ -167,14 +221,14 @@
     </div>
 
     <div class="flex h-12 shrink-0 items-center gap-2 border-t border-line px-4">
-      <span class="min-w-0 flex-1 truncate text-[12px] text-muted">{tn('review.count', files.length)}{#if !canCommit && !message.trim()} · {t('review.needMessage')}{/if}</span>
+      <span class="min-w-0 flex-1 truncate text-[12px] text-muted">{tn('review.count', files.length)}{#if !fresh && !error} · {t('review.refreshing')}{/if}{#if !canCommit && !message.trim()} · {t('review.needMessage')}{/if}</span>
       {#if loading}<LoaderCircle size={14} class="animate-spin text-muted" aria-hidden="true" />{/if}
       <button type="button" class="h-8 rounded-md border border-line bg-surface-2 px-3 font-medium hover:bg-hover" onclick={onclose}>{t('review.cancel')}</button>
       <button
         type="button"
         data-autofocus
         class="h-8 rounded-md bg-primary px-4 font-medium text-on-primary hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-muted"
-        disabled={!canCommit}
+        disabled={!canCommit || !fresh}
         onclick={onCommit}>{t('review.commit')}</button
       >
     </div>

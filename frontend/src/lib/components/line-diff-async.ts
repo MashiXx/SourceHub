@@ -3,7 +3,8 @@
 // result arrives, with an override that returns the precomputed changes (cachedOverride).
 import type { Change } from '@codemirror/merge'
 import { boundedSyncDiff, coarseDiff, isTrivialDiff, toChanges, type DiffResult } from './line-diff'
-import type { DiffRequestMsg, DiffResponseMsg } from './line-diff.worker'
+import type { Hunk } from './line-select'
+import type { DiffRequestMsg, DiffResponseMsg, HunksRequestMsg, HunksResponseMsg } from './line-diff.worker'
 
 /** Time the worker may spend before falling back to a coarse block. */
 export const WORKER_BUDGET_MS = 1500
@@ -18,12 +19,12 @@ export function normalizeEol(s: string): string {
 let worker: Worker | null = null
 let nextId = 0
 /** Pending requests; called with null when the worker died or was killed. */
-const waiting = new Map<number, (r: DiffResponseMsg | null) => void>()
+const waiting = new Map<number, (r: any) => void>()
 
 function getWorker(): Worker {
   if (!worker) {
     worker = new Worker(new URL('./line-diff.worker.ts', import.meta.url), { type: 'module' })
-    worker.onmessage = (e: MessageEvent<DiffResponseMsg>) => {
+    worker.onmessage = (e: MessageEvent<DiffResponseMsg | HunksResponseMsg>) => {
       const cb = waiting.get(e.data.id)
       waiting.delete(e.data.id)
       cb?.(e.data)
@@ -68,7 +69,7 @@ export function diffAsync(a: string, b: string, budgetMs = WORKER_BUDGET_MS): Di
       resolve(coarseDiff(a, b))
       return
     }
-    waiting.set(id, (r) => {
+    waiting.set(id, (r: DiffResponseMsg | null) => {
       clearTimeout(timer)
       resolve(r ? { changes: r.changes, coarse: r.coarse, added: r.added, deleted: r.deleted } : coarseDiff(a, b))
     })
@@ -97,4 +98,44 @@ export function diffAsync(a: string, b: string, budgetMs = WORKER_BUDGET_MS): Di
 export function cachedOverride(a: string, b: string, r: DiffResult): (x: string, y: string) => readonly Change[] {
   const changes = toChanges(r.changes)
   return (x, y) => (x === a && y === b ? changes : toChanges(boundedSyncDiff(x, y).changes))
+}
+
+export interface HunksJob {
+  /** The hunks, or null when line selection is not available (budget exceeded, no worker, worker died). */
+  promise: Promise<Hunk[] | null>
+  cancel(): void
+}
+
+/**
+ * Hunks (line-selection regions) of the raw texts, computed in the diff worker so a big file
+ * never blocks the UI thread. Without workers nothing is computed (selection unavailable).
+ */
+export function hunksAsync(a: string, b: string, budgetMs = 1000): HunksJob {
+  if (typeof Worker === 'undefined') return { promise: Promise.resolve(null), cancel: () => {} }
+  const id = ++nextId
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const promise = new Promise<Hunk[] | null>((resolve) => {
+    let w: Worker
+    try {
+      w = getWorker()
+    } catch {
+      resolve(null)
+      return
+    }
+    waiting.set(id, (r: HunksResponseMsg | null) => {
+      clearTimeout(timer)
+      resolve(r?.hunks ?? null)
+    })
+    timer = setTimeout(() => {
+      if (waiting.has(id)) killWorker()
+    }, budgetMs + WORKER_SLACK_MS)
+    w.postMessage({ id, a, b, budgetMs, kind: 'hunks' } satisfies HunksRequestMsg)
+  })
+  return {
+    promise,
+    cancel: () => {
+      clearTimeout(timer)
+      if (waiting.delete(id) && waiting.size === 0) killWorker()
+    },
+  }
 }

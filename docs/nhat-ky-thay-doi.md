@@ -30,6 +30,28 @@ Lý do: theo đúng spec §9 ("Git làm trước", thứ tự giai đoạn như 
 **Q0.7 — Sau khi xong tính năng mới chạy review Codex vòng 4–5.**
 Lý do: theo thỏa thuận trước đó (tối đa 5 vòng, mục tiêu ≥ 8/10). Review sau khi có đủ tính năng thì mới phản ánh đúng sản phẩm cuối.
 
+**Q0.8 — (yêu cầu thêm 16/12) Clone từ GitHub kèm danh sách repo của tài khoản → thêm Task 8B, làm ngay sau Task 8 (clone/init).**
+Lý do xếp chỗ: tính năng này dùng lại luồng clone của Task 8.
+Cách đăng nhập: app hỏi **Git Credential Manager** (có sẵn trong Git for Windows) qua `git credential fill`.
+- Nếu bạn đã từng push/pull GitHub trên máy, GCM trả lại token sẵn có mà không hỏi gì.
+- Nếu chưa, GCM tự mở trang đăng nhập chính thức của GitHub.
+- Dự phòng: bạn dán Personal Access Token. Token được cất vào kho mật khẩu của hệ điều hành thông qua git; app không giữ bản riêng, trong cài đặt chỉ lưu tên tài khoản.
+
+Lý do chọn cách đăng nhập này:
+- Spec §3 yêu cầu "app không tự lưu mật khẩu Git, dựa vào credential helper".
+- Cách thông thường là OAuth riêng của app, nhưng cách đó cần đăng ký OAuth App trên GitHub để có client ID, mà dự án chưa có.
+- "Ngắt kết nối" chỉ làm app quên tài khoản, không xoá thông tin đăng nhập khỏi GCM, để `git push` của bạn vẫn chạy bình thường.
+
+Spec §2 có ghi "không tích hợp GitHub/GitLab ở giai đoạn 1–3". Mình hiểu câu đó là nói về review code (pull request); lấy danh sách repo để clone không thuộc loại đó, và bạn yêu cầu trực tiếp.
+
+**Q0.9 — (yêu cầu thêm 16/12) Build thêm bản macOS → thêm Task 16, làm sau các tính năng chính.**
+Cách làm cho cả hai bản cùng ổn:
+- Một bộ code chung. Phần riêng từng hệ điều hành nằm trong file `_windows.go` / `_other.go`; giao diện tự đổi theo hệ điều hành (nút cửa sổ, phím ⌘, menu hệ thống, Finder).
+- Từ Task 6 trở đi, mỗi task phải qua thêm bước biên dịch cho macOS (`GOOS=darwin go vet ./...`), để code mới không phụ thuộc vào Windows. Mình đã chạy thử với code hiện tại: qua, không lỗi.
+- GitHub Actions build cả hai bản: `.exe` cho Windows và `.dmg` universal (cả Intel lẫn Apple Silicon) cho macOS.
+
+Lý do: Wails không build chéo từ Windows sang macOS được, và ở đây không có máy Mac để chạy thử. Bạn sẽ test trên Mac sau (bạn đã đồng ý). Bản macOS ban đầu chưa được ký số, nên khi mở lần đầu phải chuột phải → Open; muốn bỏ cảnh báo này thì cần tài khoản Apple Developer.
+
 ---
 
 ## Nhật ký theo task

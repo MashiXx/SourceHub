@@ -1,6 +1,6 @@
 // Typed access to the Go backend (Wails bindings) and backend events.
 import * as App from '../../wailsjs/go/app/App'
-import type { app, settings, vcs } from '../../wailsjs/go/models'
+import type { app, github, settings, vcs } from '../../wailsjs/go/models'
 import { EventsOn, BrowserOpenURL } from '../../wailsjs/runtime/runtime'
 
 export type RepoInfo = app.RepoInfo
@@ -14,6 +14,10 @@ export type Branch = vcs.Branch
 export type Stash = vcs.Stash
 export type DiffRequest = vcs.DiffRequest
 export type FileDiff = vcs.FileDiff
+export type GitHubRepo = github.Repo
+export type GitHubAccount = github.Account
+export type GitHubState = app.GitHubState
+export type GitHubRepoList = app.GitHubRepoList
 export type ConflictSides = vcs.ConflictSides
 export type BlameLine = vcs.BlameLine
 export type ConflictSide = 'ours' | 'theirs'
@@ -141,6 +145,18 @@ export const api = {
   cancelClone: () => App.CancelClone(),
   /** `git init` in `dir` (created if missing) and open it. */
   initRepo: (dir: string) => App.InitRepo(dir),
+  // GitHub (clone list). The token never reaches the UI: only account info and repositories.
+  githubStatus: () => App.GitHubStatus(),
+  /** Interactive: may open Git Credential Manager's sign-in window (minutes); cancel with githubCancelConnect. */
+  githubConnect: () => App.GitHubConnect(),
+  githubCancelConnect: () => App.GitHubCancelConnect(),
+  /** Silent re-login with the helper's cached credential (no window). */
+  githubReconnect: () => App.GitHubReconnect(),
+  githubPATConnect: (token: string) => App.GitHubPATConnect(token),
+  /** Forget the account in the app only; git's stored credential is left alone. */
+  githubDisconnect: () => App.GitHubDisconnect(),
+  githubRepos: (refresh: boolean) => App.GitHubRepos(refresh),
+  setGitHubSSH: (ssh: boolean) => App.SetGitHubSSH(ssh),
   openURL: (url: string) => BrowserOpenURL(url),
 }
 

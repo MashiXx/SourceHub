@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { CloudDownload, Download, FolderGit2, FolderOpen, FolderPlus, GitFork, TriangleAlert } from '@lucide/svelte'
+  import { CloudDownload, Download, FolderGit2, FolderOpen, Cloud, FolderPlus, GitFork, TriangleAlert } from '@lucide/svelte'
   import { host } from '../commands'
   import AppLogo from './AppLogo.svelte'
   import { api, type RecentRepo } from '../api'
@@ -21,7 +21,7 @@
 </script>
 
 <div class="fade-in grid h-full place-items-center overflow-auto bg-surface-0 p-6">
-  <div class="w-[680px] max-w-full -translate-y-[4vh]">
+  <div class="w-[860px] max-w-full -translate-y-[4vh]">
     {#if ui.git && !ui.git.ok}
       <div class="mb-4 flex items-start gap-3 rounded-lg border border-modified/40 bg-modified/10 p-3">
         <TriangleAlert size={18} class="mt-0.5 shrink-0 text-modified" />
@@ -62,6 +62,13 @@
         >
           <GitFork size={16} class="text-muted" />
           {t('welcome.clone')}
+        </button>
+        <button
+          class="flex h-8 items-center gap-2 rounded-md border border-line bg-surface-1 px-3 font-medium hover:bg-hover"
+          onclick={() => host.showClone('github')}
+        >
+          <Cloud size={16} class="text-muted" />
+          {t('welcome.cloneGithub')}
         </button>
         <button
           class="flex h-8 items-center gap-2 rounded-md border border-line bg-surface-1 px-3 font-medium hover:bg-hover"

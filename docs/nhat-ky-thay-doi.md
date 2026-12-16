@@ -389,3 +389,26 @@ Toàn bộ cổng kiểm tra qua: `go build/vet/test`, `svelte-check` 0 lỗi/0 
 **Quyết định:** Clone đặt `GIT_ALLOW_PROTOCOL=https:http:ssh:git:file` (áp dụng cả submodule); ssh không thể treo vì `git.NewRunner` đã đặt `GIT_SSH_COMMAND` với `BatchMode=yes` chỉ khi người dùng chưa cấu hình ssh riêng (GIT_SSH_COMMAND/GIT_SSH/core.sshCommand) — **Lý do:** chặn transport lạ từ `.gitmodules`; giữ nguyên ssh tùy chỉnh của người dùng.
 **Quyết định:** `invalid_clone_url` và `git_auth_failed` chỉ chứa URL đã bỏ userinfo; `redactURL` cắt tại `@` cuối cùng của phần authority (mật khẩu chứa `@`) — **Lý do:** không lộ mật khẩu.
 **Kiểm thử thêm:** fake clone nay clone thật rồi chờ hủy; `TestCloneCancelRemovesPartialDir`, `TestCloneCancelKeepsPreexistingEmptyDir` kiểm tra thật sự (tệp đã ghi bị dọn / thư mục có sẵn còn và rỗng), `TestCloneCancelNeverDeletesForeignFiles` (cả hai kiểu thư mục), `TestCloneCleanupFailureIsReported`, `TestRedactURL`, `TestInvalidCloneURLIsRedacted`, `TestCloneCleanupFailureSurvivesCancel` (App). Đã xóa thư mục `.git` rác mà fake cũ tạo trong `internal/vcs/git/`.
+
+### Task 8B — Kết nối GitHub và clone từ danh sách repo
+
+Cách đăng nhập (Git Credential Manager qua `git credential fill`, PAT dự phòng) và cách hiểu spec §2 đã ghi ở mục Q0.8 phía đầu file; không nhắc lại ở đây.
+
+**Đã làm:**
+- Gói `internal/github`: `Client` (`User`, `Repos` phân trang theo `Link: rel="next"`), `Fill` / `Approve` (gọi `git credential fill|approve`, token chỉ đi qua stdin).
+- App (`internal/app/github.go`): `GitHubConnect`, `GitHubCancelConnect`, `GitHubReconnect`, `GitHubPATConnect`, `GitHubStatus`, `GitHubDisconnect`, `GitHubRepos`, `SetGitHubSSH`. Cài đặt chỉ thêm `githubLogin` và `githubSSH`.
+- Giao diện: tab "GitHub" trong dialog Clone (tìm kiếm, danh sách ảo hoá, chip private/fork/archived, ngôn ngữ, ★, thời gian cập nhật, công tắc HTTPS/SSH), dialog "Tài khoản GitHub…" (File menu), nút "Từ GitHub…" ở màn hình chào, mock (`?ghconnected`, `?ghsaved`, `?ghnocred`, `?gh401`, `?ghrate`, `?ghcapped`), e2e `github.spec.ts`.
+
+**Quyết định:** `GitHubStatus` trả struct `{connected, account, savedLogin}` thay vì cặp `(Account, bool)` — **Lý do:** Wails chỉ bind được hàm trả (giá trị, error); thêm `savedLogin` để hiện nút "Kết nối lại".
+**Quyết định:** `GitHubRepos` trả `{repos, capped}` và `Client.Repos` trả thêm `capped` — **Lý do:** UI phải báo khi danh sách bị cắt ở 3000 repo.
+**Quyết định:** Khi `GET /user` trả 401 (token do helper trả về bị từ chối) chỉ báo `github_auth` và mời dùng PAT; KHÔNG chạy `git credential reject`, và chỉ `approve` sau khi `/user` trả 200 — **Lý do:** reject sẽ xoá thông tin đăng nhập mà `git push` của người dùng đang dùng.
+**Quyết định:** Nếu `fill` trả username nhưng mật khẩu rỗng → coi là không có token (`github_no_credential`) — **Lý do:** không có gì để gọi API.
+**Quyết định:** `git credential fill` chạy với timeout 5 phút, huỷ được từ giao diện (`GitHubCancelConnect`), không đi qua hàng đợi ghi của repo; kết nối lại lúc mở tab dùng `GCM_INTERACTIVE=never` (im lặng, không bật cửa sổ đăng nhập) — **Lý do:** đăng nhập bằng trình duyệt của GCM có thể mất vài phút; tự động kết nối lại không được làm hiện cửa sổ bất ngờ.
+**Quyết định:** Token chỉ gửi tới `https://api.github.com` (host cố định; chỉ hàm test nội bộ đổi được địa chỉ; link `next` sang host khác bị bỏ qua), header `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`, `User-Agent: SourceHub`, timeout 30 giây mỗi request — **Lý do:** tránh lộ token và tuân theo khuyến nghị của GitHub.
+**Quyết định:** Giới hạn 3000 repo (tải tuần tự), báo trên giao diện khi bị cắt; lựa chọn HTTPS/SSH được lưu trong cài đặt (mặc định HTTPS) — **Lý do:** tài khoản thuộc tổ chức lớn có thể có hàng nghìn repo.
+**Quyết định:** Lỗi `approve` (helper không lưu được) bị bỏ qua, phiên vẫn hoạt động; 403 không phải hết quota coi là `github_auth` — **Lý do:** không chặn người dùng chỉ vì kho mật khẩu không ghi được.
+**Quyết định:** Liên kết "Dùng Personal Access Token" luôn hiện ở trạng thái chưa kết nối (kể cả khi lỗi) — **Lý do:** trên macOS `credential fill` dùng osxkeychain, không có đăng nhập bằng trình duyệt, nên PAT là đường chính (Task 16).
+**Quyết định:** Card màn hình chào rộng 680→860px cho 5 nút; baseline `welcome-*.png` cập nhật — **Lý do:** thay đổi giao diện có chủ đích.
+
+**Kiểm thử:** Go (`httptest` + runner giả): `TestReposPaginates`, `TestReposCapped`, `TestReposDoesNotFollowOffHostLink`, `TestUserUnauthorizedMapsGithubAuth`, `TestRateLimitedMapsCode`, `TestOfflineAndCancel`, `TestCredentialFillParsesToken`, `TestCredentialFillNoTokenCases`, `TestApproveSendsTokenOnStdinOnly`; App: `TestDisconnectDoesNotReject`, `TestPATNeverWrittenToSettings`, `TestGitHubConnectFillsApprovesAndSavesLoginOnly`, `TestGitHubReposUnauthorizedDropsTokenWithoutReject`, … Vitest `github-repos.test.ts`; Playwright `github.spec.ts` (9 ca).
+**Chưa kiểm chứng:** chưa gọi GitHub thật và chưa thử với Git Credential Manager thật (đăng nhập trình duyệt); hành vi macOS osxkeychain; thử trên tài khoản có hàng nghìn repo.

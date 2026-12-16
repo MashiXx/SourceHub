@@ -12,6 +12,72 @@ export namespace app {
 	        this.viaStdin = source["viaStdin"];
 	    }
 	}
+	export class GitHubRepoList {
+	    repos: github.Repo[];
+	    capped: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new GitHubRepoList(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.repos = this.convertValues(source["repos"], github.Repo);
+	        this.capped = source["capped"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class GitHubState {
+	    connected: boolean;
+	    account: github.Account;
+	    savedLogin: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new GitHubState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.connected = source["connected"];
+	        this.account = this.convertValues(source["account"], github.Account);
+	        this.savedLogin = source["savedLogin"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class GitInfo {
 	    ok: boolean;
 	    version: string;
@@ -87,6 +153,63 @@ export namespace app {
 
 }
 
+export namespace github {
+	
+	export class Account {
+	    login: string;
+	    name: string;
+	    avatarUrl: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Account(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.login = source["login"];
+	        this.name = source["name"];
+	        this.avatarUrl = source["avatarUrl"];
+	    }
+	}
+	export class Repo {
+	    fullName: string;
+	    name: string;
+	    owner: string;
+	    description: string;
+	    private: boolean;
+	    fork: boolean;
+	    archived: boolean;
+	    language: string;
+	    stars: number;
+	    updatedAt: number;
+	    cloneUrl: string;
+	    sshUrl: string;
+	    defaultBranch: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Repo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.fullName = source["fullName"];
+	        this.name = source["name"];
+	        this.owner = source["owner"];
+	        this.description = source["description"];
+	        this.private = source["private"];
+	        this.fork = source["fork"];
+	        this.archived = source["archived"];
+	        this.language = source["language"];
+	        this.stars = source["stars"];
+	        this.updatedAt = source["updatedAt"];
+	        this.cloneUrl = source["cloneUrl"];
+	        this.sshUrl = source["sshUrl"];
+	        this.defaultBranch = source["defaultBranch"];
+	    }
+	}
+
+}
+
 export namespace settings {
 	
 	export class RecentRepo {
@@ -113,6 +236,8 @@ export namespace settings {
 	    kindChoice: Record<string, string>;
 	    theme: string;
 	    language: string;
+	    githubLogin: string;
+	    githubSSH: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
@@ -125,6 +250,8 @@ export namespace settings {
 	        this.kindChoice = source["kindChoice"];
 	        this.theme = source["theme"];
 	        this.language = source["language"];
+	        this.githubLogin = source["githubLogin"];
+	        this.githubSSH = source["githubSSH"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

@@ -145,6 +145,24 @@ if (q.has('watchdegraded'))
 function emitEarlyWatchError() {
   for (const [repoId, error] of Object.entries(watchErrors)) emit('watch:error', { repoId, error })
 }
+const ghAccount = { login: 'octocat', name: 'The Octocat', avatarUrl: '' }
+let ghOn = q.has('ghconnected')
+let ghLogin = q.has('ghconnected') || q.has('ghsaved') ? 'octocat' : ''
+let ghSSH = false
+let ghPending: { timer: ReturnType<typeof setTimeout>; reject: (e: string) => void } | null = null
+const ghConnect = () => { ghOn = true; ghLogin = 'octocat' }
+const ghState = () => ({ connected: ghOn, account: ghOn ? ghAccount : { login: '', name: '', avatarUrl: '' }, savedLogin: ghLogin })
+const ghRepoNames = ['acme/rocket', 'acme/web-portal', 'octocat/hello-world', 'octocat/dotfiles', 'octocat/old-site', 'umbrella/secret-lab']
+const ghRepos = Array.from({ length: 60 }, (_, i) => {
+  const base = ghRepoNames[i % ghRepoNames.length]
+  const fullName = i < ghRepoNames.length ? base : `${base.split('/')[0]}/${base.split('/')[1]}-${i}`
+  const [owner, name] = fullName.split('/')
+  return {
+    fullName, name, owner, description: i % 3 === 0 ? '' : `Description of ${name}`, private: i % 4 === 0, fork: i % 5 === 1, archived: i === 4,
+    language: ['Go', 'TypeScript', 'Rust', ''][i % 4], stars: i * 7, updatedAt: now - i * 5000,
+    cloneUrl: `https://github.com/${fullName}.git`, sshUrl: `git@github.com:${fullName}.git`, defaultBranch: 'main',
+  }
+})
 let cloneOp: { opId: string; timers: ReturnType<typeof setTimeout>[] } | null = null
 let checkoutTimer: { timer: ReturnType<typeof setTimeout>; reject: (e: string) => void } | null = null
 
@@ -228,7 +246,7 @@ const App = {
   // ?corruptsettings: the settings file was corrupt and moved to a backup at startup.
   SettingsNotice: () =>
     delay(q.has('corruptsettings') ? { backupPath: 'C:\\Users\\dev\\AppData\\Roaming\\SourceHub\\settings.json.corrupt-20261215T100000Z.bak', readOnly: false, readError: '' } : { backupPath: '', readOnly: false, readError: '' }),
-  GetSettings: () => delay({ recent: [], openTabs: [], kindChoice: {}, theme, language }),
+  GetSettings: () => delay({ recent: [], openTabs: [], kindChoice: {}, theme, language, githubLogin: ghLogin, githubSSH: ghSSH }),
   SetTheme: (t: string) => { theme = t; return delay(undefined) },
   SetLanguage: (l: string) => { language = l; return delay(undefined) },
   OpenInExplorer: (id: string) => { console.info('[mock] explorer', id); return delay(undefined) },
@@ -631,6 +649,36 @@ const App = {
     branches[id] = []
     return delay(openInfo(id))
   },
+  // GitHub: ?ghconnected (starts connected), ?ghsaved (remembered login, needs Reconnect), ?ghnocred (helper has
+  // no credential), ?gh401 (repo list fails with github_auth), ?ghrate (github_rate_limited), ?ghcapped (list is cut).
+  GitHubStatus: () => delay(ghState()),
+  GitHubReconnect: () => {
+    if (q.has('ghsaved') && !q.has('ghnocred') && !q.has('ghkeepoff')) ghConnect()
+    return delay(ghState())
+  },
+  GitHubConnect: () => {
+    if (q.has('ghnocred')) return new Promise((_, rej) => setTimeout(() => rej(appErr('github_no_credential')), 300))
+    return new Promise((res, rej) => {
+      ghPending = { timer: setTimeout(() => { ghPending = null; ghConnect(); res(ghAccount) }, 700), reject: rej }
+    })
+  },
+  GitHubCancelConnect: () => {
+    if (ghPending) { clearTimeout(ghPending.timer); ghPending.reject('canceled'); ghPending = null }
+    return delay(undefined)
+  },
+  GitHubPATConnect: (token: string) => {
+    if (token === 'bad') return reject('github_auth')
+    ghConnect()
+    return delay(ghAccount)
+  },
+  GitHubDisconnect: () => { ghOn = false; ghLogin = ''; return delay(undefined) },
+  GitHubRepos: (_refresh: boolean) => {
+    if (!ghOn) return reject('github_auth')
+    if (q.has('gh401')) { ghOn = false; return reject('github_auth') }
+    if (q.has('ghrate')) return reject('github_rate_limited')
+    return delay({ repos: ghRepos, capped: q.has('ghcapped') }, 200)
+  },
+  SetGitHubSSH: (v: boolean) => { ghSSH = v; return delay(undefined) },
   CancelOp: (opId: string) => {
     for (const [repoId, op] of running) if (op.opId === opId) finishOp(repoId, op.kind, opId, 'canceled')
     return delay(undefined)

@@ -52,7 +52,8 @@ export const host = {
   showShortcuts: () => {},
   showAbout: () => {},
   showCheckout: () => {},
-  showClone: () => {},
+  showClone: (_source?: string) => {},
+  showGitHubAccount: () => {},
   showActivity: () => {},
   /** True while one of the app's own modal dialogs (shortcuts/about) is open. */
   modalOpen: () => false,
@@ -297,6 +298,8 @@ export const commands: Command[] = [
   // File
   { id: 'file.open', group: 'file', labelKey: 'cmd.file.open', shortcut: 'Ctrl+O', run: openFolderDialog },
   { id: 'file.clone', group: 'file', labelKey: 'cmd.file.clone', run: () => host.showClone() },
+  { id: 'file.cloneGithub', group: 'file', labelKey: 'cmd.file.cloneGithub', run: () => host.showClone('github') },
+  { id: 'file.githubAccount', group: 'file', labelKey: 'cmd.file.githubAccount', run: () => host.showGitHubAccount() },
   { id: 'file.init', group: 'file', labelKey: 'cmd.file.init', run: () => void initRepoDialog() },
   { id: 'file.checkoutSvn', group: 'file', labelKey: 'cmd.file.checkoutSvn', run: () => host.showCheckout() },
   { id: 'file.closeTab', group: 'file', labelKey: 'cmd.file.closeTab', shortcut: 'Ctrl+W', enabled: hasRepo, run: () => { const id = repoId(); if (id) closeTab(id) } },
@@ -421,7 +424,7 @@ export const menus: MenuDef[] = [
   {
     id: 'file', labelKey: 'menu.file', accessKey: 'f',
     items: () => [
-      c('file.open'), c('file.clone'), c('file.init'), c('file.checkoutSvn'),
+      c('file.open'), c('file.clone'), c('file.cloneGithub'), c('file.init'), c('file.githubAccount'), c('file.checkoutSvn'),
       {
         kind: 'sub', labelKey: 'menu.file.recent',
         items: (ctx) => ctx.recent.length

@@ -13,6 +13,7 @@
   import AboutDialog from './lib/components/AboutDialog.svelte'
   import CheckoutDialog from './lib/components/CheckoutDialog.svelte'
   import CloneDialog from './lib/components/CloneDialog.svelte'
+  import GitHubAccountDialog from './lib/components/GitHubAccountDialog.svelte'
   import SignInDialog from './lib/components/SignInDialog.svelte'
   import BranchDialog from './lib/components/BranchDialog.svelte'
   import { refDialog } from './lib/ref-actions.svelte'
@@ -34,12 +35,14 @@
     if (id) untrack(() => (recent = mruTouch(recent, id, KEEP_MOUNTED)))
   })
   const mounted = $derived(new Set(recent))
-  let modal = $state<'shortcuts' | 'about' | 'checkout' | 'clone' | 'activity' | null>(null)
+  let modal = $state<'shortcuts' | 'about' | 'checkout' | 'clone' | 'github' | 'activity' | null>(null)
 
   host.showShortcuts = () => (modal = 'shortcuts')
   host.showAbout = () => (modal = 'about')
   host.showCheckout = () => (modal = 'checkout')
-  host.showClone = () => (modal = 'clone')
+  let cloneSource = $state('url')
+  host.showClone = (source = 'url') => ((cloneSource = source), (modal = 'clone'))
+  host.showGitHubAccount = () => (modal = 'github')
   host.showActivity = () => (modal = 'activity')
   host.modalOpen = () => modal !== null || signIn.current !== null || refDialog.current !== null || stashState.dialog !== null || historyDialog.current !== null
 
@@ -85,7 +88,8 @@
 {#if modal === 'shortcuts'}<ShortcutsDialog onclose={() => (modal = null)} />{/if}
 {#if modal === 'about'}<AboutDialog onclose={() => (modal = null)} />{/if}
 {#if modal === 'checkout'}<CheckoutDialog onclose={() => (modal = null)} />{/if}
-{#if modal === 'clone'}<CloneDialog onclose={() => (modal = null)} />{/if}
+{#if modal === 'clone'}<CloneDialog initialSource={cloneSource} onclose={() => (modal = null)} />{/if}
+{#if modal === 'github'}<GitHubAccountDialog onclose={() => (modal = null)} />{/if}
 {#if modal === 'activity'}<ActivityLog onclose={() => (modal = null)} />{/if}
 {#if refDialog.current}
   {#key refDialog.current}<BranchDialog request={refDialog.current} onclose={() => (refDialog.current = null)} />{/key}

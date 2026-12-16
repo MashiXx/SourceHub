@@ -110,6 +110,34 @@ export function GetSettings() {
   return window['go']['app']['App']['GetSettings']();
 }
 
+export function GitHubCancelConnect() {
+  return window['go']['app']['App']['GitHubCancelConnect']();
+}
+
+export function GitHubConnect() {
+  return window['go']['app']['App']['GitHubConnect']();
+}
+
+export function GitHubDisconnect() {
+  return window['go']['app']['App']['GitHubDisconnect']();
+}
+
+export function GitHubPATConnect(arg1) {
+  return window['go']['app']['App']['GitHubPATConnect'](arg1);
+}
+
+export function GitHubReconnect() {
+  return window['go']['app']['App']['GitHubReconnect']();
+}
+
+export function GitHubRepos(arg1) {
+  return window['go']['app']['App']['GitHubRepos'](arg1);
+}
+
+export function GitHubStatus() {
+  return window['go']['app']['App']['GitHubStatus']();
+}
+
 export function GitInfo() {
   return window['go']['app']['App']['GitInfo']();
 }
@@ -196,6 +224,10 @@ export function SVNInfo() {
 
 export function SetCredentials(arg1, arg2, arg3, arg4) {
   return window['go']['app']['App']['SetCredentials'](arg1, arg2, arg3, arg4);
+}
+
+export function SetGitHubSSH(arg1) {
+  return window['go']['app']['App']['SetGitHubSSH'](arg1);
 }
 
 export function SetLanguage(arg1) {

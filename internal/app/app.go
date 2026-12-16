@@ -14,6 +14,7 @@ import (
 
 	"sourcehub/internal/apperr"
 	"sourcehub/internal/detect"
+	"sourcehub/internal/github"
 	"sourcehub/internal/settings"
 	"sourcehub/internal/vcs"
 	"sourcehub/internal/vcs/git"
@@ -157,6 +158,10 @@ type App struct {
 	svnPath string
 	svn     GitInfo
 	svnErr  error
+
+	gh        githubState // guarded by mu
+	ghRunner  func(silent bool) github.GitRunner
+	newGitHub func(token string) githubAPI
 
 	checkoutMu     sync.Mutex
 	checkoutCancel context.CancelFunc // non-nil while a checkout runs

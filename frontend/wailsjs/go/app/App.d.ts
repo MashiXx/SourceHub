@@ -3,6 +3,7 @@
 import {vcs} from '../models';
 import {app} from '../models';
 import {settings} from '../models';
+import {github} from '../models';
 
 export function AbortOp(arg1:string):Promise<void>;
 
@@ -58,6 +59,20 @@ export function Fingerprints(arg1:string,arg2:Array<string>):Promise<Record<stri
 
 export function GetSettings():Promise<settings.Settings>;
 
+export function GitHubCancelConnect():Promise<void>;
+
+export function GitHubConnect():Promise<github.Account>;
+
+export function GitHubDisconnect():Promise<void>;
+
+export function GitHubPATConnect(arg1:string):Promise<github.Account>;
+
+export function GitHubReconnect():Promise<app.GitHubState>;
+
+export function GitHubRepos(arg1:boolean):Promise<app.GitHubRepoList>;
+
+export function GitHubStatus():Promise<app.GitHubState>;
+
 export function GitInfo():Promise<app.GitInfo>;
 
 export function HeadMessage(arg1:string):Promise<string>;
@@ -101,6 +116,8 @@ export function Revert(arg1:string,arg2:Array<string>):Promise<void>;
 export function SVNInfo():Promise<app.GitInfo>;
 
 export function SetCredentials(arg1:string,arg2:number,arg3:string,arg4:string):Promise<void>;
+
+export function SetGitHubSSH(arg1:boolean):Promise<void>;
 
 export function SetLanguage(arg1:string):Promise<void>;
 

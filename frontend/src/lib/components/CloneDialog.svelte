@@ -4,9 +4,11 @@
   // of `sources`) fills `url`; the common part (parent folder, folder name, submodules) and the
   // background clone are shared. Progress and the result arrive as op:progress / op:done events
   // with repoId "" (see App.StartClone).
-  import { onMount, tick } from 'svelte'
+  import { onMount, tick, untrack } from 'svelte'
   import { FolderOpen, LoaderCircle } from '@lucide/svelte'
-  import { api, errText, onEvent, type OpDone } from '../api'
+  import { api, errText, onEvent, type GitHubRepo, type OpDone } from '../api'
+  import GitHubPanel from './GitHubPanel.svelte'
+  import { cloneUrlFor } from '../github-repos'
   import { addTab } from '../state.svelte'
   import { toast } from '../toast.svelte'
   import { focusTrap } from '../a11y/focus-trap'
@@ -14,10 +16,16 @@
   import { cloneFolderName, isValidCloneSource, isValidFolderName, joinPath } from '../clone'
   import { lastProgress } from '../ops'
 
-  let { onclose }: { onclose: () => void } = $props()
+  let { onclose, initialSource = 'url' }: { onclose: () => void; initialSource?: string } = $props()
 
-  const sources = [{ id: 'url', labelKey: 'clone.tab.url' }]
-  let source = $state('url')
+  const sources = [
+    { id: 'url', labelKey: 'clone.tab.url' },
+    { id: 'github', labelKey: 'clone.tab.github' },
+  ]
+  let source = $state(untrack(() => (sources.some((s) => s.id === initialSource) ? initialSource : 'url')))
+  let ssh = $state(false)
+  let picked = $state('') // fullName of the repo chosen in the GitHub tab
+  let pickedRepo: GitHubRepo | null = null
 
   let url = $state('')
   let parent = $state('')
@@ -41,7 +49,30 @@
   const canSubmit = $derived(!busy && url.trim() !== '' && !urlBad && target !== '')
   const progress = $derived(busy && line ? lastProgress(line) : null)
 
+  function pick(r: GitHubRepo) {
+    pickedRepo = r
+    picked = r.fullName
+    url = cloneUrlFor(r, ssh)
+    nameTouched = false
+  }
+
+  function setProtocol(v: boolean) {
+    ssh = v
+    if (pickedRepo) url = cloneUrlFor(pickedRepo, v)
+    api.setGitHubSSH(v).catch((e) => toast('error', t('gh.protocolSaveFailed'), errText(e)))
+  }
+
+  function tabKey(e: KeyboardEvent) {
+    const i = sources.findIndex((s) => s.id === source)
+    const next = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : null
+    if (next === null || busy) return
+    e.preventDefault()
+    source = sources[(next + sources.length) % sources.length].id
+    void tick().then(() => document.getElementById(`sh-clone-tab-${source}`)?.focus())
+  }
+
   onMount(() => {
+    api.getSettings().then((s) => (ssh = !!s.githubSSH)).catch(() => {})
     const offs = [
       onEvent('op:progress', (p) => {
         if (busy && p.repoId === '') line = p.line
@@ -153,13 +184,19 @@
           tabindex={source === s.id ? 0 : -1}
           disabled={busy}
           class="-mb-px h-8 border-b-2 px-3 text-[13px] font-medium {source === s.id ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg'}"
+          onkeydown={tabKey}
           onclick={() => (source = s.id)}
         >{t(s.labelKey)}</button>
       {/each}
     </div>
 
     <form class="mt-4 flex flex-col gap-3" autocomplete="off" onsubmit={submit}>
-      {#if source === 'url'}
+      {#if source === 'github'}
+        <GitHubPanel bind:ssh selected={picked} disabled={busy} onpick={pick} onprotocol={setProtocol} />
+        {#if picked}
+          <div class="truncate font-mono text-[12px] text-muted" title={url}>{url}</div>
+        {/if}
+      {:else if source === 'url'}
         <div role="tabpanel" id="sh-clone-panel-url" aria-labelledby="sh-clone-tab-url" class="flex flex-col gap-1">
           <label class="lbl" for="sh-clone-url">{t('clone.url')}</label>
           <input

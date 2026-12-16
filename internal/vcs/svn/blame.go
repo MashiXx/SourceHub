@@ -36,7 +36,9 @@ func (r *Repo) Blame(ctx context.Context, path, rev string) ([]vcs.BlameLine, er
 	if err != nil {
 		return nil, err
 	}
-	target := pegEscape(rel)
+	// "./" keeps a file named "-x" from being read as an option.
+	local := "./" + rel
+	target := pegEscape(local)
 	var revArgs []string
 	if rev != "" {
 		n, err := parseRev(rev)
@@ -44,7 +46,7 @@ func (r *Repo) Blame(ctx context.Context, path, rev string) ([]vcs.BlameLine, er
 			return nil, err
 		}
 		s := strconv.FormatInt(n, 10)
-		target = rel + "@" + s
+		target = local + "@" + s
 		revArgs = []string{"-r", s}
 	}
 	// The text first: it also tells binary and non-UTF-8 files (svn would skip them).

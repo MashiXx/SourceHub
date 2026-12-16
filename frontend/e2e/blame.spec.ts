@@ -2,7 +2,7 @@
 // Repository menu commands; blame gutter grouping, uncommitted lines, jump to History, big files,
 // binary / not-UTF-8 notices and the SVN entry points.
 import { expect, test } from '@playwright/test'
-import { calls, open, spy, waitCalls } from './helpers'
+import { calls, open, sidebarNav, spy, waitCalls } from './helpers'
 
 const blame = (page: import('@playwright/test').Page) => page.locator('[data-blame]')
 const fileRow = (page: import('@playwright/test').Page, name: string | RegExp) => page.getByRole('option', { name })
@@ -82,6 +82,36 @@ test.describe('blame', () => {
     await expect(page.getByRole('menuitem', { name: 'File history' })).toBeVisible()
     await expect(page.getByRole('menuitem', { name: 'Blame' })).toHaveCount(0)
     expect(errors).toEqual([])
+  })
+})
+
+test.describe('historical files', () => {
+  test('a commit file row blames at that commit; the commands follow the visible list', async ({ page }) => {
+    const errors = await open(page)
+    await spy(page, ['Blame'])
+    // Select a file in Local Changes, then a file of a commit in History.
+    await fileRow(page, /app\.go/).click()
+    await sidebarNav(page, 'History').click()
+    await page.getByRole('listbox', { name: 'Commit history' }).getByRole('option').first().click()
+    const files = page.getByRole('listbox', { name: /files/i }).last()
+    await files.getByRole('option', { name: /App\.svelte/ }).click()
+    await page.getByRole('menuitem', { name: /Repository/ }).click()
+    await page.getByRole('menuitem', { name: 'Blame Selected File' }).click()
+    const [args] = await waitCalls(page, 'Blame')
+    expect(args[1]).toBe('frontend/src/App.svelte') // the commit's file, not Local Changes' app.go
+    expect(String(args[2])).toMatch(/^ed11d0c5a1/) // at the commit
+    expect(errors).toEqual([])
+  })
+
+  test('row menu of a commit file blames at the commit', async ({ page }) => {
+    await open(page)
+    await spy(page, ['Blame'])
+    await sidebarNav(page, 'History').click()
+    await page.getByRole('listbox', { name: 'Commit history' }).getByRole('option').first().click()
+    await page.getByRole('listbox', { name: /files/i }).last().getByRole('option', { name: /app\.go/ }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Blame' }).click()
+    const [args] = await waitCalls(page, 'Blame')
+    expect(args.slice(1)).toEqual(['internal/app/app.go', expect.stringMatching(/^ed11d0c5a1/)])
   })
 })
 

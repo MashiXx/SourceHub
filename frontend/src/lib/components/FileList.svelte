@@ -2,7 +2,7 @@
   import { tick, untrack } from 'svelte'
   import VirtualList from './VirtualList.svelte'
   import type { FileChange, RepoInfo } from '../api'
-  import { fileViews, fileViewMenu } from '../file-views.svelte'
+  import { fileViewMenu, setFocus, type FileCtx } from '../file-views.svelte'
   import { baseName, changeColor, changeLetter, dirName } from '../format'
   import { rangeSelect } from '../views/changes-logic'
   import { t } from '../i18n/index.svelte'
@@ -26,6 +26,7 @@
     primaryDisabled = false,
     flagged = null,
     repo,
+    fileCtx = { view: 'changes' },
   }: {
     files: FileChange[]
     selected: string | null
@@ -45,6 +46,8 @@
     /** The repo these files belong to: adds "File history" / "Blame" to the row menu and
      *  publishes the selected file for the file.history / file.blame commands. */
     repo?: RepoInfo
+    /** Which view hosts the list and which revision its rows belong to (see FileCtx). */
+    fileCtx?: FileCtx
   } = $props()
 
   const uid = $props.id()
@@ -59,17 +62,15 @@
   let menu = $state<{ x: number; y: number; items: MenuItem[]; keyboard: boolean } | null>(null)
   let menuEl: HTMLDivElement | undefined = $state()
 
-  // The selected row is the target of the file.history / file.blame commands.
+  // The selected row is the target of the file.history / file.blame commands while this list's view is shown.
   $effect(() => {
     const id = repo?.id
     const sel = selected
+    const ctx = fileCtx
     if (!id) return
     const kind = untrack(() => files.find((f) => f.path === sel)?.kind ?? 'modified')
-    if (sel) fileViews.focus[id] = { owner: uid, path: sel, kind }
-    else if (fileViews.focus[id]?.owner === uid) delete fileViews.focus[id]
-    return () => {
-      if (fileViews.focus[id]?.owner === uid) delete fileViews.focus[id]
-    }
+    setFocus(id, ctx.view, sel ? { owner: uid, path: sel, kind, rev: ctx.rev ?? '', blame: ctx.blame !== false } : null, uid)
+    return () => setFocus(id, ctx.view, null, uid)
   })
 
   const paths = $derived(files.map((f) => f.path))
@@ -181,7 +182,7 @@
     const fs = selectedFiles()
     const items: MenuItem[] = [
       ...(contextItems?.(fs) ?? []),
-      ...(repo ? fileViewMenu(repo, fs, { history: t('fileMenu.history'), blame: t('fileMenu.blame') }) : []),
+      ...(repo ? fileViewMenu(repo, fs, { history: t('fileMenu.history'), blame: t('fileMenu.blame') }, fileCtx) : []),
     ]
     if (!items.length) return
     menu = { x, y, items, keyboard }

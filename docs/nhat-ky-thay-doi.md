@@ -352,3 +352,9 @@ Toàn bộ cổng kiểm tra qua: `go build/vet/test`, `svelte-check` 0 lỗi/0 
 
 **Chưa kiểm chứng:** chưa chạy trong cửa sổ Wails thật (chỉ dev-mock + test Go với git/svn thật); chưa thử blame ở một revision cũ từ giao diện (backend hỗ trợ tham số `rev`, giao diện chỉ gọi với bản làm việc); SVN blame với thuộc tính `svn:eol-style` khác `\n` chưa thử; không có `--use-merge-history` cho SVN blame; blame SVN của tệp sửa cục bộ hiển thị theo BASE (không có dòng "chưa commit"); Git blame bỏ qua `.git-blame-ignore-revs` mặc định của git (không cấu hình); chưa đo hiệu năng blame của tệp rất lớn (>100k dòng) trên git thật.
 
+**Sửa sau review (vòng 1):**
+**Quyết định:** hàng tệp của commit mở Blame tại chính commit đó (`rev` = hash, đường dẫn = đường dẫn tại commit); hàng của stash không có Blame (ref stash dịch chuyển, không có revision ổn định) nhưng vẫn có Lịch sử tệp — **Lý do:** trước đây Blame luôn chạy trên tệp làm việc hiện tại nên sai với tệp đổi tên/đã xóa. Lịch sử tệp của hàng commit vẫn tính từ HEAD (`FileLog` chưa có tham số revision).
+**Quyết định:** tệp đang chọn cho lệnh `file.history`/`file.blame` được lưu theo từng view (`fileViews.focus[repo][view]`), lệnh chỉ đọc danh sách của view đang hiển thị — **Lý do:** Thay đổi cục bộ và danh sách tệp của commit trước đây ghi đè lẫn nhau.
+**Quyết định:** đường dẫn tương đối của SVN Blame có tiền tố `./` (`svn cat/blame/log ./-notes.txt@`) — **Lý do:** tệp tên bắt đầu bằng `-` bị hiểu là tùy chọn; chỉ sửa mã Task 7, không động tới các lệnh SVN khác (sẽ có task rà soát).
+- Test thêm: `TestSVNBlameLeadingDashFile` (đã xác nhận fail trước khi sửa: `invalid option character: n`), `TestSVNBlameBranchSubfolder` (dòng từ revision trước khi tạo nhánh cùng tóm tắt), `file-views.test.ts` (5 test), 2 e2e (Blame tại commit, lệnh theo view đang hiển thị).
+- Chưa làm (tùy chọn): dùng chung snippet hàng/phím của History với Lịch sử tệp; xóa bộ lọc hash sau khi nhảy tới commit.

@@ -111,7 +111,7 @@
     {#if filesError}
       <div class="p-3 text-[12px] text-deleted select-text">{translateError(filesError)}</div>
     {:else}
-      <FileList {repo} {files} selected={selectedPath} onSelect={(f: FileChange) => (selectedPath = f.path)} />
+      <FileList {repo} fileCtx={{ view: stash ? 'stash' : 'history', rev: stash ? '' : hash, blame: !stash }} {files} selected={selectedPath} onSelect={(f: FileChange) => (selectedPath = f.path)} />
     {/if}
   </div>
 {/snippet}

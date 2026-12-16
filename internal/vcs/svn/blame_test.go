@@ -127,3 +127,45 @@ func TestSVNFileLogBranchSubfolder(t *testing.T) {
 		t.Fatalf("diff = %+v err=%v", d, err)
 	}
 }
+
+func TestSVNBlameLeadingDashFile(t *testing.T) {
+	f := newFixture(t)
+	writeFile(t, f.wc, "-notes.txt", "a\nb\n")
+	commitAll(t, f.wc, "add dash file")
+	lines, err := f.repo.Blame(bg, "-notes.txt", "")
+	if err != nil || len(lines) != 2 || lines[0].Summary != "add dash file" {
+		t.Fatalf("lines = %+v err=%v", lines, err)
+	}
+	old, err := f.repo.Blame(bg, "-notes.txt", "2")
+	if err != nil || len(old) != 2 {
+		t.Fatalf("rev blame = %+v err=%v", old, err)
+	}
+	log, err := f.repo.FileLog(bg, "-notes.txt", vcs.LogQuery{})
+	if err != nil || len(log) != 1 {
+		t.Fatalf("log = %+v err=%v", log, err)
+	}
+}
+
+func TestSVNBlameBranchSubfolder(t *testing.T) {
+	f := newFixture(t)
+	writeFile(t, f.wc, "f.txt", "one\n")
+	commitAll(t, f.wc, "trunk add")
+	writeFile(t, f.wc, "f.txt", "one\ntwo\n")
+	sv(t, f.wc, "commit", "-m", "trunk edit")
+	sv(t, "", "copy", "-m", "branch", f.url+"/trunk", f.url+"/branches/b")
+	bwc := f.dir + "/bwc"
+	sv(t, "", "checkout", f.url+"/branches/b", bwc)
+	writeFile(t, bwc, "f.txt", "one\ntwo\nthree\n")
+	sv(t, bwc, "commit", "-m", "branch edit")
+	sv(t, bwc, "update")
+	lines, err := openTest(t, bwc).Blame(bg, "f.txt", "")
+	if err != nil || len(lines) != 3 {
+		t.Fatalf("lines = %+v err=%v", lines, err)
+	}
+	want := []string{"trunk add", "trunk edit", "branch edit"}
+	for i, w := range want {
+		if lines[i].Summary != w || lines[i].Author == "" {
+			t.Fatalf("line %d = %+v want summary %q", i, lines[i], w)
+		}
+	}
+}

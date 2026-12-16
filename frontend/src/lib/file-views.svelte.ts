@@ -11,6 +11,23 @@ export interface FileTarget {
   rev: string
 }
 
+/** Where a file list sits: the view hosting it, the revision its rows belong to, and whether Blame makes sense. */
+export interface FileCtx {
+  view: View
+  /** Commit the rows are the files of ("" = working copy rows). Blame opens at this revision. */
+  rev?: string
+  /** false hides Blame (stash rows: a stash ref shifts, there is no stable revision to blame at). */
+  blame?: boolean
+}
+
+export interface FocusedFile {
+  owner: string
+  path: string
+  kind: string
+  rev: string
+  blame: boolean
+}
+
 export const fileViews = $state<{
   history: Record<string, FileTarget | undefined>
   blame: Record<string, FileTarget | undefined>
@@ -18,8 +35,8 @@ export const fileViews = $state<{
   back: Record<string, View | undefined>
   /** Commit History should select next (set by the blame gutter; consumed by History). */
   jump: Record<string, string | undefined>
-  /** File selected in a file list, for the file.history / file.blame commands. */
-  focus: Record<string, { owner: string; path: string; kind: string } | undefined>
+  /** File selected in a file list per view that hosts one, for the file.history / file.blame commands. */
+  focus: Record<string, Partial<Record<View, FocusedFile>> | undefined>
 }>({ history: {}, blame: {}, back: {}, jump: {}, focus: {} })
 
 const isFileView = (v: View | undefined) => v === 'fileHistory' || v === 'blame'
@@ -65,14 +82,25 @@ export function jumpToCommit(repoId: string, hash: string) {
 }
 
 /** Context-menu entries for the file(s) of a file row (only for exactly one file). */
-export function fileViewMenu(repo: RepoInfo, fs: FileChange[], labels: { history: string; blame: string }) {
+export function fileViewMenu(repo: RepoInfo, fs: FileChange[], labels: { history: string; blame: string }, ctx: FileCtx = { view: 'changes' }) {
   if (fs.length !== 1) return []
   const f = fs[0]
   const caps = repoCaps(repo)
   const items: { label: string; run: () => void }[] = []
   if (caps.fileHistory) items.push({ label: labels.history, run: () => openFileHistory(repo, f.path) })
-  if (caps.blame && canBlameKind(f.kind)) items.push({ label: labels.blame, run: () => openBlame(repo, f.path) })
+  if (caps.blame && ctx.blame !== false && canBlameKind(f.kind)) items.push({ label: labels.blame, run: () => openBlame(repo, f.path, ctx.rev ?? '') })
   return items
+}
+
+/** The selected file of the list in the view being shown (commands act on it, not on another view's list). */
+export function activeFocus(repoId: string): FocusedFile | undefined {
+  return fileViews.focus[repoId]?.[ui.view[repoId] ?? 'changes']
+}
+
+export function setFocus(repoId: string, view: View, f: FocusedFile | null, owner: string) {
+  const m = (fileViews.focus[repoId] ??= {})
+  if (f) m[view] = f
+  else if (m[view]?.owner === owner) delete m[view]
 }
 
 export function forgetFileViews(repoId: string) {

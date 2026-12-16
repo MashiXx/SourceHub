@@ -603,3 +603,150 @@ func TestInteractiveRebaseEditStopIsNotAHookFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func writeHook(t *testing.T, dir, script string) string {
+	t.Helper()
+	hook := filepath.Join(dir, ".git", "hooks", "commit-msg")
+	if err := os.WriteFile(hook, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return hook
+}
+
+func TestInteractiveRebaseHookRejectsNonFastForwardReword(t *testing.T) {
+	dir, run, r := irRepo(t)
+	hook := writeHook(t, dir, "#!/bin/sh\ngrep -q '^JIRA-' \"$1\" || { echo NEED-JIRA-PREFIX >&2; exit 1; }\n")
+	base := head(run, "HEAD~3")
+	items := setActions(todoItems(t, r, "HEAD~3"), "reword", "reword", "pick")
+	items[0].Message = "JIRA-1 first"
+	items[1].Message = "second without prefix"
+	err := r.RunInteractiveRebase(bg, "HEAD~3", items)
+	wantCode(t, err, "rebase_hook_failed")
+	if !strings.Contains(err.Error(), "NEED-JIRA-PREFIX") {
+		t.Fatalf("hook stderr not surfaced: %v", err)
+	}
+	if st := mustStatus(t, r); st.Operation != "rebase" {
+		t.Fatalf("op %q", st.Operation)
+	}
+	wantCode(t, r.ContinueOp(bg), "rebase_hook_failed") // still rejected: stays stopped
+	if st := mustStatus(t, r); st.Operation != "rebase" {
+		t.Fatalf("op %q", st.Operation)
+	}
+	_ = os.Remove(hook)
+	if err := r.ContinueOp(bg); err != nil {
+		t.Fatal(err)
+	}
+	if got := rangeSubjects(run, base+"..HEAD"); !eq(got, []string{"JIRA-1 first", "second without prefix", "c3"}) {
+		t.Fatalf("subjects %v", got)
+	}
+	noRebaseDir(t, dir)
+}
+
+func TestInteractiveRebaseHookFailureAfterDropNeverFinishesSilently(t *testing.T) {
+	dir, run, r := irRepo(t)
+	hook := writeHook(t, dir, "#!/bin/sh\necho HOOKFAIL-MARKER >&2\nexit 1\n")
+	base := head(run, "HEAD~3")
+	items := setActions(todoItems(t, r, "HEAD~3"), "drop", "reword", "pick")
+	items[1].Message = "c2 NEW"
+	wantCode(t, r.RunInteractiveRebase(bg, "HEAD~3", items), "rebase_hook_failed")
+	wantCode(t, r.ContinueOp(bg), "rebase_hook_failed")
+	if st := mustStatus(t, r); st.Operation != "rebase" {
+		t.Fatalf("finished silently: op %q", st.Operation)
+	}
+	_ = os.Remove(hook)
+	if err := r.ContinueOp(bg); err != nil {
+		t.Fatal(err)
+	}
+	if got := rangeSubjects(run, base+"..HEAD"); !eq(got, []string{"c2 NEW", "c3"}) {
+		t.Fatalf("subjects %v", got)
+	}
+}
+
+func TestInteractiveRebaseHookStopNotMistakenForResolvedConflict(t *testing.T) {
+	dir, run, r := skipRepo(t)
+	// c3 (reword) conflicts; resolving to a.txt = base makes the index equal HEAD's tree.
+	if err := r.RunInteractiveRebase(bg, "HEAD~3", conflictedLast(t, r, "reword", "c3 NEW")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "a.txt", "base\n")
+	run("add", "a.txt")
+	if r.hookStop(bg) {
+		t.Fatal("a resolved conflict was taken for a hook stop")
+	}
+	prev := head(run, "HEAD")
+	_ = r.ContinueOp(bg) // may report an empty commit; it must not touch the previous commit
+	if got := strings.TrimSpace(run("log", "-1", "--format=%s", prev)); got != "c2" {
+		t.Fatalf("previous commit was amended: %q", got)
+	}
+}
+
+func TestInteractiveRebaseHookStopKeepsHandAmendedMessage(t *testing.T) {
+	dir, run, r := irRepo(t)
+	hook := writeHook(t, dir, "#!/bin/sh\necho HOOKFAIL-MARKER >&2\nexit 1\n")
+	base := head(run, "HEAD~3")
+	items := setActions(todoItems(t, r, "HEAD~3"), "reword", "pick", "pick")
+	items[0].Message = "head reworded"
+	wantCode(t, r.RunInteractiveRebase(bg, "HEAD~3", items), "rebase_hook_failed")
+	_ = os.Remove(hook)
+	run("commit", "--amend", "-q", "-m", "USER OWN")
+	if err := r.ContinueOp(bg); err != nil {
+		t.Fatal(err)
+	}
+	if got := rangeSubjects(run, base+"..HEAD"); !eq(got, []string{"USER OWN", "c2", "c3"}) {
+		t.Fatalf("subjects %v", got)
+	}
+}
+
+func TestInteractiveRebaseHookRetryUsesSameCleanupAsEditor(t *testing.T) {
+	msg := "subj\n\n#123 issue ref\nbody"
+	// editor path (no hook)
+	_, run1, r1 := irRepo(t)
+	b1 := head(run1, "HEAD~3")
+	it := setActions(todoItems(t, r1, "HEAD~3"), "reword", "pick", "pick")
+	it[0].Message = msg
+	if err := r1.RunInteractiveRebase(bg, "HEAD~3", it); err != nil {
+		t.Fatal(err)
+	}
+	// -F retry path (hook fails first)
+	dir2, run2, r2 := irRepo(t)
+	hook := writeHook(t, dir2, "#!/bin/sh\nexit 1\n")
+	b2 := head(run2, "HEAD~3")
+	it2 := setActions(todoItems(t, r2, "HEAD~3"), "reword", "pick", "pick")
+	it2[0].Message = msg
+	wantCode(t, r2.RunInteractiveRebase(bg, "HEAD~3", it2), "rebase_hook_failed")
+	_ = os.Remove(hook)
+	if err := r2.ContinueOp(bg); err != nil {
+		t.Fatal(err)
+	}
+	a := run1("log", "--reverse", "--format=%B--", b1+"..HEAD")
+	b := run2("log", "--reverse", "--format=%B--", b2+"..HEAD")
+	if a != b {
+		t.Fatalf("editor path %q != retry path %q", a, b)
+	}
+}
+
+func TestBoundRebaseEnvDropsMismatchedFolderDuringPlainRebase(t *testing.T) {
+	dir, run, r := divergedRepo(t)
+	if err := r.Rebase(bg, "other"); err != nil { // stops on a.txt
+		t.Fatal(err)
+	}
+	d := filepath.Join(dir, ".git", "sourcehub-rebase")
+	if err := os.MkdirAll(d, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(d, "editor.sh"), []byte(editorScript), 0o700)
+	_ = os.WriteFile(filepath.Join(d, "binding"), []byte("not this rebase\n"), 0o600)
+	h := head(run, "other")
+	_ = os.WriteFile(filepath.Join(d, h+".msg"), []byte("STALE\n"), 0o600)
+	writeFile(t, dir, "a.txt", "resolved\n")
+	run("add", "a.txt")
+	if err := r.ContinueOp(bg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(d); err == nil {
+		t.Fatal("mismatched folder was kept")
+	}
+	if got := strings.TrimSpace(run("log", "-1", "--format=%s")); got != "main change" {
+		t.Fatalf("subject %q", got)
+	}
+}

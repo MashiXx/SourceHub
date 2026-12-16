@@ -260,21 +260,38 @@ func (r *Repo) lastDone(ctx context.Context) (cmd, hash string) {
 	return f[0], f[1]
 }
 
-// hookStop: the rebase stopped right after committing a reword item (git writes
-// `amend` then), i.e. a hook (commit-msg…) refused the message. An `edit` stop also has
-// `amend`, but its last command is `edit`. Only reword is checked: git does not run
-// commit-msg for squash/fixup commits, and a squash stopped on conflicts also writes
-// `amend` (with changes still to commit), so it must not be mistaken for a hook stop.
+// commitIdentity is a commit's author ident, author date and message: what git copies
+// from the original commit when it picks it.
+func (r *Repo) commitIdentity(ctx context.Context, rev string) (string, error) {
+	out, err := r.runNow(ctx, nil, "log", "-1", "--date=raw", "--format=%an%x00%ae%x00%ad%x00%B", rev)
+	return strings.TrimSpace(string(out)), err
+}
+
+// hookStop: the rebase stopped right after picking a reword item without conflicts, i.e.
+// a hook (commit-msg…) refused the new message and the commit still carries the OLD one.
+// git leaves no reliable marker for this: the `amend` file exists only when the pick was a
+// fast-forward (HEAD is still the original commit), not after earlier items changed.
+// So it is detected by the state itself: last started item is `reword`, no unmerged
+// paths, and HEAD has the original commit's author, author date AND message (a new commit
+// that is a plain copy of it). A conflict resolved to exactly HEAD's content is not
+// matched, because HEAD is then the previous commit (different message/author/date), and
+// "index == HEAD" is deliberately not used. Only reword is checked: git does not run
+// commit-msg for squash/fixup, and a squash stopped on conflicts also writes `amend`.
 func (r *Repo) hookStop(ctx context.Context) bool {
-	p, err := r.opPaths(ctx)
-	if err != nil || !exists(filepath.Join(p["rebase-merge"], "amend")) {
+	cmd, h := r.lastDone(ctx)
+	if (cmd != "reword" && cmd != "r") || h == "" {
 		return false
 	}
-	switch cmd, _ := r.lastDone(ctx); cmd {
-	case "reword", "r":
-		return true
+	if n, err := r.countConflicts(ctx); err != nil || n > 0 {
+		return false
 	}
-	return false
+	orig, err := r.resolveCommit(ctx, h, "commit_not_found", "hash")
+	if err != nil {
+		return false
+	}
+	want, err1 := r.commitIdentity(ctx, orig)
+	got, err2 := r.commitIdentity(ctx, "HEAD")
+	return err1 == nil && err2 == nil && want == got
 }
 
 // applyPendingMessage runs before Continue of a hook-failed reword stop: git
@@ -299,14 +316,13 @@ func (r *Repo) applyPendingMessage(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		cur, err := r.runNow(ctx, nil, "log", "-1", "--format=%B", "HEAD")
-		if err != nil {
-			return err
-		}
-		if strings.TrimSpace(string(cur)) == strings.TrimSpace(string(want)) {
+		// hookStop guarantees HEAD still has the original message, so a message the
+		// user amended by hand is never overwritten. Same cleanup as the editor path
+		// (--cleanup=strip: `#` lines are removed, as git does for edited messages).
+		if strings.TrimSpace(string(want)) == "" {
 			return nil
 		}
-		if _, err := r.runNow(ctx, nil, "commit", "--amend", "--allow-empty", "-q", "-F", m); err != nil {
+		if _, err := r.runNow(ctx, nil, "commit", "--amend", "--allow-empty", "-q", "--cleanup=strip", "-F", m); err != nil {
 			return apperr.Wrap("rebase_hook_failed", err)
 		}
 		return nil

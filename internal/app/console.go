@@ -136,16 +136,18 @@ func newConsole(emit func([]ConsoleLine), resolve func(dir string) (string, stri
 	}
 }
 
-// consoleWants is the execx output filter: background read commands (status,
-// log… run on refresh) report only start/exit, so they cannot evict the
-// output of an update or pull from the ring.
+// consoleWants is the execx output filter: background commands that are not
+// writes (status, log… run on refresh; svn status -u, log/cat/list URL run by
+// history, blame, the repo browser and the post-op remote refresh) report only
+// start/exit, so they cannot evict the output of an update or pull from the
+// ring nor dump whole files into the console.
 // Credential helpers (git credential…, svn auth) never report output: it
 // carries passwords in clear (password=…).
 func consoleWants(bin string, args []string, user bool) bool {
 	if secretCommand(bin, args) {
 		return false
 	}
-	return user || classifyCommand(bin, args) != "read"
+	return user || classifyCommand(bin, args) == "write"
 }
 
 // secretCommand reports commands whose output holds credentials.

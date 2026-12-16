@@ -202,6 +202,33 @@ func TestObserverCapsLongLines(t *testing.T) {
 	}
 }
 
+// A long line is redacted before it is cut: a URL whose userinfo straddles the
+// cut must not leak the start of its password.
+func TestObserverRedactsBeforeTruncating(t *testing.T) {
+	get := recordObserver(t, nil)
+	if _, err := helper("url-straddle").Run(context.Background(), "", "-test.run=TestHelperProcess", "marker-u"); err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, e := range procEvents(get(), "marker-u") {
+		if e.Kind == "out" {
+			lines = append(lines, e.Line)
+		}
+	}
+	if len(lines) != 2 || lines[1] != "after" {
+		t.Fatalf("lines = %d", len(lines))
+	}
+	if strings.Contains(lines[0], "supers") || strings.Contains(lines[0], "user:") {
+		t.Fatalf("credential leaked: %q", lines[0][len(lines[0])-40:])
+	}
+	if len(lines[0]) > MaxObservedLine+len("…") {
+		t.Fatalf("line not capped: %d", len(lines[0]))
+	}
+	if !strings.Contains(lines[0], " https://example.com/") {
+		t.Fatalf("redacted URL missing: %q", lines[0][len(lines[0])-60:])
+	}
+}
+
 func TestTruncateLine(t *testing.T) {
 	if s := truncateLine("short"); s != "short" {
 		t.Fatal(s)

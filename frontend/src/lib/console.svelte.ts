@@ -80,12 +80,13 @@ export const consoleEvents: { onFileClick: (repoId: string, path: string) => voi
 
 /**
  * Lines the panel shows: write commands and commands the user started (fetch/pull/…) always,
- * background reads/network only with showBackground; scope "repo" keeps the active repo's lines;
- * a query keeps matching lines plus the command and exit line of their block.
+ * background reads/network only with showBackground (background non-writes carry only their
+ * command and exit lines: the backend drops their output); scope "repo" keeps the active repo's
+ * lines and the lines of no repo (clone/checkout run before the repo is open); a query keeps matching lines plus the command and exit line of their block.
  */
 export function visibleLines(store: Pick<ConsoleView, 'lines' | 'showBackground' | 'scope' | 'query'>, activeRepoId: string | null): ConsoleLine[] {
   const repo = activeRepoId ?? ''
-  let out = store.lines.filter((l) => (store.showBackground || l.user || l.class === 'write') && (store.scope === 'all' || l.repoId === repo))
+  let out = store.lines.filter((l) => (store.showBackground || l.user || l.class === 'write') && (store.scope === 'all' || l.repoId === repo || l.repoId === ''))
   const q = store.query.trim().toLowerCase()
   if (!q) return out
   const hit = new Set<number>()

@@ -326,7 +326,8 @@ const panelAvailable = (id: PanelId) => id !== 'projects' || projects.nav === 'l
  * behind it) is brought back on screen rather than closed.
  */
 function toggleConsole() {
-  if (dock.behindMaximized('console')) dock.show('console')
+  // With no repo open the dock is hidden and the welcome screen shows the console: only the flag counts.
+  if (ui.activeId && dock.behindMaximized('console')) dock.show('console')
   else setConsoleOpen(!ui.consoleOpen)
 }
 

@@ -39,6 +39,11 @@ func TestHelperProcess(t *testing.T) {
 		big := strings.Repeat("é", 1536*1024) // 3 MB, no newline until the end
 		fmt.Fprint(os.Stdout, big+"\nafter\n")
 		os.Exit(0)
+	case "url-straddle":
+		// A credential URL whose password crosses MaxObservedLine.
+		pad := strings.Repeat("x", 4070)
+		fmt.Fprint(os.Stdout, pad+" https://user:supersecretpassword@example.com/repo.git tail\nafter\n")
+		os.Exit(0)
 	case "read-stdin":
 		b, _ := io.ReadAll(os.Stdin)
 		fmt.Fprintf(os.Stdout, "read %d bytes\n", len(b))

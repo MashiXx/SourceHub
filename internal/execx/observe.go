@@ -8,12 +8,21 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
+
+	"sourcehub/internal/redact"
 )
 
 // MaxObservedLine caps the bytes of one reported line; longer lines are cut
 // on a rune boundary and end with "…" (a binary blob or a huge line must not
 // become a megabyte console entry).
 const MaxObservedLine = 4096
+
+// maxObservedRaw is how much of one line the observer buffers before the
+// cut. A long line is redacted (redact.Text) on this kept text and only then
+// cut to MaxObservedLine, so a credential URL straddling the cut is masked
+// whole instead of leaking the start of its password; past this cap bytes are
+// discarded until the next line break (memory stays bounded).
+const maxObservedRaw = 64 << 10
 
 // truncateLine applies MaxObservedLine.
 func truncateLine(s string) string {
@@ -32,7 +41,8 @@ func truncateLine(s string) string {
 //
 // Kind is "start" (Bin, Args, Dir set), "out" / "err" (Line set: one line as
 // split by the runner, \r or \n; progress lines a tool prints on stderr for
-// Stream are "out"), or "exit" (Code, Millis set; Code is -1 when the process
+// Stream are "out"; at most MaxObservedLine bytes, and a line that had to be
+// cut was passed through redact.Text first), or "exit" (Code, Millis set; Code is -1 when the process
 // could not start or was killed). Every event of a process carries the same
 // Proc and User. Stdin is never reported.
 type ProcEvent struct {
@@ -122,7 +132,12 @@ func (p *procObs) wantsOutput() bool { return p != nil && p.output }
 // line reports one output line ("out" or "err").
 func (p *procObs) line(kind, s string) {
 	if p.wantsOutput() {
-		p.fn(ProcEvent{Proc: p.id, Kind: kind, Line: truncateLine(s), User: p.user})
+		if len(s) > MaxObservedLine {
+			// Redact before cutting (see maxObservedRaw); short lines are redacted
+			// later, off the pipe goroutine, by the console.
+			s = truncateLine(redact.Text(s))
+		}
+		p.fn(ProcEvent{Proc: p.id, Kind: kind, Line: s, User: p.user})
 	}
 }
 
@@ -141,7 +156,7 @@ func (p *procObs) tee(w io.Writer, kind string) (io.Writer, func()) {
 		return w, func() {}
 	}
 	// limit: bytes past the cap are discarded until the next line break.
-	lw := &lineWriter{onLine: p.lineFunc(kind), limit: MaxObservedLine + 1}
+	lw := &lineWriter{onLine: p.lineFunc(kind), limit: maxObservedRaw}
 	return io.MultiWriter(w, lw), lw.flush
 }
 

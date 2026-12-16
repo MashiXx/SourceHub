@@ -259,8 +259,8 @@ func TestConsoleReadClassKeepsOnlyCmdAndExit(t *testing.T) {
 	if consoleWants("git", []string{"status"}, false) {
 		t.Error("background read output must not be requested")
 	}
-	if !consoleWants("git", []string{"status"}, true) || !consoleWants("git", []string{"fetch"}, false) || !consoleWants("svn", []string{"update"}, false) {
-		t.Error("user / write / network output must be requested")
+	if !consoleWants("git", []string{"status"}, true) || !consoleWants("git", []string{"fetch"}, true) || !consoleWants("svn", []string{"update"}, false) {
+		t.Error("user / write output must be requested")
 	}
 	c := newConsole(func([]ConsoleLine) {}, noRepo, newFakeClock())
 	feedProc(c, 1, "git", []string{"status", "--porcelain"}, "", false, []string{"1 .M N... a.txt"}, []string{"warning: x"}, 0)
@@ -270,6 +270,39 @@ func TestConsoleReadClassKeepsOnlyCmdAndExit(t *testing.T) {
 		kinds = append(kinds, fmt.Sprintf("%d:%s:%s", l.Proc, l.Kind, l.Class))
 	}
 	want := "1:cmd:read,1:exit:read,2:cmd:read,2:out:read,2:exit:read"
+	if got := strings.Join(kinds, ","); got != want {
+		t.Fatalf("history = %s, want %s", got, want)
+	}
+}
+
+// Background network reads (svn status -u after an op, svn log/cat/list for
+// history, blame and the repo browser) must not flood the ring: they keep
+// only cmd and exit unless a user started them.
+func TestConsoleBackgroundNetworkKeepsOnlyCmdAndExit(t *testing.T) {
+	for _, a := range [][]string{
+		{"status", "-u", "--xml"},
+		{"log", "--xml", "https://h/r/trunk@5"},
+		{"cat", "https://h/r/trunk/a.txt"},
+		{"list", "--xml", "https://h/r/trunk"},
+		{"--non-interactive", "status", "--show-updates"},
+	} {
+		if consoleWants("svn", a, false) {
+			t.Errorf("consoleWants(svn %q, background) = true", a)
+		}
+	}
+	if consoleWants("git", []string{"fetch"}, false) {
+		t.Error("background git fetch output must not be requested")
+	}
+	c := newConsole(func([]ConsoleLine) {}, noRepo, newFakeClock())
+	feedProc(c, 1, "svn", []string{"status", "-u", "--xml"}, "", false, []string{"<status>", "<entry/>"}, []string{"svn: warn"}, 0)
+	feedProc(c, 2, "svn", []string{"log", "--xml", "https://h/r"}, "", false, []string{"<log>"}, nil, 0)
+	feedProc(c, 3, "svn", []string{"status", "-u", "--xml"}, "", true, []string{"<status>"}, nil, 0)
+	feedProc(c, 4, "svn", []string{"update"}, "", false, []string{"U a.txt"}, nil, 0)
+	var kinds []string
+	for _, l := range c.history() {
+		kinds = append(kinds, fmt.Sprintf("%d:%s", l.Proc, l.Kind))
+	}
+	want := "1:cmd,1:exit,2:cmd,2:exit,3:cmd,3:out,3:exit,4:cmd,4:out,4:exit"
 	if got := strings.Join(kinds, ","); got != want {
 		t.Fatalf("history = %s, want %s", got, want)
 	}

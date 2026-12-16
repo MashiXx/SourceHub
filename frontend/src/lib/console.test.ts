@@ -58,9 +58,10 @@ describe('visibleLines', () => {
     expect(visibleLines(view({ lines }), 'r1').map((l) => l.text)).toEqual(['fetch'])
     expect(visibleLines(view({ lines, showBackground: true }), 'r1')).toHaveLength(2)
   })
-  it('scope repo filters by repoId', () => {
+  it('scope repo filters by repoId and keeps lines of no repo (clone/checkout)', () => {
     const lines = [line({ repoId: 'r1', text: 'a' }), line({ repoId: 'r2', text: 'b' }), line({ repoId: '', text: 'c' })]
-    expect(visibleLines(view({ lines, scope: 'repo' }), 'r1').map((l) => l.text)).toEqual(['a'])
+    expect(visibleLines(view({ lines, scope: 'repo' }), 'r1').map((l) => l.text)).toEqual(['a', 'c'])
+    expect(visibleLines(view({ lines, scope: 'repo' }), null).map((l) => l.text)).toEqual(['c'])
     expect(visibleLines(view({ lines, scope: 'all' }), 'r1').map((l) => l.text)).toEqual(['a', 'b', 'c'])
   })
   it('query keeps matching lines plus the command and exit line of their block', () => {

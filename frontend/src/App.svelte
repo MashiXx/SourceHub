@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
   import { tabDomIds } from './lib/tabs'
-  import { startApp, ui } from './lib/state.svelte'
+  import { setConsoleOpen, startApp, ui } from './lib/state.svelte'
   import { applyStoredZoom, handleShortcut, host, type PaletteMode } from './lib/commands'
   import TitleBar from './lib/components/TitleBar.svelte'
   import TabBar from './lib/components/TabBar.svelte'
@@ -46,6 +46,8 @@
   import ProjectsPanel from './lib/components/ProjectsPanel.svelte'
   import { loadProjects, projects, touchMru } from './lib/projects.svelte'
   import { wireConsoleToExplorer } from './lib/console-explorer'
+  import ConsolePanel from './lib/components/ConsolePanel.svelte'
+  import { t } from './lib/i18n/index.svelte'
 
   let ready = $state(false)
 
@@ -133,17 +135,24 @@
       </div>
     </div>
     {#if !active}
-      <div class="absolute inset-0 bg-surface-0">
-        {#if listNav}
-          <div class="h-full border-t border-line">
-            <SplitPane name="projects" initial={260} min={180}>
-              {#snippet a()}<ProjectsPanel />{/snippet}
-              {#snippet b()}{#if ready}<Welcome />{/if}{/snippet}
-            </SplitPane>
-          </div>
-        {:else if ready}
-          <Welcome />
-        {/if}
+      <!-- No repo open: the dock is hidden, so View ▸ Console (Ctrl+Shift+Y) shows the console under the
+           welcome screen instead (clone / checkout output arrives before their repo is open). -->
+      <div class="absolute inset-0 bg-surface-0" data-welcome-area>
+        <SplitPane name="welcome-console" direction="v" sized="b" initial={220} min={120} solo={!ui.consoleOpen} label={t('split.console-height')}>
+          {#snippet a()}
+            {#if listNav}
+              <div class="h-full border-t border-line">
+                <SplitPane name="projects" initial={260} min={180}>
+                  {#snippet a()}<ProjectsPanel />{/snippet}
+                  {#snippet b()}{#if ready}<Welcome />{/if}{/snippet}
+                </SplitPane>
+              </div>
+            {:else if ready}
+              <Welcome />
+            {/if}
+          {/snippet}
+          {#snippet b()}<ConsolePanel onclose={() => setConsoleOpen(false)} />{/snippet}
+        </SplitPane>
       </div>
     {/if}
   </div>

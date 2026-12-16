@@ -1140,6 +1140,8 @@ const App = {
     cloneOp = { opId, timers }
     const lines = ["Cloning into '" + dir + "'...", 'remote: Counting objects: 100% (12/12), done.', 'Receiving objects: 45% (5/12)', 'Receiving objects: 100% (12/12), done.']
     lines.forEach((line, i) => timers.push(setTimeout(() => emit('op:progress', { opId, repoId: '', line }), 250 * (i + 1))))
+    // The backend's console sees the clone before any repo is open: repoId ''.
+    consoleProc('', `git clone --progress -- ${url} ${dir}`, 'network', true, lines, { ms: 250 * (lines.length + 1), code: q.has('clonefail') ? 128 : 0 })
     timers.push(setTimeout(() => {
       cloneOp = null
       if (q.has('clonefail')) return emit('op:done', { opId, repoId: '', kind: 'clone', error: appErr('git_auth_failed', { url }, 'fatal: Authentication failed') })

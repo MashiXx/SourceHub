@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"sourcehub/internal/apperr"
+	"sourcehub/internal/fsx"
 	"sourcehub/internal/vcs"
 )
 
@@ -115,11 +116,24 @@ func (r *Repo) SetIndexContent(ctx context.Context, path, expectedIndex, content
 		if cur != expectedIndex {
 			return errContentChanged(rel)
 		}
-		headMode, err := r.headMode(ctx, rel)
+		head, err := r.headEntry(ctx, rel)
 		if err != nil {
 			return err
 		}
-		if content == "" && headMode == "" {
+		// Lines may be copied from the working file (stage) or HEAD (unstage):
+		// those sides must survive the trip through the UI unchanged too.
+		if err := r.refuseNonUTF8Source(ctx, rel, abs, head); err != nil {
+			return err
+		}
+		fi, ferr := os.Lstat(abs)
+		workingAbsent := errors.Is(ferr, fs.ErrNotExist)
+		if ferr != nil && !workingAbsent {
+			return ferr
+		}
+		// Nothing left: unstaging every line of a file HEAD lacks makes it
+		// untracked again; staging every deleted line of a deleted file stages
+		// the deletion (like add -p's "Stage deletion?").
+		if content == "" && (head.mode == "" || workingAbsent) {
 			if ent.oid == "" {
 				return nil
 			}
@@ -128,24 +142,33 @@ func (r *Repo) SetIndexContent(ctx context.Context, path, expectedIndex, content
 		}
 		mode := ent.mode
 		if mode == "" {
-			mode = headMode // a staged deletion being partly unstaged
+			mode = head.mode // a staged deletion being partly unstaged
 		}
 		if mode == "120000" || mode == "160000" {
 			return errLineUnsupported(rel, "not_file")
 		}
 		if mode == "" {
 			mode = "100644"
-			fi, err := os.Lstat(abs)
 			switch {
-			case err == nil && fi.Mode()&fs.ModeSymlink != 0:
+			case workingAbsent:
+			case !fi.Mode().IsRegular():
 				return errLineUnsupported(rel, "not_file")
-			case err == nil && runtime.GOOS != "windows" && fi.Mode().IsRegular() && fi.Mode().Perm()&0o111 != 0:
+			case runtime.GOOS != "windows" && fi.Mode().Perm()&0o111 != 0:
 				mode = "100755"
-			case err != nil && !errors.Is(err, fs.ErrNotExist):
-				return err
 			}
 		}
-		out, err := r.runNow(ctx, []byte(content), "hash-object", "-w", "--path="+rel, "--stdin")
+		hashArgs := []string{"hash-object", "-w", "--path=" + rel, "--stdin"}
+		keep, err := r.keepIndexCRLF(ctx, rel, ent.oid)
+		if err != nil {
+			return err
+		}
+		if keep {
+			// git add keeps CRLF in a blob that already has CRLF when the EOL
+			// conversion is "auto" (core.autocrlf / text=auto); hash-object
+			// --path does not apply that rule, so store the content as shown.
+			hashArgs = []string{"hash-object", "-w", "--no-filters", "--stdin"}
+		}
+		out, err := r.runNow(ctx, []byte(content), hashArgs...)
 		if err != nil {
 			return err
 		}
@@ -158,27 +181,105 @@ func (r *Repo) SetIndexContent(ctx context.Context, path, expectedIndex, content
 	})
 }
 
-// headMode returns the mode of rel in HEAD's tree ("" when HEAD is unborn or
-// does not have rel as a blob).
-func (r *Repo) headMode(ctx context.Context, rel string) (string, error) {
+// headEntry returns rel's entry in HEAD's tree (zero when HEAD is unborn or
+// does not have rel as a blob or submodule).
+func (r *Repo) headEntry(ctx context.Context, rel string) (indexEntry, error) {
+	var e indexEntry
 	absent, err := r.revAbsent(ctx, "HEAD")
 	if err != nil || absent {
-		return "", err
+		return e, err
 	}
 	out, err := r.read(ctx, "--literal-pathspecs", "ls-tree", "-z", "--full-tree", "HEAD", "--", rel)
 	if err != nil {
-		return "", err
+		return e, err
 	}
 	for _, rec := range strings.Split(string(out), "\x00") {
 		meta, p, ok := strings.Cut(rec, "\t")
 		if !ok || p != rel {
 			continue
 		}
-		if f := strings.Fields(meta); len(f) == 3 && f[1] == "blob" {
-			return f[0], nil
+		if f := strings.Fields(meta); len(f) == 3 && (f[1] == "blob" || f[1] == "commit") {
+			e.mode, e.oid = f[0], f[2]
+			return e, nil
 		}
 	}
-	return "", nil
+	return e, nil
+}
+
+// refuseNonUTF8Source fails with line_staging_unsupported when HEAD's blob
+// (as FileDiff shows it) or the working file of rel is not valid UTF-8.
+func (r *Repo) refuseNonUTF8Source(ctx context.Context, rel, abs string, head indexEntry) error {
+	if head.oid != "" && head.mode != "160000" {
+		data, err := r.sideRead(ctx, diffSide{rev: "HEAD", path: rel, oid: head.oid})
+		if err != nil {
+			return err
+		}
+		if !utf8.Valid(data) {
+			return errLineUnsupported(rel, "encoding")
+		}
+	}
+	return refuseNonUTF8File(abs, rel)
+}
+
+// refuseNonUTF8File checks a working file (a missing or non-regular one passes).
+func refuseNonUTF8File(abs, rel string) error {
+	fi, err := os.Lstat(abs)
+	if err != nil || !fi.Mode().IsRegular() {
+		return nil
+	}
+	data, err := os.ReadFile(abs)
+	if err != nil {
+		return err
+	}
+	if !utf8.Valid(data) {
+		return errLineUnsupported(rel, "encoding")
+	}
+	return nil
+}
+
+// keepIndexCRLF mirrors git's safeguard for "auto" EOL conversion (core.autocrlf
+// true/input or text=auto, no explicit text/eol): a blob that already contains
+// CRLF is not normalized to LF. With a filter, ident or working-tree-encoding
+// attribute the regular filtered path is used.
+func (r *Repo) keepIndexCRLF(ctx context.Context, rel, oid string) (bool, error) {
+	if oid == "" {
+		return false, nil
+	}
+	raw, err := r.read(ctx, "cat-file", "blob", oid)
+	if err != nil {
+		return false, err
+	}
+	if !bytes.Contains(raw, []byte("\r\n")) {
+		return false, nil
+	}
+	out, err := r.read(ctx, "check-attr", "-z", "text", "eol", "filter", "ident", "working-tree-encoding", "--", rel)
+	if err != nil {
+		return false, err
+	}
+	attrs := map[string]string{}
+	f := strings.Split(string(out), "\x00")
+	for i := 0; i+2 < len(f); i += 3 {
+		attrs[f[i+1]] = f[i+2]
+	}
+	for _, a := range []string{"filter", "ident", "working-tree-encoding"} {
+		if v := attrs[a]; v != "" && v != "unspecified" && v != "unset" {
+			return false, nil
+		}
+	}
+	switch attrs["text"] {
+	case "auto":
+		return true, nil
+	case "unspecified", "":
+		if v := attrs["eol"]; v != "" && v != "unspecified" {
+			return false, nil
+		}
+		ac, _ := r.read(ctx, "config", "--get", "core.autocrlf")
+		switch strings.ToLower(strings.TrimSpace(string(ac))) {
+		case "true", "input", "yes", "on", "1":
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // SetWorkingContent replaces the working file with content, failing with
@@ -193,17 +294,40 @@ func (r *Repo) SetWorkingContent(ctx context.Context, path, expectedWorking, con
 	if err != nil {
 		return err
 	}
+	root, err := filepath.Abs(r.root)
+	if err != nil {
+		return err
+	}
 	return r.queue.DoCtx(ctx, func() error {
+		ent, err := r.readIndexEntry(ctx, rel)
+		if err != nil {
+			return err
+		}
+		if ent.conflicted {
+			return errLineUnsupported(rel, "conflict")
+		}
+		if ent.mode == "120000" || ent.mode == "160000" {
+			return errLineUnsupported(rel, "not_file")
+		}
+		// Restored lines come from the index: it must be valid UTF-8 as well.
+		if ent.oid != "" {
+			data, err := r.sideRead(ctx, diffSide{index: true, path: rel, oid: ent.oid})
+			if err != nil {
+				return err
+			}
+			if !utf8.Valid(data) {
+				return errLineUnsupported(rel, "encoding")
+			}
+		}
+		if err := refuseLinkParent(root, rel); err != nil {
+			return err
+		}
 		perm, exists, err := r.checkWorking(abs, rel, expectedWorking)
 		if err != nil {
 			return err
 		}
 		if !exists {
 			perm = 0o644
-			ent, err := r.readIndexEntry(ctx, rel)
-			if err != nil {
-				return err
-			}
 			if ent.mode == "100755" {
 				perm = 0o755
 			}
@@ -237,7 +361,11 @@ func (r *Repo) SetWorkingContent(ctx context.Context, path, expectedWorking, con
 			return err
 		}
 		// Re-check right before replacing (narrows the window for an
-		// external editor writing the file meanwhile).
+		// external editor writing the file, or a directory being swapped for
+		// a link, meanwhile).
+		if err := refuseLinkParent(root, rel); err != nil {
+			return err
+		}
 		if _, _, err := r.checkWorking(abs, rel, expectedWorking); err != nil {
 			return err
 		}
@@ -247,6 +375,19 @@ func (r *Repo) SetWorkingContent(ctx context.Context, path, expectedWorking, con
 		done = true
 		return nil
 	})
+}
+
+// refuseLinkParent fails with discard_link when a directory between the root
+// and rel is a symlink or junction: writing there would land outside the repo.
+func refuseLinkParent(root, rel string) error {
+	link, err := fsx.HasLinkParent(root, rel)
+	if err != nil {
+		return err
+	}
+	if link {
+		return apperr.New("discard_link", "path", rel)
+	}
+	return nil
 }
 
 // checkWorking compares the working file with expected. It returns the

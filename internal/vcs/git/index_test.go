@@ -349,3 +349,209 @@ func TestSetIndexContentStagedDeletionTakesHeadMode(t *testing.T) {
 		t.Fatalf("mode = %s, want HEAD's 100755", mode)
 	}
 }
+
+// Review round 1, finding 1: the side the selected lines are copied FROM must be
+// valid UTF-8 too (the UI only ever sees U+FFFD for invalid bytes).
+func TestLineStagingRefusesNonUTF8SourceSide(t *testing.T) {
+	t.Run("stage from a Latin-1 working file into a UTF-8 index", func(t *testing.T) {
+		dir, run := newTestRepo(t)
+		writeFile(t, dir, "a.txt", "one\n")
+		run("add", ".")
+		run("commit", "-q", "-m", "init")
+		writeFile(t, dir, "a.txt", "one\ncaf\xe9\n")
+		r := openTest(t, dir)
+		if err := r.SetIndexContent(bg, "a.txt", "one\n", "one\ncaf�\n"); !isCode(err, "line_staging_unsupported") {
+			t.Fatalf("err = %v", err)
+		}
+		if got := indexText(run, "a.txt"); got != "one\n" {
+			t.Fatalf("index changed: %q", got)
+		}
+	})
+	t.Run("partly stage an untracked Latin-1 file", func(t *testing.T) {
+		dir, run := newTestRepo(t)
+		writeFile(t, dir, "base.txt", "x\n")
+		run("add", ".")
+		run("commit", "-q", "-m", "init")
+		writeFile(t, dir, "new.txt", "caf\xe9\nb\n")
+		r := openTest(t, dir)
+		if err := r.SetIndexContent(bg, "new.txt", "", "caf�\n"); !isCode(err, "line_staging_unsupported") {
+			t.Fatalf("err = %v", err)
+		}
+	})
+	t.Run("unstage a deleted HEAD line with invalid bytes", func(t *testing.T) {
+		dir, run := newTestRepo(t)
+		writeFile(t, dir, "a.txt", "caf\xe9\nok\n")
+		run("add", ".")
+		run("commit", "-q", "-m", "init")
+		writeFile(t, dir, "a.txt", "ok\n")
+		run("add", "a.txt")
+		r := openTest(t, dir)
+		if err := r.SetIndexContent(bg, "a.txt", "ok\n", "caf�\nok\n"); !isCode(err, "line_staging_unsupported") {
+			t.Fatalf("err = %v", err)
+		}
+	})
+	t.Run("discard restoring a non-UTF-8 index line", func(t *testing.T) {
+		dir, run := newTestRepo(t)
+		writeFile(t, dir, "a.txt", "caf\xe9\nok\n")
+		run("add", ".")
+		run("commit", "-q", "-m", "init")
+		writeFile(t, dir, "a.txt", "ok\n")
+		r := openTest(t, dir)
+		if err := r.SetWorkingContent(bg, "a.txt", "ok\n", "caf�\nok\n"); !isCode(err, "line_staging_unsupported") {
+			t.Fatalf("err = %v", err)
+		}
+		if b, _ := os.ReadFile(filepath.Join(dir, "a.txt")); string(b) != "ok\n" {
+			t.Fatalf("working changed: %q", b)
+		}
+	})
+}
+
+func TestFileDiffFlagsNotUTF8AndNotRegular(t *testing.T) {
+	dir, run := newTestRepo(t)
+	writeFile(t, dir, "a.txt", "one\n")
+	writeFile(t, dir, "b.txt", "x\n")
+	run("add", ".")
+	run("commit", "-q", "-m", "init")
+	writeFile(t, dir, "a.txt", "one\ncaf\xe9\n")
+	// A symlink entry in the index (works without symlink support on disk).
+	link := strings.TrimSpace(gitStdin(t, dir, "target.txt", "hash-object", "-w", "--stdin"))
+	run("update-index", "--add", "--cacheinfo", "120000", link, "l.txt")
+	r := openTest(t, dir)
+	d, err := r.FileDiff(bg, vcs.DiffRequest{Path: "a.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !d.NotUTF8 || d.NotRegular {
+		t.Fatalf("a.txt diff = %+v", d)
+	}
+	d, err = r.FileDiff(bg, vcs.DiffRequest{Path: "l.txt", Staged: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !d.NotRegular || d.NotUTF8 {
+		t.Fatalf("l.txt diff = %+v", d)
+	}
+	d, err = r.FileDiff(bg, vcs.DiffRequest{Path: "b.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.NotRegular || d.NotUTF8 {
+		t.Fatalf("b.txt diff = %+v", d)
+	}
+}
+
+// Finding 2: autocrlf with CRLF already in the index keeps CRLF (git add's rule).
+func TestSetIndexContentKeepsCRLFAlreadyInIndex(t *testing.T) {
+	dir, run := newTestRepo(t) // autocrlf=false while committing
+	writeFile(t, dir, "a.txt", "one\r\ntwo\r\n")
+	run("add", ".")
+	run("commit", "-q", "-m", "init")
+	run("config", "core.autocrlf", "true")
+	writeFile(t, dir, "a.txt", "one\r\ntwo\r\nthree\r\nfour\r\n")
+	r := openTest(t, dir)
+	d, err := r.FileDiff(bg, vcs.DiffRequest{Path: "a.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SetIndexContent(bg, "a.txt", d.Old, "one\r\ntwo\r\nthree\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	if got := indexText(run, "a.txt"); got != "one\r\ntwo\r\nthree\r\n" {
+		t.Fatalf("index blob = %q, want CRLF kept", got)
+	}
+}
+
+// Finding 3: staging every deleted line of a deleted file stages the deletion.
+func TestSetIndexContentStagesWholeDeletion(t *testing.T) {
+	dir, run := newTestRepo(t)
+	writeFile(t, dir, "a.txt", "one\ntwo\n")
+	run("add", ".")
+	run("commit", "-q", "-m", "init")
+	if err := os.Remove(filepath.Join(dir, "a.txt")); err != nil {
+		t.Fatal(err)
+	}
+	r := openTest(t, dir)
+	if err := r.SetIndexContent(bg, "a.txt", "one\ntwo\n", ""); err != nil {
+		t.Fatal(err)
+	}
+	if out := run("ls-files", "--stage", "--", "a.txt"); out != "" {
+		t.Fatalf("still in index: %q", out)
+	}
+	st, err := r.Status(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Staged) != 1 || st.Staged[0].Kind != vcs.Deleted || len(st.Unstaged) != 0 {
+		t.Fatalf("status = %+v", st)
+	}
+}
+
+// Finding 4: a deleted symlink / submodule path is never recreated as a regular file.
+func TestSetWorkingContentRefusesLinkAndGitlinkEntries(t *testing.T) {
+	dir, run := newTestRepo(t)
+	writeFile(t, dir, "base.txt", "x\n")
+	run("add", ".")
+	link := strings.TrimSpace(gitStdin(t, dir, "target.txt", "hash-object", "-w", "--stdin"))
+	run("update-index", "--add", "--cacheinfo", "120000", link, "l.txt")
+	run("commit", "-q", "-m", "init")
+	sub := strings.TrimSpace(run("rev-parse", "HEAD"))
+	run("update-index", "--add", "--cacheinfo", "160000", sub, "mod")
+	r := openTest(t, dir)
+	for _, p := range []string{"l.txt", "mod"} {
+		_ = os.RemoveAll(filepath.Join(dir, p))
+		if err := r.SetWorkingContent(bg, p, "", "target.txt\n"); !isCode(err, "line_staging_unsupported") {
+			t.Fatalf("%s: err = %v", p, err)
+		}
+		if _, err := os.Lstat(filepath.Join(dir, p)); !os.IsNotExist(err) {
+			t.Fatalf("%s recreated: %v", p, err)
+		}
+	}
+}
+
+// Minor: a path in a subdirectory with spaces and non-ASCII characters.
+func TestLineStagingUnicodeSubdirPath(t *testing.T) {
+	dir, run := newTestRepo(t)
+	writeFile(t, dir, "thư mục/tệp mới.txt", "một\nhai\n")
+	run("add", ".")
+	run("commit", "-q", "-m", "init")
+	writeFile(t, dir, "thư mục/tệp mới.txt", "một\nhai\nba\n")
+	r := openTest(t, dir)
+	if err := r.SetIndexContent(bg, "thư mục/tệp mới.txt", "một\nhai\n", "một\nhai\nba\n"); err != nil {
+		t.Fatal(err)
+	}
+	if got := indexText(run, "thư mục/tệp mới.txt"); got != "một\nhai\nba\n" {
+		t.Fatalf("index = %q", got)
+	}
+	if err := r.SetWorkingContent(bg, "thư mục/tệp mới.txt", "một\nhai\nba\n", "một\nhai\n"); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "thư mục", "tệp mới.txt")); string(b) != "một\nhai\n" {
+		t.Fatalf("working = %q", b)
+	}
+}
+
+// Minor: the new-file fallback refuses a directory at the path.
+func TestSetIndexContentRefusesDirectory(t *testing.T) {
+	dir, run := newTestRepo(t)
+	writeFile(t, dir, "base.txt", "x\n")
+	run("add", ".")
+	run("commit", "-q", "-m", "init")
+	writeFile(t, dir, "d/inner.txt", "y\n")
+	r := openTest(t, dir)
+	if err := r.SetIndexContent(bg, "d", "", "x\n"); !isCode(err, "line_staging_unsupported") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// gitStdin runs git with stdin in dir and returns stdout.
+func gitStdin(t *testing.T, dir, stdin string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(stdin)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git %v: %v", args, err)
+	}
+	return string(out)
+}

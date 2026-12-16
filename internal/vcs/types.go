@@ -116,6 +116,10 @@ type FileDiff struct {
 	New      string `json:"new"`
 	Binary   bool   `json:"binary"`
 	TooLarge bool   `json:"tooLarge"`
+	// NotUTF8: a side is not valid UTF-8 (the text reaching the UI is lossy).
+	NotUTF8 bool `json:"notUtf8"`
+	// NotRegular: a side is a symlink or a submodule (gitlink) rather than a file.
+	NotRegular bool `json:"notRegular"`
 }
 
 type LogQuery struct {

@@ -278,6 +278,8 @@ export namespace vcs {
 	    new: string;
 	    binary: boolean;
 	    tooLarge: boolean;
+	    notUtf8: boolean;
+	    notRegular: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new FileDiff(source);
@@ -290,6 +292,8 @@ export namespace vcs {
 	        this.new = source["new"];
 	        this.binary = source["binary"];
 	        this.tooLarge = source["tooLarge"];
+	        this.notUtf8 = source["notUtf8"];
+	        this.notRegular = source["notRegular"];
 	    }
 	}
 	export class LogQuery {

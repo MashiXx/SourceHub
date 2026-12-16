@@ -12,6 +12,8 @@
 
   /** Hunk/line staging of a Local Changes diff (absent for commit diffs: nothing is selectable). */
   export interface LineStaging {
+    /** Repo whose Local Changes diff this is (selection is published for the command registry). */
+    repoId: string
     /** Offered actions: unstaged diff → stage, discard; staged diff → unstage. Empty: no selection UI. */
     actions: LineAction[]
     /** Offered but unavailable right now (e.g. discard while the status is refreshing); changes
@@ -215,6 +217,8 @@
   import { diffMode, setDiffMode } from '../diff-mode.svelte'
   import { i18n, tn } from '../i18n/index.svelte'
   import { lineSelection, selectionChanged, type SelView, type SelectHost } from './diff-select'
+  import { lineTargets } from '../line-selection.svelte'
+  import { handleScopedShortcut } from '../commands'
   import { applySelection, hunkIds, hunks as computeHunks, lineSelectable, rangeIds, type Hunk } from './line-select'
   import { diffStatsText } from '../a11y/labels'
   import { baseName } from '../format'
@@ -311,27 +315,38 @@
     }
   }
 
+  // Publish the selection for the command registry (menus + the scoped S / U / Delete / ] / [
+  // shortcuts, gated there by the repo's idle / no-mutation state).
+  $effect(() => {
+    const l = lines
+    const n = selCount
+    if (!l || !selectable) return
+    const id = l.repoId
+    lineTargets[id] = {
+      owner: uid,
+      count: n,
+      hunks: untrack(() => selHunks?.length ?? 0),
+      actions: [...l.actions],
+      disabled: [...l.disabled],
+      run: (a) => void applyLines(a),
+      step: stepHunk,
+    }
+    return () => {
+      if (lineTargets[id]?.owner === uid) delete lineTargets[id]
+    }
+  })
+
   function onKey(e: KeyboardEvent) {
-    if (!lines || !selectable || e.ctrlKey || e.metaKey || e.altKey) return
+    if (!lines || !selectable) return
     const el = e.target as HTMLElement | null
     if (el?.closest('input, textarea, select, [contenteditable="true"]')) return
-    if (e.key === ']' || e.key === '[') {
-      e.preventDefault()
-      stepHunk(e.key === ']' ? 1 : -1)
-      return
-    }
-    let action: LineAction | null = null
-    if (e.key === 's' || e.key === 'S') action = 'stage'
-    else if (e.key === 'u' || e.key === 'U') action = 'unstage'
-    else if (e.key === 'Delete') action = 'discard'
-    else if (e.key === 'Escape' && selCount) {
+    if (e.key === 'Escape' && selCount && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
       e.preventDefault()
       clearSelection()
       return
     }
-    if (!action || !selCount || !lines.actions.includes(action)) return
-    e.preventDefault()
-    void applyLines(action)
+    // S / U / Delete / ] / [ are registry commands scoped to this diff (commands.ts).
+    handleScopedShortcut(e, 'diff')
   }
 
   const mode = $derived(diffMode.value)
@@ -475,7 +490,8 @@
       const rawNew = d.new ?? ''
       // Same algorithm and caps as the diff just shown, so it normally succeeds; the deadline keeps a
       // pathological case from blocking the UI thread (line selection is then just not offered).
-      if (offered.length && !r.coarse && lineSelectable(rawOld) && lineSelectable(rawNew))
+      // Not for text that is not UTF-8 (lossy in the UI) nor for symlinks / submodules.
+      if (offered.length && !r.coarse && !d.notUtf8 && !d.notRegular && lineSelectable(rawOld) && lineSelectable(rawNew))
         hs = computeHunks(rawOld, rawNew, { deadline: performance.now() + HUNKS_BUDGET_MS })
       selHunks = hs
       selectable = !!hs

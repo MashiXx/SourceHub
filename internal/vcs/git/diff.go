@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"sourcehub/internal/vcs"
 )
@@ -28,6 +29,9 @@ type diffSide struct {
 	disk  string // absolute path of a working-tree file
 	oid   string // blob id, once resolved
 	none  bool   // verified absent (unborn HEAD, root commit's parent, path not in tree/index, not a blob)
+	// special: the path is a symlink or submodule on this side (its "content"
+	// is a link target / nothing, not a file).
+	special bool
 }
 
 // FileDiff returns both full sides of one file so the UI can render the diff.
@@ -70,6 +74,7 @@ func (r *Repo) FileDiff(ctx context.Context, req vcs.DiffRequest) (vcs.FileDiff,
 	if err != nil {
 		return res, err
 	}
+	res.NotRegular = oldSide.special || newSide.special
 	if oldSize > maxDiffBytes || newSize > maxDiffBytes {
 		res.TooLarge = true
 		return res, nil
@@ -83,10 +88,12 @@ func (r *Repo) FileDiff(ctx context.Context, req vcs.DiffRequest) (vcs.FileDiff,
 	if err != nil {
 		return res, err
 	}
+	res.NotRegular = oldSide.special || newSide.special
 	if isBinary(oldData) || isBinary(newData) {
 		res.Binary = true
 		return res, nil
 	}
+	res.NotUTF8 = !utf8.Valid(oldData) || !utf8.Valid(newData)
 	res.Old = string(oldData)
 	res.New = string(newData)
 	return res, nil
@@ -165,14 +172,22 @@ func (r *Repo) resolveSide(ctx context.Context, s *diffSide) error {
 		f := strings.Fields(meta)
 		// ls-tree: <mode> <type> <oid>; ls-files --stage: <mode> <oid> <stage>
 		if s.index {
+			if len(f) == 3 && f[2] == "0" && f[0] == "160000" {
+				s.special = true
+			}
 			if len(f) == 3 && f[2] == "0" && f[0] != "160000" {
 				s.oid = f[1]
+				s.special = f[0] == "120000"
 				return nil
 			}
 			continue
 		}
+		if len(f) == 3 && f[1] == "commit" {
+			s.special = true
+		}
 		if len(f) == 3 && f[1] == "blob" {
 			s.oid = f[2]
+			s.special = f[0] == "120000"
 			return nil
 		}
 	}
@@ -183,6 +198,9 @@ func (r *Repo) resolveSide(ctx context.Context, s *diffSide) error {
 // sideSize returns the side's size, marking it none when it does not exist.
 func (r *Repo) sideSize(ctx context.Context, s *diffSide) (int64, error) {
 	if s.disk != "" {
+		if li, err := os.Lstat(s.disk); err == nil && li.Mode()&fs.ModeSymlink != 0 {
+			s.special = true
+		}
 		fi, err := os.Stat(s.disk)
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {

@@ -11,6 +11,8 @@ import { pullMode } from './pull-mode.svelte'
 import { toast } from './toast.svelte'
 import { hasPullModes, repoCaps, vcsLabels } from './vcs-ui'
 import { openRefDialog } from './ref-actions.svelte'
+import { lineTargets } from './line-selection.svelte'
+import type { LineAction } from './components/line-select'
 
 export type MenuId = 'file' | 'edit' | 'view' | 'repo' | 'window' | 'help'
 
@@ -29,6 +31,11 @@ export interface Command {
   run: () => void | Promise<void>
   enabled?: () => boolean
   checked?: () => boolean
+  /**
+   * Shortcut only active inside that region (e.g. plain "S" in the Local Changes diff); the
+   * global handler ignores it, the region calls handleScopedShortcut.
+   */
+  scope?: 'diff'
 }
 
 // ---------------------------------------------------------------- host hooks
@@ -138,6 +145,15 @@ const noMutation = () => !ui.mutation[repoId() ?? '']
 /** Capabilities of the active repo (git defaults when none is open). */
 const caps = () => repoCaps(activeRepo())
 const labels = () => vcsLabels(activeRepo())
+/** The active repo's Local Changes diff line selection, while that view is shown. */
+const lineTarget = () => {
+  const id = repoId()
+  return id && (ui.view[id] ?? 'changes') === 'changes' ? lineTargets[id] : undefined
+}
+const canLines = (a: LineAction) => {
+  const l = lineTarget()
+  return idle() && noMutation() && !!l && l.count > 0 && l.actions.includes(a) && !l.disabled.includes(a)
+}
 
 function cycleTab(step: number) {
   const n = ui.tabs.length
@@ -299,6 +315,12 @@ export const commands: Command[] = [
   { id: 'repo.stageAll', group: 'repo', labelKey: 'cmd.repo.stageAll', label: () => t(labels().cmdStageAll), shortcut: 'Ctrl+Shift+S', enabled: () => idle() && noMutation() && caps().staging && !!ui.status[repoId()!]?.unstaged?.length, run: () => stageAll(true) },
   { id: 'repo.unstageAll', group: 'repo', labelKey: 'cmd.repo.unstageAll', label: () => t(labels().cmdUnstageAll), shortcut: 'Ctrl+Shift+U', enabled: () => idle() && noMutation() && caps().staging && !!ui.status[repoId()!]?.staged?.length, run: () => stageAll(false) },
   { id: 'repo.commit', group: 'repo', labelKey: 'cmd.repo.commit', shortcut: 'Ctrl+Shift+C', enabled: idle, run: focusCommit },
+  // Local Changes diff: selected lines / hunks (Git). Plain-key shortcuts, scoped to the diff.
+  { id: 'diff.stageSelection', group: 'repo', labelKey: 'cmd.diff.stageSelection', shortcut: 'S', scope: 'diff', enabled: () => canLines('stage'), run: () => lineTarget()?.run('stage') },
+  { id: 'diff.unstageSelection', group: 'repo', labelKey: 'cmd.diff.unstageSelection', shortcut: 'U', scope: 'diff', enabled: () => canLines('unstage'), run: () => lineTarget()?.run('unstage') },
+  { id: 'diff.discardSelection', group: 'repo', labelKey: 'cmd.diff.discardSelection', shortcut: 'Delete', scope: 'diff', enabled: () => canLines('discard'), run: () => lineTarget()?.run('discard') },
+  { id: 'diff.nextHunk', group: 'repo', labelKey: 'cmd.diff.nextHunk', shortcut: ']', scope: 'diff', enabled: () => !!lineTarget()?.hunks, run: () => lineTarget()?.step(1) },
+  { id: 'diff.prevHunk', group: 'repo', labelKey: 'cmd.diff.prevHunk', shortcut: '[', scope: 'diff', enabled: () => !!lineTarget()?.hunks, run: () => lineTarget()?.step(-1) },
   { id: 'repo.newBranch', group: 'repo', labelKey: 'cmd.repo.newBranch', enabled: () => hasRepo() && noMutation() && caps().branchOps, run: () => { const id = repoId(); if (id) openRefDialog({ repoId: id, mode: 'branch', target: '' }) } },
   { id: 'repo.newTag', group: 'repo', labelKey: 'cmd.repo.newTag', enabled: () => hasRepo() && noMutation() && caps().tags, run: () => { const id = repoId(); if (id) openRefDialog({ repoId: id, mode: 'tag', target: '' }) } },
   { id: 'repo.explorer', group: 'repo', labelKey: 'cmd.repo.explorer', shortcut: 'Ctrl+Shift+E', enabled: hasRepo, run: () => repoAction('explorer') },
@@ -391,6 +413,7 @@ export const menus: MenuDef[] = [
     items: () => [
       c('repo.fetch'), c('repo.pull'), c('repo.push'), sep,
       c('repo.stageAll'), c('repo.unstageAll'), c('repo.commit'), sep,
+      c('diff.stageSelection'), c('diff.unstageSelection'), c('diff.discardSelection'), c('diff.nextHunk'), c('diff.prevHunk'), sep,
       c('repo.newBranch'), c('repo.newTag'), sep,
       c('repo.cleanup'), sep,
       c('repo.explorer'), c('repo.terminal'), c('repo.copyPath'),
@@ -482,7 +505,19 @@ export function matchShortcut(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' 
 /** Global keydown handler: runs the matching command. Returns true when handled. */
 export function handleShortcut(e: KeyboardEvent): boolean {
   for (const cmd of commands) {
-    if (!cmd.shortcut || cmd.native || !matchShortcut(e, cmd.shortcut)) continue
+    if (!cmd.shortcut || cmd.native || cmd.scope || !matchShortcut(e, cmd.shortcut)) continue
+    e.preventDefault()
+    if (dialog.current || host.modalOpen()) return true
+    if (!cmd.enabled || cmd.enabled()) void cmd.run()
+    return true
+  }
+  return false
+}
+
+/** Keydown inside a scoped region (e.g. the diff): runs its matching scoped command. Returns true when handled. */
+export function handleScopedShortcut(e: KeyboardEvent, scope: NonNullable<Command['scope']>): boolean {
+  for (const cmd of commands) {
+    if (cmd.scope !== scope || !cmd.shortcut || !matchShortcut(e, cmd.shortcut)) continue
     e.preventDefault()
     if (dialog.current || host.modalOpen()) return true
     if (!cmd.enabled || cmd.enabled()) void cmd.run()

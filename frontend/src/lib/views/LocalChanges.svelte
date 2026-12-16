@@ -257,7 +257,7 @@
     // status reload, so it only disables discard.
     const actions: LineAction[] = s.staged ? ['unstage'] : ['stage', 'discard']
     const disabled: LineAction[] = !s.staged && unsure ? ['discard'] : []
-    return { actions, disabled, busy, apply: applyLines }
+    return { repoId: repo.id, actions, disabled, busy, apply: applyLines }
   })
 
   async function applyLines(r: { action: LineAction; content: string; diff: FileDiff; count: number }) {

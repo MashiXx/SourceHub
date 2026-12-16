@@ -8,7 +8,7 @@
 // window.__mock.diffFail is true), ?discardchanged (DiscardChecked fails with changed_since_confirm),
 // ?oldsvn (svn 1.9: password on the command line), ?watchdegraded (first tab: linked git dir not watched),
 // ?watchstatusfail (WatchStatus itself fails), ?signindelay=<ms> (SetCredentials latency),
-// ?linechanged (StageLines/DiscardLines fail with content_changed), ?dirtycheckout (CheckoutBranch fails with checkout_would_overwrite), ?corruptsettings (startup notice: settings moved to a backup), ?commitneedschildren (SVN commit needs unmarked rows).
+// ?linechanged (StageLines/DiscardLines fail with content_changed), ?notutf8 (every FileDiff is flagged not UTF-8), ?dirtycheckout (CheckoutBranch fails with checkout_would_overwrite), ?corruptsettings (startup notice: settings moved to a backup), ?commitneedschildren (SVN commit needs unmarked rows).
 // Errors follow the backend contract: known errors are JSON {"code","params","detail"} (internal/apperr).
 import { mockDiffs } from './dev-mock-data'
 
@@ -331,7 +331,7 @@ const App = {
   FileDiff: (_id: string, r: any) => {
     if (mock.diffFail) return Promise.reject(`fatal: unable to read tree object for ${r.path}\nerror: inflate: data stream error (incorrect header check)`)
     const d = mockDiffs[r.path] ?? { old: '', new: `// ${r.path}\n` }
-    return delay({ path: r.path, old: d.old, new: d.new, binary: false, tooLarge: false })
+    return delay({ path: r.path, old: d.old, new: d.new, binary: false, tooLarge: false, notUtf8: q.has('notutf8'), notRegular: false })
   },
   StartFetch: (id: string) => startOp(id, 'fetch'),
   StartPull: (id: string) => startOp(id, 'pull'),
@@ -408,7 +408,7 @@ if (q.has('bigrepo')) {
   }
   const lines = (changed: string) => Array.from({ length: 5000 }, (_, i) =>
     changed && i % 25 === 0 ? `  const value${i} = compute(${i}) // changed in ${changed}` : `  const value${i} = compute(${i - 1}) + ${i % 97}`).join('\n')
-  App.FileDiff = (_id: string, r: any) => delay({ path: r.path, old: lines(''), new: lines(r.path), binary: false, tooLarge: false })
+  App.FileDiff = (_id: string, r: any) => delay({ path: r.path, old: lines(''), new: lines(r.path), binary: false, tooLarge: false, notUtf8: false, notRegular: false })
 }
 
 const w = window as any

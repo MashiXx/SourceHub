@@ -121,6 +121,43 @@ test.describe('line staging', () => {
     await page.getByRole('button', { name: 'Side by side' }).click()
   })
 
+  test('Repository menu: line commands follow the selection', async ({ page }) => {
+    await open(page)
+    await spy(page, ['StageLines'])
+    await showAppGo(page)
+    await page.getByRole('menuitem', { name: 'Repository' }).click()
+    await expect(page.getByRole('menuitem', { name: /Stage Selected Lines/ })).toBeDisabled()
+    await page.keyboard.press('Escape')
+    await after(page).locator('.cm-selGutter .cm-selBox').first().click()
+    await page.getByRole('menuitem', { name: 'Repository' }).click()
+    await expect(page.getByRole('menuitem', { name: /Unstage Selected Lines/ })).toBeDisabled()
+    await page.getByRole('menuitem', { name: /Stage Selected Lines/ }).first().click()
+    const [args] = await waitCalls(page, 'StageLines')
+    expect(args[1]).toBe('internal/app/app.go')
+  })
+
+  test('S typed outside the diff does nothing', async ({ page }) => {
+    await open(page)
+    await spy(page, ['StageLines', 'Stage'])
+    await showAppGo(page)
+    await after(page).locator('.cm-selGutter .cm-selBox').first().click()
+    const msg = page.getByRole('textbox', { name: 'Commit message' })
+    await msg.click()
+    await page.keyboard.type('Ss')
+    await expect(msg).toHaveValue('Ss')
+    await unstagedList(page).focus()
+    await page.keyboard.press('s')
+    expect(await calls(page, 'StageLines')).toHaveLength(0)
+  })
+
+  test('no line selection for text that is not UTF-8', async ({ page }) => {
+    await open(page, 'notutf8')
+    await unstagedList(page).getByRole('option', { name: /app\.go/ }).click()
+    await expect(after(page).locator('.cm-line').first()).toBeVisible()
+    await expect(page.locator('.cm-selGutter')).toHaveCount(0)
+    await expect(page.locator('.cm-hunkHeader')).toHaveCount(0)
+  })
+
   test('no line selection for SVN', async ({ page }) => {
     await open(page)
     await page.getByRole('tab', { name: /legacy-svn/ }).click()

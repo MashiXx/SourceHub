@@ -46,8 +46,15 @@ jobs:
 
       - name: Create .dmg
         run: |
-          mkdir -p dist
-          hdiutil create -volname SourceHub -srcfolder build/bin/SourceHub.app -ov -format UDZO dist/SourceHub-macos-universal.dmg
+          mkdir -p dist dmg
+          cp -R build/bin/SourceHub.app dmg/
+          ln -s /Applications dmg/Applications
+          # hdiutil on hosted runners intermittently fails with "Resource busy"; retry.
+          for i in 1 2 3 4 5; do
+            if hdiutil create -volname SourceHub -srcfolder dmg -ov -format UDZO dist/SourceHub-macos-universal.dmg; then exit 0; fi
+            echo "hdiutil failed (attempt $i), retrying"; sleep $((i * 5))
+          done
+          exit 1
 
       - uses: actions/upload-artifact@v4
         with:

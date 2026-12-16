@@ -13,6 +13,7 @@ import { errorCode, t, translateError } from './i18n/index.svelte'
 import { toast } from './toast.svelte'
 import { isCurrent, repoById, tabGeneration, ui } from './state.svelte'
 import { repoCaps, repoKind } from './vcs-ui'
+import { pickView } from './dock/keep.svelte'
 import {
   ancestors,
   buttonOf,
@@ -388,7 +389,9 @@ export function explorerSelect(repoId: string, path: string): void {
   const p = path.replace(/\\/g, '/').replace(/^\.?\/+/, '').replace(/\/+$/, '')
   if (!p || !repoById(repoId)) return
   const s = stateOf(repoId)
-  ui.view[repoId] = 'explorer'
+  // A pick, not a bare view change: the dock restores a maximized group and shows hidden Dirs/Files
+  // even when the view already is the explorer.
+  pickView(repoId, 'explorer')
   const parent = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : ''
   if (!(s.dir === '' || p.startsWith(s.dir + '/'))) s.dir = parent
   const open = new Set(s.expanded)

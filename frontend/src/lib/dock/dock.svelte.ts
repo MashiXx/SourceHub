@@ -104,12 +104,15 @@ export function createDock() {
   /** Every panel's spot as of the last layout change: where a panel closed by dockview itself goes back to. */
   let lastSpots: Partial<Record<PanelId, HiddenSpot>> = {}
 
+  /**
+   * Called on every layout change — per mousemove while a splitter is dragged — so it serializes the
+   * dock once and shares that with noteChange.
+   */
   function rememberSpots() {
     if (!api) return
-    noteChange()
     const ps = api.panels.filter((p) => isPanelId(p.id))
-    if (!ps.length) return
     const json = api.toJSON()
+    noteChange(json)
     for (const p of ps) lastSpots[p.id as PanelId] = spotOf(p, json)
   }
 
@@ -128,9 +131,9 @@ export function createDock() {
   let loadedShape: string | null = null
 
   /** The arrangement of the dock: the grid's groups and their tabs, without sizes or the active tab. */
-  function shape(): string {
+  function shape(json?: SerializedDockview): string {
     if (!api) return ''
-    const j = api.toJSON()
+    const j = json ?? api.toJSON()
     const walk = (n: GridNode): string =>
       n.type === 'leaf' ? `(${(n.data as { views: string[] }).views.join(',')})` : `[${(n.data as GridNode[]).map(walk).join('|')}]`
     return `${j.grid.orientation}${walk(j.grid.root as GridNode)}`
@@ -146,9 +149,9 @@ export function createDock() {
    * longer the loaded one, the layout is not named after that preset / saved layout any more.
    * Resizing, switching tabs and maximizing keep the name.
    */
-  function noteChange() {
+  function noteChange(json?: SerializedDockview) {
     if (loading || quiet || !api || state.active === null) return
-    if (shape() !== loadedShape) {
+    if (shape(json) !== loadedShape) {
       state.active = null
       loadedShape = null
     }

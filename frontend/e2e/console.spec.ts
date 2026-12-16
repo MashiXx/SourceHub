@@ -229,6 +229,30 @@ test.describe('console', () => {
     await expect(grid.locator('[role="row"][data-path="src/util.h"]')).toHaveAttribute('aria-selected', 'true')
   })
 
+  test('console file click shows the explorer even when Files is hidden or the console is maximized', async ({ page }) => {
+    const dockTab = (name: string) => page.locator('.dv-tab', { has: page.locator('.sh-dock-tab', { hasText: new RegExp(`^${name}$`) }) })
+    await openSvnWithConsole(page)
+    await runUpdate(page)
+    const panel = consolePanel(page)
+    await expect(panel.locator('[data-kind="exit"][data-code="0"]')).toBeVisible({ timeout: 5000 })
+    const grid = page.getByRole('grid', { name: 'Files in folder' })
+    // The view already is the explorer, but its Files panel was closed.
+    await page.keyboard.press('Control+3')
+    await expect(grid).toBeVisible()
+    await dockTab('Files').focus()
+    await page.keyboard.press('Delete')
+    await expect(page.locator('[data-dock-panel="files"]')).toHaveCount(0)
+    await panel.locator('button[data-code="C"]', { hasText: 'src/config.h' }).click()
+    await expect(grid).toBeVisible()
+    await expect(grid.locator('[role="row"][data-path="src/config.h"]')).toHaveAttribute('aria-selected', 'true')
+    // The console group is maximized: a file click restores the dock and shows the file.
+    await dockTab('Console').dblclick()
+    await expect(grid).toBeHidden()
+    await panel.locator('button[data-code]', { hasText: 'src/util.c' }).click()
+    await expect(grid).toBeVisible()
+    await expect(grid.locator('[role="row"][data-path="src/util.c"]')).toHaveAttribute('aria-selected', 'true')
+  })
+
   test('shortcut blocked while a dialog is open', async ({ page }) => {
     await open(page)
     await page.keyboard.press('Control+Shift+P')

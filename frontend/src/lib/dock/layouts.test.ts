@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { PANEL_IDS, PRESETS, PRESET_NAMES, layoutName, parseLayout, validateLayout, visiblePanels, type PanelId, type SavedLayout } from './layouts'
 import { clone, setup, type Branch, type Leaf } from './fake-dockview'
 
@@ -212,6 +212,20 @@ describe('layouts', () => {
     fake.removePanel(fake.getPanel('history')!)
     d.panelRemoved('history')
     expect(d.current().hidden.history).toEqual({ group: 'g-diff', position: 'right', refPanel: 'changes', size: 660 })
+  })
+
+  it('a layout change (per mousemove of a splitter drag) serializes the dock once', () => {
+    const { d, fake } = setup()
+    d.applyPreset('classic')
+    expect(d.state.active).toBe('preset:classic')
+    const spy = vi.spyOn(fake, 'toJSON')
+    d.rememberSpots()
+    expect(spy).toHaveBeenCalledTimes(1)
+    // The name check still runs on that one serialization: a moved panel drops the preset name.
+    fake.removePanel(fake.getPanel('history')!)
+    d.rememberSpots()
+    expect(spy).toHaveBeenCalledTimes(2)
+    expect(d.state.active).toBe(null)
   })
 
   it('a panel at the root edge beside a whole column comes back at the edge of the whole dock', () => {

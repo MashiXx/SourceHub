@@ -156,9 +156,23 @@
     if (dock.maximized()) followTabClick(id)
   }
 
-  /** Esc inside the dock restores a maximized group (unless something in it used the key). */
+  /**
+   * Targets whose Esc belongs to them (clearing a field, closing a menu or dialog), never to the dock.
+   * Checked on the target and its ancestors.
+   */
+  const ESC_OWNERS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="menu"], [role="menubar"], [role="combobox"], [role="dialog"], [role="alertdialog"], dialog'
+  function escOwnedByTarget(t: EventTarget | null): boolean {
+    if (!(t instanceof Element)) return false
+    return !!t.closest(ESC_OWNERS) || (t instanceof HTMLElement && t.isContentEditable)
+  }
+
+  /**
+   * Esc inside the dock restores a maximized group — only from the dock chrome or a non-editable
+   * panel area: Esc in a field, a menu or a dialog is theirs (unless something in it used the key).
+   */
   function onEsc(e: KeyboardEvent) {
     if (e.key !== 'Escape' || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
+    if (escOwnedByTarget(e.target)) return
     following++
     try {
       if (dock.exitMaximized()) e.preventDefault()

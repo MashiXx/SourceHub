@@ -182,6 +182,27 @@ test.describe('dock layout', () => {
     await expect.poll(historyWidth).toBeLessThan(d.width - 300)
   })
 
+  test('Esc in a panel field keeps the group maximized; Esc on the dock chrome restores', async ({ page }) => {
+    await open(page)
+    await waitClassic(page)
+    await page.keyboard.press('Control+Shift+Y')
+    await expect(tab(page, 'Console')).toBeVisible()
+    const d = await dockBox(page)
+    const consoleWidth = async () => (await box(groupOf(page, 'console'))).width
+    await tab(page, 'Console').dblclick()
+    await expect.poll(async () => Math.abs((await consoleWidth()) - d.width)).toBeLessThan(4)
+    const search = page.locator('[data-dock-panel="console"]').getByRole('searchbox', { name: 'Search the console' })
+    await search.fill('abc')
+    await search.press('Escape')
+    await page.waitForTimeout(150)
+    await expect(groupOf(page, 'changes')).toBeHidden()
+    expect(Math.abs((await consoleWidth()) - d.width)).toBeLessThan(4)
+    // From the tab (dock chrome) Esc restores.
+    await tab(page, 'Console').focus()
+    await page.keyboard.press('Escape')
+    await expect(groupOf(page, 'changes')).toBeVisible()
+  })
+
   test('a corrupt layouts file is reported once', async ({ page }) => {
     await open(page, 'layoutsbackup')
     await waitClassic(page)

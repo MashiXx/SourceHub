@@ -170,6 +170,14 @@ export function InitRepo(arg1) {
   return window['go']['app']['App']['InitRepo'](arg1);
 }
 
+export function LFSInfo(arg1) {
+  return window['go']['app']['App']['LFSInfo'](arg1);
+}
+
+export function LFSTrack(arg1, arg2, arg3) {
+  return window['go']['app']['App']['LFSTrack'](arg1, arg2, arg3);
+}
+
 export function LockFiles(arg1, arg2, arg3, arg4) {
   return window['go']['app']['App']['LockFiles'](arg1, arg2, arg3, arg4);
 }
@@ -220,6 +228,26 @@ export function Rebase(arg1, arg2) {
 
 export function RecentRepos() {
   return window['go']['app']['App']['RecentRepos']();
+}
+
+export function RemoteAdd(arg1, arg2, arg3) {
+  return window['go']['app']['App']['RemoteAdd'](arg1, arg2, arg3);
+}
+
+export function RemoteRemove(arg1, arg2) {
+  return window['go']['app']['App']['RemoteRemove'](arg1, arg2);
+}
+
+export function RemoteRename(arg1, arg2, arg3) {
+  return window['go']['app']['App']['RemoteRename'](arg1, arg2, arg3);
+}
+
+export function RemoteSetURL(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['RemoteSetURL'](arg1, arg2, arg3, arg4);
+}
+
+export function Remotes(arg1) {
+  return window['go']['app']['App']['Remotes'](arg1);
 }
 
 export function RemoveFiles(arg1, arg2, arg3) {
@@ -318,6 +346,10 @@ export function StartFetch(arg1) {
   return window['go']['app']['App']['StartFetch'](arg1);
 }
 
+export function StartLFSPull(arg1) {
+  return window['go']['app']['App']['StartLFSPull'](arg1);
+}
+
 export function StartPull(arg1, arg2) {
   return window['go']['app']['App']['StartPull'](arg1, arg2);
 }
@@ -328,6 +360,10 @@ export function StartPush(arg1, arg2) {
 
 export function StartSVNMerge(arg1, arg2, arg3, arg4) {
   return window['go']['app']['App']['StartSVNMerge'](arg1, arg2, arg3, arg4);
+}
+
+export function StartSubmoduleUpdate(arg1, arg2, arg3) {
+  return window['go']['app']['App']['StartSubmoduleUpdate'](arg1, arg2, arg3);
 }
 
 export function StartSwitch(arg1, arg2, arg3) {
@@ -362,6 +398,10 @@ export function Status(arg1) {
   return window['go']['app']['App']['Status'](arg1);
 }
 
+export function Submodules(arg1) {
+  return window['go']['app']['App']['Submodules'](arg1);
+}
+
 export function UnlockFiles(arg1, arg2, arg3) {
   return window['go']['app']['App']['UnlockFiles'](arg1, arg2, arg3);
 }
@@ -372,4 +412,16 @@ export function Unstage(arg1, arg2) {
 
 export function WatchStatus(arg1) {
   return window['go']['app']['App']['WatchStatus'](arg1);
+}
+
+export function WorktreeAdd(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['WorktreeAdd'](arg1, arg2, arg3, arg4);
+}
+
+export function WorktreeRemove(arg1, arg2, arg3) {
+  return window['go']['app']['App']['WorktreeRemove'](arg1, arg2, arg3);
+}
+
+export function Worktrees(arg1) {
+  return window['go']['app']['App']['Worktrees'](arg1);
 }

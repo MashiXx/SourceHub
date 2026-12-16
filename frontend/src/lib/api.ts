@@ -12,6 +12,10 @@ export type FileChange = vcs.FileChange
 export type Commit = vcs.Commit
 export type Branch = vcs.Branch
 export type Stash = vcs.Stash
+export type Submodule = vcs.Submodule
+export type Worktree = vcs.Worktree
+export type LFSInfo = vcs.LFSInfo
+export type Remote = vcs.Remote
 export type DiffRequest = vcs.DiffRequest
 export type FileDiff = vcs.FileDiff
 export type GitHubRepo = github.Repo
@@ -27,7 +31,7 @@ export type ConflictSide = 'ours' | 'theirs'
 export type ChangeKind =
   | 'modified' | 'added' | 'deleted' | 'renamed' | 'copied' | 'typechange' | 'untracked' | 'conflicted'
 
-export type OpKind = 'fetch' | 'pull' | 'push' | 'update' | 'switch' | 'merge'
+export type OpKind = 'fetch' | 'pull' | 'push' | 'update' | 'switch' | 'merge' | 'submodule' | 'lfs'
 export type ResetMode = 'soft' | 'mixed' | 'hard'
 export interface OpProgress { opId: string; repoId: string; line: string }
 /** `repo` is set when a repo-less op (clone, kind "clone", repoId "") opened a repository. */
@@ -153,6 +157,24 @@ export const api = {
   properties: (id: string, path: string) => App.Properties(id, path) as Promise<{ values: Record<string, string>; readOnly: string[] }>,
   setProperty: (id: string, path: string, name: string, value: string) => App.SetProperty(id, path, name, value),
   deleteProperty: (id: string, path: string, name: string) => App.DeleteProperty(id, path, name),
+  // Git extras (caps.submodules / worktrees / lfs / remotes). Submodule update and LFS pull are background ops.
+  submodules: (id: string) => App.Submodules(id),
+  /** Update (and with `init` clone) the given submodule paths; [] = all. Background op: progress/cancel/done like fetch. */
+  startSubmoduleUpdate: (id: string, paths: string[], init: boolean) => App.StartSubmoduleUpdate(id, paths, init),
+  worktrees: (id: string) => App.Worktrees(id),
+  worktreeAdd: (id: string, path: string, branch: string, newBranch: boolean) => App.WorktreeAdd(id, path, branch, newBranch),
+  /** `force` discards local changes of the worktree: only after an explicit confirmation naming it. */
+  worktreeRemove: (id: string, path: string, force: boolean) => App.WorktreeRemove(id, path, force),
+  /** `installed` is false when git-lfs is missing: the UI hides everything LFS then. */
+  lfsInfo: (id: string) => App.LFSInfo(id),
+  lfsTrack: (id: string, pattern: string, untrack: boolean) => App.LFSTrack(id, pattern, untrack),
+  startLFSPull: (id: string) => App.StartLFSPull(id),
+  /** URLs come back with credentials removed. */
+  remotes: (id: string) => App.Remotes(id),
+  remoteAdd: (id: string, name: string, url: string) => App.RemoteAdd(id, name, url),
+  remoteRemove: (id: string, name: string) => App.RemoteRemove(id, name),
+  remoteRename: (id: string, oldName: string, newName: string) => App.RemoteRename(id, oldName, newName),
+  remoteSetURL: (id: string, name: string, url: string, push: boolean) => App.RemoteSetURL(id, name, url, push),
   cancelOp: (opId: string) => App.CancelOp(opId),
   // SVN
   svnInfo: () => App.SVNInfo(),

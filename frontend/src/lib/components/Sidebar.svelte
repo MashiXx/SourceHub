@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronRight, Cloud, FileDiff, Folder, Archive, GitBranch, History, Tag } from '@lucide/svelte'
+  import { ChevronRight, Cloud, FileDiff, Folder, FolderTree, Archive, GitBranch, HardDrive, History, Package, Tag } from '@lucide/svelte'
   import { SvelteSet } from 'svelte/reactivity'
   import { api, errText, type Branch, type RepoInfo, type Stash } from '../api'
   import { ui, type View } from '../state.svelte'
@@ -10,6 +10,10 @@
   import ContextMenu, { type ContextMenuItem } from './ContextMenu.svelte'
   import { checkoutBranch, openRefDialog, refMenuItems } from '../ref-actions.svelte'
   import { branchUrl, loadLayout, openSvnDialog, startSwitchTo, svnLayouts, svnRefItems } from '../svn-ops.svelte'
+  import {
+    baseName, extras, isOwnWorktree, lfsMenuItems, lfsPull, openExtrasDialog, openSubmodule, openWorktree, reloadExtras, remoteMenuItems, remoteTitle,
+    submoduleMenuItems, updateSubmodules, worktreeMenuItems,
+  } from '../git-extras.svelte'
   import { openStashDialog, showStash, stashMenuItems, stashState, stashTitle } from '../stash.svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
@@ -88,6 +92,37 @@
       })
   })
 
+  // ---- Git extras (remotes, submodules, worktrees, LFS): loaded with the refs
+  $effect(() => {
+    void ui.refsVersion[repo.id]
+    void reloadExtras(repo)
+  })
+  const submodules = $derived(extras.submodules[repo.id] ?? [])
+  const worktrees = $derived(extras.worktrees[repo.id] ?? [])
+  const remoteList = $derived(extras.remotes[repo.id] ?? [])
+  const lfs = $derived(extras.lfs[repo.id] ?? null)
+  /** Linked worktrees exist (the main one alone is nothing to show). */
+  const showWorktrees = $derived(repoCaps(repo).worktrees && worktrees.length > 1)
+  const showSubmodules = $derived(repoCaps(repo).submodules && submodules.length > 0)
+  const showLfs = $derived(repoCaps(repo).lfs && !!lfs && (lfs.tracked.length > 0 || lfs.files > 0))
+
+  function menuAt(e: MouseEvent | KeyboardEvent, el: HTMLElement, items: ContextMenuItem[], label: string) {
+    if (!items.length) return
+    e.preventDefault()
+    e.stopPropagation()
+    let x: number, y: number
+    if (e instanceof MouseEvent && e.type === 'contextmenu' && (e.clientX || e.clientY)) {
+      x = e.clientX
+      y = e.clientY
+    } else {
+      const r = el.getBoundingClientRect()
+      x = r.left + 24
+      y = r.bottom
+    }
+    ctx = { x, y, items, label, from: el }
+  }
+  const menuKey = (e: KeyboardEvent) => (e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu'
+
   function openStashMenu(e: MouseEvent | KeyboardEvent, s: Stash, el: HTMLElement) {
     e.preventDefault()
     e.stopPropagation()
@@ -135,6 +170,13 @@
     return root.children
   }
 
+  /** Configured remotes that have no remote-tracking branch yet (never fetched) still get a node. */
+  function withEmptyRemotes(nodes: Node[]): Node[] {
+    const have = new Set(nodes.map((n) => n.label))
+    const extra = (extras.remotes[repo.id] ?? []).filter((r) => !have.has(r.name)).map((r): Node => ({ key: `r/${r.name}`, label: r.name, children: [] }))
+    return extra.length ? [...nodes, ...extra].sort((a, b) => a.label.localeCompare(b.label)) : nodes
+  }
+
   const local = $derived(branches.filter((b) => !b.remote && !b.tag))
   const remote = $derived(branches.filter((b) => b.remote))
   const tags = $derived(branches.filter((b) => b.tag))
@@ -145,7 +187,7 @@
   const showRemotes = $derived(repoKind(repo) !== 'svn' || remote.length > 0)
   const allSections = $derived([
     { key: 'branches', title: t('sidebar.branches'), count: local.length, nodes: buildTree(local, 'l'), empty: t('sidebar.noBranches') },
-    { key: 'remotes', title: t('sidebar.remotes'), count: remote.length, nodes: buildTree(remote, 'r'), empty: t('sidebar.noRemotes') },
+    { key: 'remotes', title: t('sidebar.remotes'), count: remote.length, nodes: withEmptyRemotes(buildTree(remote, 'r')), empty: t('sidebar.noRemotes') },
     {
       key: 'tags',
       title: t('sidebar.tags'),
@@ -184,6 +226,16 @@
       items.push({ label: t('svn.sidebar.newBranch'), run: () => openSvnDialog({ repoId: repo.id, mode: 'branch' }) })
     if (key === 'tags' && caps.svnBranch)
       items.push({ label: t('svn.sidebar.newTag'), run: () => openSvnDialog({ repoId: repo.id, mode: 'tag' }) })
+    if (key === 'remotes' && caps.remotes) items.push({ label: t('gx.remote.add'), run: () => openExtrasDialog({ repoId: repo.id, mode: 'remoteAdd' }) })
+    if (key === 'worktrees' && caps.worktrees) items.push({ label: t('gx.wt.add'), run: () => openExtrasDialog({ repoId: repo.id, mode: 'worktreeAdd' }) })
+    if (key === 'submodules' && caps.submodules) {
+      items.push({ label: t('gx.sub.updateAll'), run: () => void updateSubmodules(repo, [], false) })
+      items.push({ label: t('gx.sub.updateAllInit'), run: () => void updateSubmodules(repo, [], true) })
+    }
+    if (key === 'lfs' && caps.lfs) {
+      items.push({ label: t('gx.lfs.track'), run: () => openExtrasDialog({ repoId: repo.id, mode: 'lfsTrack' }) })
+      items.push({ label: t('gx.lfs.pull'), run: () => void lfsPull(repo) })
+    }
     if (key === 'stashes' && caps.stash) items.push({ label: t('cmd.repo.stash'), run: () => openStashDialog(repo.id) })
     if (key === 'tags' && caps.tags) items.push({ label: t('refs.newTag'), run: () => openRefDialog({ repoId: repo.id, mode: 'tag', target: '' }) })
     if (!items.length) return
@@ -250,9 +302,12 @@
       <button
         class="row text-left"
         style="padding-left: {pad(depth)}px"
-        title={n.label}
+        title={section === 'remotes' && depth === 0 && remoteList.find((r) => r.name === n.label) ? remoteTitle(remoteList.find((r) => r.name === n.label)!) : n.label}
         aria-expanded={open}
+        aria-haspopup={section === 'remotes' && depth === 0 && caps.remotes ? 'menu' : undefined}
         onclick={() => toggle(n.key)}
+        oncontextmenu={(e) => section === 'remotes' && depth === 0 && caps.remotes && menuAt(e, e.currentTarget as HTMLElement, remoteMenuItems(repo, n.label), n.label)}
+        onkeydown={(e) => section === 'remotes' && depth === 0 && caps.remotes && menuKey(e) && menuAt(e, e.currentTarget as HTMLElement, remoteMenuItems(repo, n.label), n.label)}
       >
         <span class="grid w-4 shrink-0 place-items-center text-muted">
           <ChevronRight size={12} class="chev {open ? 'open' : ''}" />
@@ -316,6 +371,105 @@
     {/each}
     {#if svn && layout && !layout.standard && loaded}
       <div class="px-3 pt-2 text-[12px] italic text-muted" data-testid="svn-nonstandard-note">{t('svn.sidebar.nonStandard')}</div>
+    {/if}
+    {#snippet secHead(key: string, title: string, count: number | string)}
+      {@const open = !collapsed.has(`sec:${key}`)}
+      <button class="sec section-label" aria-expanded={open} onclick={() => toggle(`sec:${key}`)} oncontextmenu={(e) => openSectionMenu(e, key)}>
+        <span class="grid w-4 shrink-0 place-items-center">
+          <ChevronRight size={12} class="chev {open ? 'open' : ''}" />
+        </span>
+        <span>{title}</span>
+        <span class="sec-count ml-auto tabular-nums">{count}</span>
+      </button>
+    {/snippet}
+    {#if showSubmodules}
+      {@render secHead('submodules', t('sidebar.submodules'), submodules.length)}
+      {#if !collapsed.has('sec:submodules')}
+        <div transition:slideT>
+          {#each submodules as s (s.path)}
+            <button
+              type="button"
+              class="row text-left"
+              style="padding-left: {pad(0) + 16}px"
+              title={t('gx.sub.tip', { path: s.path, state: t(`gx.sub.state.${s.state}`) })}
+              aria-haspopup="menu"
+              aria-keyshortcuts="Shift+F10"
+              data-testid="submodule-row"
+              ondblclick={() => void openSubmodule(s)}
+              oncontextmenu={(e) => menuAt(e, e.currentTarget as HTMLElement, submoduleMenuItems(repo, s), s.path)}
+              onkeydown={(e) => {
+                if (menuKey(e)) menuAt(e, e.currentTarget as HTMLElement, submoduleMenuItems(repo, s), s.path)
+                else if (e.key === 'Enter') {
+                  e.preventDefault()
+                  void openSubmodule(s)
+                }
+              }}
+            >
+              <Package size={14} class="shrink-0 text-muted" />
+              <span class="truncate">{s.path}</span>
+              {#if s.state !== 'ok'}<span class="state-{s.state} ml-auto shrink-0 text-[11px]">{t(`gx.sub.state.${s.state}`)}</span>{/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
+    {/if}
+    {#if showWorktrees}
+      {@render secHead('worktrees', t('sidebar.worktrees'), worktrees.length)}
+      {#if !collapsed.has('sec:worktrees')}
+        <div transition:slideT>
+          {#each worktrees as w (w.path)}
+            {@const own = isOwnWorktree(repo, w)}
+            <button
+              type="button"
+              class="row text-left {own ? 'current' : ''}"
+              style="padding-left: {pad(0) + 16}px"
+              title={t('gx.wt.tip', { path: w.path })}
+              aria-haspopup="menu"
+              aria-keyshortcuts="Shift+F10"
+              data-testid="worktree-row"
+              ondblclick={() => !own && void openWorktree(w)}
+              oncontextmenu={(e) => menuAt(e, e.currentTarget as HTMLElement, worktreeMenuItems(repo, w), baseName(w.path))}
+              onkeydown={(e) => {
+                if (menuKey(e)) menuAt(e, e.currentTarget as HTMLElement, worktreeMenuItems(repo, w), baseName(w.path))
+                else if (e.key === 'Enter' && !own) {
+                  e.preventDefault()
+                  void openWorktree(w)
+                }
+              }}
+            >
+              <FolderTree size={14} class="shrink-0 {own ? 'text-accent' : 'text-muted'}" />
+              <span class="truncate">{baseName(w.path)}</span>
+              <span class="ml-auto shrink-0 truncate text-[11px] text-muted">{w.detached ? t('gx.wt.detached') : w.branch}{w.main ? ` · ${t('gx.wt.main')}` : ''}{w.locked ? ` · ${t('gx.wt.locked')}` : ''}</span>
+              {#if own}<span class="sr-only">{t('gx.wt.current')}</span>{/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
+    {/if}
+    {#if showLfs && lfs}
+      {@render secHead('lfs', t('sidebar.lfs'), t('gx.lfs.files', { n: lfs.files }))}
+      {#if !collapsed.has('sec:lfs')}
+        <div transition:slideT>
+          {#each lfs.tracked as p (p)}
+            <button
+              type="button"
+              class="row text-left"
+              style="padding-left: {pad(0) + 16}px"
+              title={p}
+              aria-haspopup="menu"
+              aria-keyshortcuts="Shift+F10"
+              data-testid="lfs-row"
+              oncontextmenu={(e) => menuAt(e, e.currentTarget as HTMLElement, lfsMenuItems(repo, p), p)}
+              onkeydown={(e) => menuKey(e) && menuAt(e, e.currentTarget as HTMLElement, lfsMenuItems(repo, p), p)}
+            >
+              <HardDrive size={14} class="shrink-0 text-muted" />
+              <span class="truncate font-mono text-[12px]">{p}</span>
+            </button>
+          {:else}
+            <div class="row text-[12px] italic text-muted" style="padding-left: {pad(0) + 16}px">{t('sidebar.noLfs')}</div>
+          {/each}
+        </div>
+      {/if}
     {/if}
     {#if caps.stash}
       {@const open = !collapsed.has('sec:stashes')}
@@ -456,5 +610,14 @@
   }
   .row.current {
     font-weight: 600;
+  }
+  .state-uninitialized {
+    color: var(--text-muted);
+  }
+  .state-modified {
+    color: var(--modified, var(--accent));
+  }
+  .state-conflict {
+    color: var(--deleted, #e5484d);
   }
 </style>

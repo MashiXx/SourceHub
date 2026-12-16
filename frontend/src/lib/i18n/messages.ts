@@ -1,4 +1,5 @@
 import { svnExtEn, svnExtVi } from './svn-ext-messages'
+import { gxEn, gxVi } from './git-extras-messages'
 // Owned by the i18n agent: every UI string except the title bar/menus.
 // Keys "<key>.one" are the singular form used by tn(key, n) when n === 1.
 const vi: Record<string, string> = {
@@ -786,6 +787,7 @@ const vi: Record<string, string> = {
   'blame.unknownAuthor': '(không rõ tác giả)',
   'blame.jumpHint': 'Nhấn để xem commit trong Lịch sử',
   ...svnExtVi,
+  ...gxVi,
 }
 
 const en: Record<string, string> = {
@@ -1555,6 +1557,7 @@ const en: Record<string, string> = {
   'blame.unknownAuthor': '(unknown author)',
   'blame.jumpHint': 'Click to show the commit in History',
   ...svnExtEn,
+  ...gxEn,
 }
 
 export const messages: { vi: Record<string, string>; en: Record<string, string> } = { vi, en }

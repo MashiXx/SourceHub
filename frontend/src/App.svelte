@@ -23,6 +23,8 @@
   import { svnDialog } from './lib/svn-ops.svelte'
   import { refDialog } from './lib/ref-actions.svelte'
   import StashDialog from './lib/components/StashDialog.svelte'
+  import GitExtrasDialog from './lib/components/GitExtrasDialog.svelte'
+  import { extras } from './lib/git-extras.svelte'
   import { stashState } from './lib/stash.svelte'
   import HistoryDialog from './lib/components/HistoryDialog.svelte'
   import { historyDialog } from './lib/history-edit.svelte'
@@ -119,6 +121,10 @@
 {#if stashState.dialog}
   {@const sr = ui.tabs.find((r) => r.id === stashState.dialog?.repoId)}
   {#if sr}{#key stashState.dialog}<StashDialog repo={sr} onclose={() => (stashState.dialog = null)} />{/key}{/if}
+{/if}
+{#if extras.dialog}
+  {@const xr = ui.tabs.find((r) => r.id === extras.dialog?.repoId)}
+  {#if xr}{#key extras.dialog}<GitExtrasDialog repo={xr} request={extras.dialog} onclose={() => (extras.dialog = null)} />{/key}{/if}
 {/if}
 {#if signIn.current}
   {#key signIn.current}<SignInDialog request={signIn.current} />{/key}

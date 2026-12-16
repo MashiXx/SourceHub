@@ -272,3 +272,86 @@ type PropertyEditor interface {
 	SetProperty(ctx context.Context, path, name, value string) error
 	DeleteProperty(ctx context.Context, path, name string) error
 }
+
+// Submodule is one entry of `git submodule status --recursive`. State is
+// "ok", "uninitialized" (not cloned/registered yet), "modified" (checked out
+// at a commit other than the one the superproject records) or "conflict".
+// AbsPath is the folder on disk (for "open as tab").
+type Submodule struct {
+	Path     string `json:"path"`
+	AbsPath  string `json:"absPath"`
+	Hash     string `json:"hash"`
+	State    string `json:"state"`
+	Describe string `json:"describe"`
+}
+
+// SubmoduleManager lists and updates submodules (Capabilities.Submodules; Git).
+type SubmoduleManager interface {
+	Submodules(ctx context.Context) ([]Submodule, error)
+	// SubmoduleUpdate runs `git submodule update --recursive` for paths ("" /
+	// empty = all), with --init when init is set. Paths must be listed
+	// submodules (submodule_unknown otherwise). Only network transports of the
+	// clone allowlist minus file:// are permitted (see git.submoduleProtocols).
+	SubmoduleUpdate(ctx context.Context, paths []string, init bool, progress func(string)) error
+}
+
+// Worktree is one linked (or the main) working tree of a repository.
+type Worktree struct {
+	Path     string `json:"path"`
+	Head     string `json:"head"`
+	Branch   string `json:"branch"` // short name; "" when detached or bare
+	Main     bool   `json:"main"`   // the first entry: the repository's own working tree
+	Detached bool   `json:"detached"`
+	Bare     bool   `json:"bare"`
+	Locked   bool   `json:"locked"`
+	Prunable bool   `json:"prunable"`
+}
+
+// WorktreeManager lists, adds and removes linked worktrees (Capabilities.Worktrees; Git).
+type WorktreeManager interface {
+	Worktrees(ctx context.Context) ([]Worktree, error)
+	// WorktreeAdd creates a worktree at path (must not exist or be an empty
+	// directory) checking out branch; with newBranch the branch is created at HEAD.
+	WorktreeAdd(ctx context.Context, path, branch string, newBranch bool) error
+	// WorktreeRemove removes a linked worktree. The main worktree and the one
+	// the repository itself is open in are refused; a dirty one needs force
+	// (worktree_dirty otherwise).
+	WorktreeRemove(ctx context.Context, path string, force bool) error
+}
+
+// LFSInfo describes Git LFS use. Installed is false (and everything else
+// empty) when `git lfs version` fails: the UI then hides LFS entirely.
+type LFSInfo struct {
+	Installed bool     `json:"installed"`
+	Tracked   []string `json:"tracked"`
+	Files     int      `json:"files"`
+}
+
+// LFSManager (Capabilities.LFS; Git).
+type LFSManager interface {
+	LFSInfo(ctx context.Context) (LFSInfo, error)
+	// LFSTrack runs `git lfs track|untrack pattern`; .gitattributes then
+	// shows as a change.
+	LFSTrack(ctx context.Context, pattern string, untrack bool) error
+	// LFSPull downloads the LFS objects of the current checkout.
+	LFSPull(ctx context.Context, progress func(string)) error
+}
+
+// Remote is a configured remote. The URLs are shown to the user, so any
+// user:password@ part is removed from them. PushURL equals FetchURL unless a
+// separate push URL is set.
+type Remote struct {
+	Name     string `json:"name"`
+	FetchURL string `json:"fetchUrl"`
+	PushURL  string `json:"pushUrl"`
+}
+
+// RemoteManager manages configured remotes (Capabilities.Remotes; Git).
+type RemoteManager interface {
+	Remotes(ctx context.Context) ([]Remote, error)
+	RemoteAdd(ctx context.Context, name, url string) error
+	RemoteRemove(ctx context.Context, name string) error
+	RemoteRename(ctx context.Context, oldName, newName string) error
+	// RemoteSetURL changes the fetch URL, or the push URL when push is set.
+	RemoteSetURL(ctx context.Context, name, url string, push bool) error
+}

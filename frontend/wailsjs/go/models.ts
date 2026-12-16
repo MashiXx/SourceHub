@@ -363,6 +363,10 @@ export namespace vcs {
 	    locks: boolean;
 	    changelists: boolean;
 	    properties: boolean;
+	    submodules: boolean;
+	    worktrees: boolean;
+	    lfs: boolean;
+	    remotes: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Capabilities(source);
@@ -395,6 +399,10 @@ export namespace vcs {
 	        this.locks = source["locks"];
 	        this.changelists = source["changelists"];
 	        this.properties = source["properties"];
+	        this.submodules = source["submodules"];
+	        this.worktrees = source["worktrees"];
+	        this.lfs = source["lfs"];
+	        this.remotes = source["remotes"];
 	    }
 	}
 	export class Commit {
@@ -557,6 +565,22 @@ export namespace vcs {
 	        this.mine = source["mine"];
 	    }
 	}
+	export class LFSInfo {
+	    installed: boolean;
+	    tracked: string[];
+	    files: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new LFSInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.installed = source["installed"];
+	        this.tracked = source["tracked"];
+	        this.files = source["files"];
+	    }
+	}
 	export class LogQuery {
 	    skip: number;
 	    limit: number;
@@ -605,6 +629,22 @@ export namespace vcs {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.noFF = source["noFF"];
 	        this.squash = source["squash"];
+	    }
+	}
+	export class Remote {
+	    name: string;
+	    fetchUrl: string;
+	    pushUrl: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Remote(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.fetchUrl = source["fetchUrl"];
+	        this.pushUrl = source["pushUrl"];
 	    }
 	}
 	export class SVNLayout {
@@ -710,6 +750,52 @@ export namespace vcs {
 		    }
 		    return a;
 		}
+	}
+	export class Submodule {
+	    path: string;
+	    absPath: string;
+	    hash: string;
+	    state: string;
+	    describe: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Submodule(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.absPath = source["absPath"];
+	        this.hash = source["hash"];
+	        this.state = source["state"];
+	        this.describe = source["describe"];
+	    }
+	}
+	export class Worktree {
+	    path: string;
+	    head: string;
+	    branch: string;
+	    main: boolean;
+	    detached: boolean;
+	    bare: boolean;
+	    locked: boolean;
+	    prunable: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Worktree(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.head = source["head"];
+	        this.branch = source["branch"];
+	        this.main = source["main"];
+	        this.detached = source["detached"];
+	        this.bare = source["bare"];
+	        this.locked = source["locked"];
+	        this.prunable = source["prunable"];
+	    }
 	}
 
 }

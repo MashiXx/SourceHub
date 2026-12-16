@@ -13,6 +13,7 @@ import { toast } from './toast.svelte'
 import { hasPullModes, repoCaps, vcsLabels } from './vcs-ui'
 import { openRefDialog } from './ref-actions.svelte'
 import { applyStash, openStashDialog, stashState } from './stash.svelte'
+import { extras, lfsAvailable, lfsPull, openExtrasDialog, updateSubmodules } from './git-extras.svelte'
 import { lineTargets } from './line-selection.svelte'
 import { copyText } from './clipboard'
 import { abortOp, continueOp, opLabel, skipOp } from './history-edit.svelte'
@@ -373,6 +374,12 @@ export const commands: Command[] = [
     id: 'repo.stashPop', group: 'repo', labelKey: 'cmd.repo.stashPop', enabled: () => hasRepo() && noMutation() && noOperation() && caps().stash && !!stashState.list[repoId()!]?.length,
     run: () => { const r = activeRepo(); const s = r && stashState.list[r.id]?.[0]; if (r && s) void applyStash(r, s, true) },
   },
+  // Git extras: submodules, worktrees, remotes, LFS (the sidebar lists have their own context menus).
+  { id: 'repo.submoduleUpdate', group: 'repo', labelKey: 'cmd.repo.submoduleUpdate', enabled: () => idle() && noMutation() && noOperation() && caps().submodules && !!extras.submodules[repoId()!]?.length, run: withRepo((r) => updateSubmodules(r, [], true)) },
+  { id: 'repo.worktreeAdd', group: 'repo', labelKey: 'cmd.repo.worktreeAdd', enabled: () => hasRepo() && noMutation() && caps().worktrees, run: withRepo((r) => openExtrasDialog({ repoId: r.id, mode: 'worktreeAdd' })) },
+  { id: 'repo.remoteAdd', group: 'repo', labelKey: 'cmd.repo.remoteAdd', enabled: () => hasRepo() && noMutation() && caps().remotes, run: withRepo((r) => openExtrasDialog({ repoId: r.id, mode: 'remoteAdd' })) },
+  { id: 'repo.lfsTrack', group: 'repo', labelKey: 'cmd.repo.lfsTrack', enabled: () => hasRepo() && noMutation() && caps().lfs && lfsAvailable(repoId()!), run: withRepo((r) => openExtrasDialog({ repoId: r.id, mode: 'lfsTrack' })) },
+  { id: 'repo.lfsPull', group: 'repo', labelKey: 'cmd.repo.lfsPull', enabled: () => idle() && noMutation() && caps().lfs && lfsAvailable(repoId()!), run: withRepo((r) => lfsPull(r)) },
   // A stopped merge / rebase / cherry-pick / revert (also offered by the banner).
   { id: 'repo.continueOp', group: 'repo', labelKey: 'cmd.repo.continueOp', label: opCmdLabel('cmd.repo.continueOp'), enabled: () => !!opState()?.canContinue, run: withRepo(continueOp) },
   { id: 'repo.skipOp', group: 'repo', labelKey: 'cmd.repo.skipOp', label: opCmdLabel('cmd.repo.skipOp'), enabled: () => !!opState()?.canSkip, run: withRepo(skipOp) },
@@ -519,6 +526,7 @@ export const menus: MenuDef[] = [
       c('diff.stageSelection'), c('diff.unstageSelection'), c('diff.discardSelection'), c('diff.nextHunk'), c('diff.prevHunk'), sep,
       c('repo.newBranch'), c('palette.gotoBranch'), c('repo.newTag'), c('repo.stash'), c('repo.stashPop'), sep,
       c('repo.svnBranch'), c('repo.svnTag'), c('repo.svnSwitch'), c('repo.svnMerge'), c('repo.svnProps'), sep,
+      c('repo.remoteAdd'), c('repo.worktreeAdd'), c('repo.submoduleUpdate'), c('repo.lfsTrack'), c('repo.lfsPull'), sep,
       c('conflict.open'), c('merge.nextConflict'), c('merge.prevConflict'), sep,
       c('file.history'), c('file.blame'), sep,
       c('repo.continueOp'), c('repo.skipOp'), c('repo.abortOp'), sep,

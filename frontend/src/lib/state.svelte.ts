@@ -14,6 +14,7 @@ import { PendingEvents } from './pending-events'
 import { forgetHistory } from './views/history-store.svelte'
 import { forgetSelection } from './views/changes-store'
 import { forgetStashes } from './stash.svelte'
+import { forgetExtras } from './git-extras.svelte'
 import { forgetMergeEditor } from './merge-editor.svelte'
 import { forgetFileViews } from './file-views.svelte'
 import { operationOf } from './operation'
@@ -248,6 +249,7 @@ export function closeTab(id: string) {
   forgetHistory(id)
   forgetSelection(id)
   forgetStashes(id)
+  forgetExtras(id)
   forgetMergeEditor(id)
   forgetFileViews(id)
   statusLoader.forget(id)
@@ -332,12 +334,14 @@ export function opName(kind: string, repoId?: string): string {
   if (kind === 'update') return t('ops.svn.updateRev')
   if (kind === 'switch') return t('ops.svn.switch')
   if (kind === 'merge') return t('ops.svn.merge')
+  if (kind === 'submodule') return t('ops.submodule')
+  if (kind === 'lfs') return t('ops.lfs')
   if (kind !== 'fetch' && kind !== 'pull' && kind !== 'push') return kind
   return t(vcsLabels(repoId ? repoById(repoId) : activeRepo())[kind])
 }
 
 /** Arguments of each repo's running update / switch / merge (a sign-in retry starts the same op again). */
-export interface OpArgs { rev?: string; url?: string; src?: string; mode?: 'range' | 'auto'; revs?: string }
+export interface OpArgs { rev?: string; url?: string; src?: string; mode?: 'range' | 'auto'; revs?: string; paths?: string[]; init?: boolean }
 const opArgs = new Map<string, OpArgs>()
 
 /** Repos whose current op is the one retry after an SVN sign-in (a second auth failure is just shown). */
@@ -503,7 +507,11 @@ export async function startOp(id: string, kind: OpKind, opts: { rebase?: boolean
               ? await api.startSwitch(id, opts.url ?? '', opts.rev ?? '')
               : kind === 'merge'
                 ? await api.startSvnMerge(id, opts.src ?? '', opts.mode ?? 'auto', opts.revs ?? '')
-                : await api.startPush(id, !!opts.force)
+                : kind === 'submodule'
+                  ? await api.startSubmoduleUpdate(id, opts.paths ?? [], !!opts.init)
+                  : kind === 'lfs'
+                    ? await api.startLFSPull(id)
+                    : await api.startPush(id, !!opts.force)
   } catch (e) {
     ops.fail(r)
     throw e

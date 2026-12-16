@@ -13,9 +13,11 @@ import (
 var _ vcs.InteractiveRebaser = (*Repo)(nil)
 
 // rebaseTmpName is the directory (inside the git dir, so it is per worktree and
-// never tracked) holding an interactive rebase's todo and message files. It
-// must outlive the first `git rebase` call: reword/squash messages are read by
-// `exec` lines that run when the rebase continues after a stop.
+// never tracked) holding an interactive rebase's todo, message editor script and
+// message files. It must outlive the first `git rebase` call: the editor runs
+// again when the rebase continues after a stop. A `binding` file ties it to
+// that one rebase (see boundRebaseEnv), so a leftover can never leak into a
+// later rebase.
 const rebaseTmpName = "sourcehub-rebase"
 
 // todoEnv is the environment variable the sequence editor reads the todo path
@@ -167,7 +169,11 @@ func (r *Repo) RunInteractiveRebase(ctx context.Context, base string, items []vc
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
-		todo, err := writeRebaseFiles(dir, items)
+		orig := make(map[string]string, len(current))
+		for _, c := range current {
+			orig[c.Hash] = c.Message
+		}
+		todo, err := writeRebaseFiles(dir, items, orig)
 		if err != nil {
 			_ = os.RemoveAll(dir)
 			return err
@@ -184,11 +190,128 @@ func (r *Repo) RunInteractiveRebase(ctx context.Context, base string, items []vc
 			"-c", "rebase.autoStash=false", "-c", "rebase.updateRefs=false",
 			"rebase", "-i", "--no-autosquash", b})...)
 		if err != nil {
+			startErr := err
 			err = r.stopped(ctx, err, "rebase_dirty")
+			if err == nil {
+				r.bindRebaseTmp(ctx, dir)
+				// Stopped right after making a reword/squash commit: a hook (commit-msg…)
+				// refused the message. Say why instead of a bare "rebase stopped".
+				if r.hookStop(ctx) {
+					err = apperr.Wrap("rebase_hook_failed", startErr)
+				}
+			}
+		} else {
+			r.bindRebaseTmp(ctx, dir)
 		}
 		r.cleanRebaseTmp(ctx)
 		return err
 	})
+}
+
+// rebaseIdentity names the rebase in progress (its original HEAD and onto), "" when none.
+func (r *Repo) rebaseIdentity(ctx context.Context) string {
+	p, err := r.opPaths(ctx)
+	if err != nil {
+		return ""
+	}
+	d := p["rebase-merge"]
+	oh, onto := readTrim(filepath.Join(d, "orig-head")), readTrim(filepath.Join(d, "onto"))
+	if oh == "" || onto == "" {
+		return ""
+	}
+	return oh + " " + onto
+}
+
+// bindRebaseTmp ties dir to the rebase now in progress (nothing when it already ended).
+func (r *Repo) bindRebaseTmp(ctx context.Context, dir string) {
+	if id := r.rebaseIdentity(ctx); id != "" {
+		_ = os.WriteFile(filepath.Join(dir, "binding"), []byte(id+"\n"), 0o600)
+	}
+}
+
+// boundRebaseEnv is the message-editor environment for Continue/Skip, only while
+// the interactive rebase this app started is the one in progress. A folder left by
+// a rebase that ended elsewhere (terminal abort, crash) is deleted and never used.
+func (r *Repo) boundRebaseEnv(ctx context.Context) []string {
+	d, err := r.rebaseTmpDir(ctx)
+	if err != nil || !exists(filepath.Join(d, "editor.sh")) {
+		return nil
+	}
+	if op, _, err := r.opState(ctx); err == nil && op == opRebase {
+		if want := readTrim(filepath.Join(d, "binding")); want != "" && want == r.rebaseIdentity(ctx) {
+			return rebaseEditorEnv(d)
+		}
+	}
+	_ = os.RemoveAll(d)
+	return nil
+}
+
+// lastDone returns the command and hash of the last started todo item.
+func (r *Repo) lastDone(ctx context.Context) (cmd, hash string) {
+	p, err := r.opPaths(ctx)
+	if err != nil {
+		return "", ""
+	}
+	lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(readTrim(filepath.Join(p["rebase-merge"], "done")), "\r", "")), "\n")
+	f := strings.Fields(lines[len(lines)-1])
+	if len(f) < 2 {
+		return "", ""
+	}
+	return f[0], f[1]
+}
+
+// hookStop: the rebase stopped right after committing a reword item (git writes
+// `amend` then), i.e. a hook (commit-msg…) refused the message. An `edit` stop also has
+// `amend`, but its last command is `edit`. Only reword is checked: git does not run
+// commit-msg for squash/fixup commits, and a squash stopped on conflicts also writes
+// `amend` (with changes still to commit), so it must not be mistaken for a hook stop.
+func (r *Repo) hookStop(ctx context.Context) bool {
+	p, err := r.opPaths(ctx)
+	if err != nil || !exists(filepath.Join(p["rebase-merge"], "amend")) {
+		return false
+	}
+	switch cmd, _ := r.lastDone(ctx); cmd {
+	case "reword", "r":
+		return true
+	}
+	return false
+}
+
+// applyPendingMessage runs before Continue of a hook-failed reword stop: git
+// made the commit with its default message and will not reopen the editor, so the
+// message from the dialog is applied with `commit --amend` (hooks run again; a
+// failure is returned, not swallowed).
+func (r *Repo) applyPendingMessage(ctx context.Context) error {
+	if !r.hookStop(ctx) || r.boundRebaseEnv(ctx) == nil {
+		return nil
+	}
+	d, err := r.rebaseTmpDir(ctx)
+	if err != nil {
+		return nil
+	}
+	_, h := r.lastDone(ctx)
+	msgs, _ := filepath.Glob(filepath.Join(d, "*.msg"))
+	for _, m := range msgs {
+		if h == "" || !strings.HasPrefix(strings.TrimSuffix(filepath.Base(m), ".msg"), h) {
+			continue
+		}
+		want, err := os.ReadFile(m)
+		if err != nil {
+			return err
+		}
+		cur, err := r.runNow(ctx, nil, "log", "-1", "--format=%B", "HEAD")
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(string(cur)) == strings.TrimSpace(string(want)) {
+			return nil
+		}
+		if _, err := r.runNow(ctx, nil, "commit", "--amend", "--allow-empty", "-q", "-F", m); err != nil {
+			return apperr.Wrap("rebase_hook_failed", err)
+		}
+		return nil
+	}
+	return nil
 }
 
 // editorEnv names the variables the message editor reads.
@@ -236,7 +359,7 @@ func rebaseEditorEnv(dir string) []string {
 // commit, or the last squash/fixup of a chain (a custom squash message wins over
 // the chain head's reword message). Dropped commits are listed last so they
 // cannot split a squash chain.
-func writeRebaseFiles(dir string, items []vcs.RebaseItem) (string, error) {
+func writeRebaseFiles(dir string, items []vcs.RebaseItem, original map[string]string) (string, error) {
 	var sb, drops strings.Builder
 	var kept []vcs.RebaseItem
 	for _, it := range items {
@@ -251,26 +374,50 @@ func writeRebaseFiles(dir string, items []vcs.RebaseItem) (string, error) {
 	write := func(hash, msg string) error {
 		return os.WriteFile(filepath.Join(dir, hash+".msg"), []byte(strings.TrimRight(msg, "\r\n")+"\n"), 0o600)
 	}
-	chain := ""
-	for i, it := range kept {
-		chainItem := it.Action == "squash" || it.Action == "fixup"
-		if !chainItem {
-			chain = ""
-			if it.Action == "reword" {
-				chain = it.Message
-			}
-		} else if it.Action == "squash" && strings.TrimSpace(it.Message) != "" {
-			chain = it.Message
+	isFold := func(a string) bool { return a == "squash" || a == "fixup" }
+	for i := 0; i < len(kept); {
+		head := kept[i]
+		j := i + 1
+		for j < len(kept) && isFold(kept[j].Action) {
+			j++
 		}
-		endsChain := i+1 >= len(kept) || (kept[i+1].Action != "squash" && kept[i+1].Action != "fixup")
-		if endsChain && strings.TrimSpace(chain) != "" {
-			if err := write(it.Hash, chain); err != nil {
+		chain := kept[i+1 : j]
+		hasSquash, custom := false, ""
+		for _, f := range chain {
+			if f.Action == "squash" {
+				hasSquash = true
+				if strings.TrimSpace(f.Message) != "" {
+					custom = f.Message // the last custom message wins
+				}
+			}
+		}
+		switch {
+		case !hasSquash:
+			// No squash: git opens the editor only for the reworded head (fixups
+			// keep the message as is).
+			if head.Action == "reword" {
+				if err := write(head.Hash, head.Message); err != nil {
+					return "", err
+				}
+			}
+		case custom != "":
+			if err := write(chain[len(chain)-1].Hash, custom); err != nil {
+				return "", err
+			}
+		case head.Action == "reword":
+			// The editor opens at the end of the chain with git's combined message;
+			// rebuild it from the new head message plus the squashed messages.
+			msg := strings.TrimRight(head.Message, "\r\n")
+			for _, f := range chain {
+				if f.Action == "squash" {
+					msg += "\n\n" + strings.TrimRight(original[f.Hash], "\r\n")
+				}
+			}
+			if err := write(chain[len(chain)-1].Hash, msg); err != nil {
 				return "", err
 			}
 		}
-		if endsChain {
-			chain = ""
-		}
+		i = j
 	}
 	if err := os.WriteFile(filepath.Join(dir, "editor.sh"), []byte(editorScript), 0o700); err != nil {
 		return "", err

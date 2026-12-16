@@ -477,6 +477,7 @@ func TestInteractiveRebaseIgnoresUpdateRefsConfig(t *testing.T) {
 	_, run, r := irRepo(t)
 	run("config", "rebase.updateRefs", "true")
 	run("branch", "mid", "HEAD~1")
+	midBefore := head(run, "mid")
 	items := todoItems(t, r, "HEAD~3")
 	items[0].Action = "drop"
 	if err := r.RunInteractiveRebase(bg, "HEAD~3", items); err != nil {
@@ -484,5 +485,121 @@ func TestInteractiveRebaseIgnoresUpdateRefsConfig(t *testing.T) {
 	}
 	if got := strings.TrimSpace(run("log", "-1", "--format=%s", "HEAD")); got != "c3" {
 		t.Fatalf("head %q", got)
+	}
+	if head(run, "mid") != midBefore {
+		t.Fatal("rebase.updateRefs=true moved branch mid")
+	}
+}
+
+func TestInteractiveRebaseRewordThenFixups(t *testing.T) {
+	for _, actions := range [][]string{{"reword", "fixup", "pick"}, {"reword", "fixup", "fixup"}} {
+		_, run, r := irRepo(t)
+		base := head(run, "HEAD~3")
+		items := setActions(todoItems(t, r, "HEAD~3"), actions...)
+		items[0].Message = "head reworded"
+		if err := r.RunInteractiveRebase(bg, "HEAD~3", items); err != nil {
+			t.Fatal(err)
+		}
+		got := rangeSubjects(run, base+"..HEAD")
+		want := []string{"head reworded", "c3"}
+		if actions[2] == "fixup" {
+			want = []string{"head reworded"}
+		}
+		if !eq(got, want) {
+			t.Fatalf("%v: subjects %v want %v", actions, got, want)
+		}
+	}
+}
+
+func TestInteractiveRebaseRewordSquashEmptyCustomKeepsBothMessages(t *testing.T) {
+	_, run, r := irRepo(t)
+	base := head(run, "HEAD~3")
+	items := setActions(todoItems(t, r, "HEAD~3"), "reword", "squash", "pick")
+	items[0].Message = "head reworded"
+	if err := r.RunInteractiveRebase(bg, "HEAD~3", items); err != nil {
+		t.Fatal(err)
+	}
+	body := run("log", "--format=%B", base+"..HEAD~1")
+	if !strings.Contains(body, "head reworded") || !strings.Contains(body, "c2") || strings.Contains(body, "c1") {
+		t.Fatalf("combined message %q", body)
+	}
+}
+
+func TestInteractiveRebaseStaleTmpDirDoesNotHijackPlainRebase(t *testing.T) {
+	dir, run, r := skipRepo(t)
+	if err := r.RunInteractiveRebase(bg, "HEAD~3", conflictedLast(t, r, "reword", "STALE reword")); err != nil {
+		t.Fatal(err)
+	}
+	run("rebase", "--abort") // ended outside the app: the folder is left behind
+	run("branch", "tgt", "HEAD~3")
+	run("checkout", "-q", "tgt")
+	writeFile(t, dir, "a.txt", "tgt\n")
+	run("commit", "-q", "-am", "tgt")
+	run("checkout", "-q", "main")
+	// Leftover present again (as after a crash) and a plain rebase that conflicts.
+	_ = os.MkdirAll(filepath.Join(dir, ".git", "sourcehub-rebase"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, ".git", "sourcehub-rebase", "editor.sh"), []byte(editorScript), 0o700)
+	_ = os.WriteFile(filepath.Join(dir, ".git", "sourcehub-rebase", "binding"), []byte("x y\n"), 0o600)
+	if err := r.Rebase(bg, "tgt"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 6 && mustStatus(t, r).Operation != ""; i++ {
+		writeFile(t, dir, "a.txt", "m"+strings.Repeat("x", i)+"\n")
+		run("add", "a.txt")
+		_ = r.ContinueOp(bg)
+	}
+	for _, s := range rangeSubjects(run, "tgt..HEAD") {
+		if strings.Contains(s, "STALE") {
+			t.Fatalf("stale message leaked: %q", s)
+		}
+	}
+	noRebaseDir(t, dir)
+}
+
+func hookRepo(t *testing.T) (string, func(args ...string) string, *Repo, string) {
+	dir, run, r := irRepo(t)
+	hook := filepath.Join(dir, ".git", "hooks", "commit-msg")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho HOOKFAIL-MARKER >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dir, run, r, hook
+}
+
+func TestInteractiveRebaseHookFailureSurfacesAndContinueAppliesMessage(t *testing.T) {
+	dir, run, r, hook := hookRepo(t)
+	base := head(run, "HEAD~3")
+	items := setActions(todoItems(t, r, "HEAD~3"), "reword", "pick", "pick")
+	items[0].Message = "head reworded"
+	err := r.RunInteractiveRebase(bg, "HEAD~3", items)
+	wantCode(t, err, "rebase_hook_failed")
+	if !strings.Contains(err.Error(), "HOOKFAIL-MARKER") {
+		t.Fatalf("hook stderr not surfaced: %v", err)
+	}
+	if st := mustStatus(t, r); st.Operation != "rebase" {
+		t.Fatalf("op %q", st.Operation)
+	}
+	// Still failing: Continue reports it again and stays stopped.
+	wantCode(t, r.ContinueOp(bg), "rebase_hook_failed")
+	if st := mustStatus(t, r); st.Operation != "rebase" {
+		t.Fatalf("op %q", st.Operation)
+	}
+	_ = os.Remove(hook)
+	if err := r.ContinueOp(bg); err != nil {
+		t.Fatal(err)
+	}
+	if st := mustStatus(t, r); st.Operation != "" {
+		t.Fatalf("op %q", st.Operation)
+	}
+	if got := rangeSubjects(run, base+"..HEAD"); !eq(got, []string{"head reworded", "c2", "c3"}) {
+		t.Fatalf("subjects %v", got)
+	}
+	noRebaseDir(t, dir)
+}
+
+func TestInteractiveRebaseEditStopIsNotAHookFailure(t *testing.T) {
+	_, _, r := irRepo(t)
+	items := setActions(todoItems(t, r, "HEAD~3"), "edit", "pick", "pick")
+	if err := r.RunInteractiveRebase(bg, "HEAD~3", items); err != nil {
+		t.Fatal(err)
 	}
 }

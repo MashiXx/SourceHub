@@ -148,6 +148,10 @@ func (r *Repo) idle(ctx context.Context) error {
 	if op != "" {
 		return apperr.New("operation_in_progress", "op", op)
 	}
+	// Nothing in progress: files of an interactive rebase that ended elsewhere are stale.
+	if d, err := r.rebaseTmpDir(ctx); err == nil {
+		_ = os.RemoveAll(d)
+	}
 	return nil
 }
 
@@ -358,9 +362,13 @@ func (r *Repo) opCommand(ctx context.Context, action, noneCode string) error {
 		if op == opRebase {
 			defer r.cleanRebaseTmp(ctx) // an interactive rebase's temp files (no-op while still stopped)
 			// Same message editor as the start, so a reword that stopped on conflicts
-			// still gets its message on Continue (and a Skip simply never uses it).
-			if d, derr := r.rebaseTmpDir(ctx); derr == nil && exists(filepath.Join(d, "editor.sh")) {
-				extra = rebaseEditorEnv(d)
+			// still gets its message on Continue (and a Skip simply never uses it);
+			// only while that rebase is the one in progress (see boundRebaseEnv).
+			extra = r.boundRebaseEnv(ctx)
+			if action == "continue" {
+				if err := r.applyPendingMessage(ctx); err != nil {
+					return err
+				}
 			}
 		}
 		_, err = r.runEditEnv(ctx, extra, op, "--"+action)
@@ -370,6 +378,9 @@ func (r *Repo) opCommand(ctx context.Context, action, noneCode string) error {
 		var ce *execx.CmdError
 		if !errors.As(err, &ce) || ctx.Err() != nil {
 			return err
+		}
+		if now, _, serr := r.opState(ctx); serr == nil && now == opRebase && r.hookStop(ctx) {
+			return apperr.Wrap("rebase_hook_failed", err)
 		}
 		// Stopped again at a later commit with new conflicts: not an error.
 		if now, _, serr := r.opState(ctx); serr == nil && now != "" {

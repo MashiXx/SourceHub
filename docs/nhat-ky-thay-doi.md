@@ -71,7 +71,7 @@ Báo cáo đầy đủ: [docs/reviews/codex-review-5.md](reviews/codex-review-5.
 
 **Chưa kiểm chứng được** (ở đây không có môi trường để thử, bạn nên thử khi duyệt):
 - Chạy bản `.exe` đóng gói thật trong cửa sổ WebView2. e2e chạy giao diện trên trình duyệt với dữ liệu giả lập, còn test Go chạy với git/svn thật.
-- macOS trên máy thật: cửa sổ, đèn giao thông, phím ⌘, Keychain. Hiện mới chỉ biên dịch và build trong CI.
+- Giao diện macOS trên máy thật: cửa sổ, đèn giao thông, phím ⌘, Keychain. Bộ test Go đã qua hết trên máy Mac của GitHub CI, nhưng chưa ai mở app lên dùng thử.
 - Đăng nhập GitHub thật qua Git Credential Manager hoặc PAT, và tài khoản có rất nhiều repo.
 - Server SVN qua `http(s)://` và `svn+ssh://`. Test chỉ dùng repo `file://` cục bộ.
 - Trình đọc màn hình (Narrator, NVDA) và chế độ High Contrast của Windows.
@@ -868,3 +868,5 @@ Bản build universal và file `.dmg` đều tạo thành công. Bộ test Go ch
 **Test viết theo kiểu Windows:** `C:\x` trên macOS là một tên tệp hợp lệ, không phải đường dẫn tuyệt đối. Các test này giờ chỉ kiểm tra trường hợp đó trên Windows.
 
 Phần Git, theo dõi tệp, hàng đợi và GitHub đều qua hết test trên Mac ngay từ lần đầu.
+
+**Kết quả:** sau khi sửa, toàn bộ test Go (Git, SVN, app, theo dõi tệp, GitHub…) đều qua trên máy Mac của GitHub. Riêng giao diện trên Mac thì vẫn cần bạn tự mở app lên thử.

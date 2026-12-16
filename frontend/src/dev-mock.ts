@@ -11,6 +11,7 @@
 // ?linechanged (StageLines/DiscardLines fail with content_changed), ?notutf8 (every FileDiff is flagged not UTF-8), ?dirtycheckout (CheckoutBranch fails with checkout_would_overwrite), ?corruptsettings (startup notice: settings moved to a backup), ?commitneedschildren (SVN commit needs unmarked rows),
 // ?mergeconflict (the SourceHub tab starts with a merge stopped on conflicts),
 // ?blamefiles (the SourceHub tab lists a .png and a latin1.txt row), ?bigblame (Blame of any .ts file returns 6,000 lines). Blame of *.png / latin1.txt / new tracked files fails like the backend (binary / not UTF-8 / untracked).
+// ?gitextras: the SourceHub repo has two submodules (one not initialised), a linked worktree and Git LFS with a tracked pattern, and origin has a separate push URL; without it there are none (the sidebar shows no such sections). ?lfsmissing: git-lfs is not installed. ?wtdirty: removing the linked worktree first fails with worktree_dirty. Calls are logged in window.__mock.extraCalls.
 // Errors follow the backend contract: known errors are JSON {"code","params","detail"} (internal/apperr).
 import { mockDiffs } from './dev-mock-data'
 
@@ -95,7 +96,41 @@ const stashes: Record<string, any[]> = {
 }
 const stashRefs = (id: string) => (stashes[id] ??= []).forEach((s, i) => { s.index = i; s.ref = `stash@{${i}}` })
 for (const id of Object.keys(stashes)) stashRefs(id)
-const mock = { historyCalls: [] as string[], stashStaleDone: false, tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[], conflictCalls: [] as any[], svnCalls: [] as { kind: string; id: string; [k: string]: any }[], fileCalls: [] as { kind: string; id: string; paths?: string[]; from?: string; to?: string; keepLocal?: boolean; rev?: string }[] }
+const SRC = 'd:/mashicode/sourcehub'
+const SUB_ID = 'd:/mashicode/sourcehub/libs/ui-kit'
+const WT_ID = 'd:/work/sourcehub-hotfix'
+const gitExtras = q.has('gitextras')
+if (gitExtras) {
+  repos[SUB_ID] = { id: SUB_ID, name: 'ui-kit', root: 'D:\\mashicode\\SourceHub\\libs\\ui-kit', kind: 'git', capabilities: caps }
+  repos[WT_ID] = { id: WT_ID, name: 'sourcehub-hotfix', root: 'D:\\work\\sourcehub-hotfix', kind: 'git', capabilities: caps }
+  for (const id of [SUB_ID, WT_ID]) {
+    statuses[id] = JSON.parse(JSON.stringify(statuses['d:/work/new-thing']))
+    branches[id] = []
+  }
+}
+const submodules: Record<string, any[]> = gitExtras
+  ? { [SRC]: [
+      { path: 'libs/ui-kit', absPath: 'D:\\mashicode\\SourceHub\\libs\\ui-kit', hash: '3f2a9c1d7e5b4a6c8d0e1f2a3b4c5d6e7f8a9b0c', state: 'modified', describe: 'v2.1.0-3-g3f2a9c1' },
+      { path: 'vendor/protocol', absPath: 'D:\\mashicode\\SourceHub\\vendor\\protocol', hash: '8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b', state: 'uninitialized', describe: '' },
+    ] }
+  : {}
+const worktrees: Record<string, any[]> = {
+  [SRC]: [
+    { path: 'D:/mashicode/SourceHub', head: 'b1b3e2a', branch: 'main', main: true, detached: false, bare: false, locked: false, prunable: false },
+    ...(gitExtras ? [{ path: 'D:/work/sourcehub-hotfix', head: 'c4d5e6f', branch: 'hotfix/crash', main: false, detached: false, bare: false, locked: false, prunable: false }] : []),
+  ],
+}
+const remotes: Record<string, any[]> = {
+  [SRC]: [
+    { name: 'origin', fetchUrl: 'https://github.com/example/sourcehub.git', pushUrl: gitExtras ? 'ssh://git@github.com/example/sourcehub.git' : 'https://github.com/example/sourcehub.git' },
+    { name: 'upstream', fetchUrl: 'https://github.com/upstream/sourcehub.git', pushUrl: 'https://github.com/upstream/sourcehub.git' },
+  ],
+  'd:/work/web-portal': [{ name: 'origin', fetchUrl: 'https://example.com/web-portal.git', pushUrl: 'https://example.com/web-portal.git' }],
+}
+const lfsState: Record<string, { installed: boolean; tracked: string[]; files: number }> = {
+  [SRC]: { installed: gitExtras && !q.has('lfsmissing'), tracked: gitExtras ? ['*.psd'] : [], files: gitExtras ? 3 : 0 },
+}
+const mock = { historyCalls: [] as string[], stashStaleDone: false, tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[], conflictCalls: [] as any[], svnCalls: [] as { kind: string; id: string; [k: string]: any }[], fileCalls: [] as { kind: string; id: string; paths?: string[]; from?: string; to?: string; keepLocal?: boolean; rev?: string }[], extraCalls: [] as { kind: string; id: string; [k: string]: any }[] }
 ;(window as any).__mock = mock
 
 let theme = q.get('theme') || 'system'
@@ -122,7 +157,7 @@ const changed = (repoId: string, refs: boolean) => setTimeout(() => emit('repo:c
 let opSeq = 0
 const running = new Map<string, { opId: string; kind: string }>() // repoId → active op
 const opTimers = new Map<string, ReturnType<typeof setTimeout>[]>()
-function startOp(repoId: string, kind: 'fetch' | 'pull' | 'push' | 'update' | 'switch' | 'merge'): Promise<string> {
+function startOp(repoId: string, kind: 'fetch' | 'pull' | 'push' | 'update' | 'switch' | 'merge' | 'submodule' | 'lfs'): Promise<string> {
   if (!repos[repoId]) {
     const opId = `op-${++opSeq}`
     setTimeout(() => emit('op:done', { opId, repoId, kind, error: appErr('repo_not_open') }), 0)
@@ -238,7 +273,7 @@ const App = {
     : { ok: true, version: '2.47.1', error: '' }),
   PickFolder: () => delay('D:\\work\\web-portal'),
   OpenRepo: (p: string) => {
-    const key = Object.keys(repos).find((k) => repos[k].root.toLowerCase() === p.toLowerCase())
+    const key = Object.keys(repos).find((k) => repos[k].root.toLowerCase() === p.replace(/\//g, '\\').toLowerCase())
     if (!key) return reject('not_repo', { path: p })
     return delay(openInfo(key))
   },
@@ -788,6 +823,76 @@ const App = {
     return delay({ repos: ghRepos, capped: q.has('ghcapped') }, 200)
   },
   SetGitHubSSH: (v: boolean) => { ghSSH = v; return delay(undefined) },
+  // Git extras: submodules, worktrees, LFS, remotes (calls recorded in __mock.extraCalls).
+  Submodules: (id: string) => (repos[id]?.kind === 'git' ? delay(clone(submodules[id] ?? [])) : reject('unsupported')),
+  StartSubmoduleUpdate: (id: string, paths: string[], init: boolean) => {
+    mock.extraCalls.push({ kind: 'submoduleUpdate', id, paths, init })
+    return startOp(id, 'submodule')
+  },
+  Worktrees: (id: string) => (repos[id]?.kind === 'git' ? delay(clone(worktrees[id] ?? [])) : reject('unsupported')),
+  WorktreeAdd: (id: string, path: string, branch: string, newBranch: boolean) => {
+    mock.extraCalls.push({ kind: 'worktreeAdd', id, path, branch, newBranch })
+    if (path.endsWith('/taken') || path.endsWith('\\taken')) return reject('dir_not_empty', { dir: path })
+    if (/\s/.test(branch)) return reject('invalid_ref_name', { name: branch })
+    ;(worktrees[id] ??= []).push({ path: path.replace(/\\/g, '/'), head: 'abc1234', branch, main: false, detached: false, bare: false, locked: false, prunable: false })
+    changed(id, true)
+    return delay(undefined)
+  },
+  WorktreeRemove: (id: string, path: string, force: boolean) => {
+    mock.extraCalls.push({ kind: 'worktreeRemove', id, path, force })
+    if (q.has('wtdirty') && !force) return reject('worktree_dirty', { path })
+    worktrees[id] = (worktrees[id] ?? []).filter((w) => w.path !== path)
+    changed(id, true)
+    return delay(undefined)
+  },
+  LFSInfo: (id: string) => (repos[id]?.kind === 'git' ? delay(clone(lfsState[id] ?? { installed: false, tracked: [], files: 0 })) : reject('unsupported')),
+  LFSTrack: (id: string, pattern: string, untrack: boolean) => {
+    mock.extraCalls.push({ kind: untrack ? 'lfsUntrack' : 'lfsTrack', id, pattern })
+    const st = (lfsState[id] ??= { installed: true, tracked: [], files: 0 })
+    st.tracked = untrack ? st.tracked.filter((p) => p !== pattern) : [...st.tracked, pattern]
+    changed(id, false)
+    return delay(undefined)
+  },
+  StartLFSPull: (id: string) => {
+    mock.extraCalls.push({ kind: 'lfsPull', id })
+    return startOp(id, 'lfs')
+  },
+  Remotes: (id: string) => (repos[id]?.kind === 'git' ? delay(clone(remotes[id] ?? [])) : reject('unsupported')),
+  RemoteAdd: (id: string, name: string, url: string) => {
+    mock.extraCalls.push({ kind: 'remoteAdd', id, name, url })
+    const list = (remotes[id] ??= [])
+    if (list.some((r) => r.name === name)) return reject('remote_exists', { name })
+    if (/\s/.test(name) || name.startsWith('-')) return reject('invalid_remote_name', { name })
+    list.push({ name, fetchUrl: url, pushUrl: url })
+    changed(id, true)
+    return delay(undefined)
+  },
+  RemoteRemove: (id: string, name: string) => {
+    mock.extraCalls.push({ kind: 'remoteRemove', id, name })
+    remotes[id] = (remotes[id] ?? []).filter((r) => r.name !== name)
+    changed(id, true)
+    return delay(undefined)
+  },
+  RemoteRename: (id: string, oldName: string, newName: string) => {
+    mock.extraCalls.push({ kind: 'remoteRename', id, oldName, newName })
+    const r = (remotes[id] ?? []).find((x) => x.name === oldName)
+    if (!r) return reject('remote_not_found', { name: oldName })
+    r.name = newName
+    changed(id, true)
+    return delay(undefined)
+  },
+  RemoteSetURL: (id: string, name: string, url: string, push: boolean) => {
+    mock.extraCalls.push({ kind: 'remoteSetURL', id, name, url, push })
+    const r = (remotes[id] ?? []).find((x) => x.name === name)
+    if (!r) return reject('remote_not_found', { name })
+    if (push) r.pushUrl = url
+    else {
+      if (r.pushUrl === r.fetchUrl) r.pushUrl = url
+      r.fetchUrl = url
+    }
+    changed(id, true)
+    return delay(undefined)
+  },
   CancelOp: (opId: string) => {
     for (const [repoId, op] of running) if (op.opId === opId) finishOp(repoId, op.kind, opId, 'canceled')
     return delay(undefined)

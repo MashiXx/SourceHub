@@ -59,7 +59,8 @@ func (r *Repo) Capabilities() vcs.Capabilities {
 	return vcs.Capabilities{Staging: true, Stash: true, Rebase: true,
 		Amend: true, Push: true, Fetch: true, Branches: true, BranchOps: true, Tags: true, LineStaging: true,
 		HistoryEdit: true, Conflicts3: true, Blame: true, FileHistory: true,
-		FileOps: true, Ignore: true}
+		FileOps: true, Ignore: true,
+		Submodules: true, Worktrees: true, LFS: true, Remotes: true}
 }
 
 // Close releases the write queue; later writes fail with execx.ErrQueueClosed.

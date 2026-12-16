@@ -106,6 +106,13 @@ type Capabilities struct {
 	Locks       bool `json:"locks"`
 	Changelists bool `json:"changelists"`
 	Properties  bool `json:"properties"`
+	// Submodules: SubmoduleManager. Worktrees: WorktreeManager. LFS:
+	// LFSManager (the UI still hides LFS when git-lfs is not installed).
+	// Remotes: RemoteManager.
+	Submodules bool `json:"submodules"`
+	Worktrees  bool `json:"worktrees"`
+	LFS        bool `json:"lfs"`
+	Remotes    bool `json:"remotes"`
 }
 
 // Resolver marks conflicted paths as resolved (SVN: keep the working file).

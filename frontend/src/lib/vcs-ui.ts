@@ -5,18 +5,20 @@ import type { vcs } from '../../wailsjs/go/models'
 export type RepoKind = 'git' | 'svn'
 export type Caps = Pick<
   vcs.Capabilities,
-  'staging' | 'stash' | 'rebase' | 'virtualStaging' | 'amend' | 'push' | 'fetch' | 'branches' | 'branchOps' | 'tags' | 'cleanup' | 'resolve' | 'lineStaging' | 'historyEdit' | 'conflicts3' | 'blame' | 'fileHistory' | 'fileOps' | 'updateToRev' | 'ignore' | 'svnBranch' | 'svnMerge' | 'locks' | 'changelists' | 'properties'
+  'staging' | 'stash' | 'rebase' | 'virtualStaging' | 'amend' | 'push' | 'fetch' | 'branches' | 'branchOps' | 'tags' | 'cleanup' | 'resolve' | 'lineStaging' | 'historyEdit' | 'conflicts3' | 'blame' | 'fileHistory' | 'fileOps' | 'updateToRev' | 'ignore' | 'svnBranch' | 'svnMerge' | 'locks' | 'changelists' | 'properties' | 'submodules' | 'worktrees' | 'lfs' | 'remotes'
 >
 
 const GIT_CAPS: Caps = {
   staging: true, stash: true, rebase: true, virtualStaging: false, amend: true,
   push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false, lineStaging: true, historyEdit: true, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: false, ignore: true,
   svnBranch: false, svnMerge: false, locks: false, changelists: false, properties: false,
+  submodules: true, worktrees: true, lfs: true, remotes: true,
 }
 const SVN_CAPS: Caps = {
   staging: true, stash: false, rebase: false, virtualStaging: true, amend: false,
   push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false, historyEdit: false, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: true, ignore: true,
   svnBranch: true, svnMerge: true, locks: true, changelists: true, properties: true,
+  submodules: false, worktrees: false, lfs: false, remotes: false,
 }
 
 /** Minimal shape of a RepoInfo needed here (kept loose so tests need no Wails models). */
@@ -50,7 +52,7 @@ export interface VcsLabels {
   fetchTip: string
   /** Tooltip of the Pull/Update button (git: chosen per pull mode by the caller). */
   pullTip: string
-  running: { fetch: string; pull: string; push: string; update: string; switch: string; merge: string }
+  running: { fetch: string; pull: string; push: string; update: string; switch: string; merge: string; submodule: string; lfs: string }
   unstagedHeader: string
   stagedHeader: string
   stage: string
@@ -81,7 +83,7 @@ const GIT_LABELS: VcsLabels = {
   pullCaption: 'ops.pull',
   fetchTip: 'ops.fetchTip',
   pullTip: 'ops.pullMergeTip',
-  running: { fetch: 'ops.running.fetch', pull: 'ops.running.pull', push: 'ops.running.push', update: 'ops.svn.running.update', switch: 'ops.svn.running.switch', merge: 'ops.svn.running.merge' },
+  running: { fetch: 'ops.running.fetch', pull: 'ops.running.pull', push: 'ops.running.push', update: 'ops.svn.running.update', switch: 'ops.svn.running.switch', merge: 'ops.svn.running.merge', submodule: 'ops.running.submodule', lfs: 'ops.running.lfs' },
   unstagedHeader: 'changes.unstaged',
   stagedHeader: 'changes.staged',
   stage: 'changes.stage',
@@ -110,7 +112,7 @@ const SVN_LABELS: VcsLabels = {
   pullCaption: 'ops.svn.update',
   fetchTip: 'ops.svn.checkTip',
   pullTip: 'ops.svn.updateTip',
-  running: { fetch: 'ops.svn.running.fetch', pull: 'ops.svn.running.pull', push: 'ops.running.push', update: 'ops.svn.running.update', switch: 'ops.svn.running.switch', merge: 'ops.svn.running.merge' },
+  running: { fetch: 'ops.svn.running.fetch', pull: 'ops.svn.running.pull', push: 'ops.running.push', update: 'ops.svn.running.update', switch: 'ops.svn.running.switch', merge: 'ops.svn.running.merge', submodule: 'ops.running.submodule', lfs: 'ops.running.lfs' },
   unstagedHeader: 'changes.svn.unstaged',
   stagedHeader: 'changes.svn.staged',
   stage: 'changes.svn.stage',

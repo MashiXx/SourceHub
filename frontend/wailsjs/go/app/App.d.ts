@@ -89,6 +89,10 @@ export function IgnoreFiles(arg1:string,arg2:Array<string>):Promise<void>;
 
 export function InitRepo(arg1:string):Promise<app.RepoInfo>;
 
+export function LFSInfo(arg1:string):Promise<vcs.LFSInfo>;
+
+export function LFSTrack(arg1:string,arg2:string,arg3:boolean):Promise<void>;
+
 export function LockFiles(arg1:string,arg2:Array<string>,arg3:string,arg4:boolean):Promise<void>;
 
 export function Log(arg1:string,arg2:vcs.LogQuery):Promise<Array<vcs.Commit>>;
@@ -114,6 +118,16 @@ export function PushTag(arg1:string,arg2:string,arg3:string,arg4:boolean):Promis
 export function Rebase(arg1:string,arg2:string):Promise<void>;
 
 export function RecentRepos():Promise<Array<settings.RecentRepo>>;
+
+export function RemoteAdd(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function RemoteRemove(arg1:string,arg2:string):Promise<void>;
+
+export function RemoteRename(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function RemoteSetURL(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;
+
+export function Remotes(arg1:string):Promise<Array<vcs.Remote>>;
 
 export function RemoveFiles(arg1:string,arg2:Array<string>,arg3:boolean):Promise<void>;
 
@@ -163,11 +177,15 @@ export function StartClone(arg1:string,arg2:string,arg3:boolean):Promise<string>
 
 export function StartFetch(arg1:string):Promise<string>;
 
+export function StartLFSPull(arg1:string):Promise<string>;
+
 export function StartPull(arg1:string,arg2:boolean):Promise<string>;
 
 export function StartPush(arg1:string,arg2:boolean):Promise<string>;
 
 export function StartSVNMerge(arg1:string,arg2:string,arg3:string,arg4:string):Promise<string>;
+
+export function StartSubmoduleUpdate(arg1:string,arg2:Array<string>,arg3:boolean):Promise<string>;
 
 export function StartSwitch(arg1:string,arg2:string,arg3:string):Promise<string>;
 
@@ -185,8 +203,16 @@ export function StashSave(arg1:string,arg2:string,arg3:boolean,arg4:boolean):Pro
 
 export function Status(arg1:string):Promise<vcs.Status>;
 
+export function Submodules(arg1:string):Promise<Array<vcs.Submodule>>;
+
 export function UnlockFiles(arg1:string,arg2:Array<string>,arg3:boolean):Promise<void>;
 
 export function Unstage(arg1:string,arg2:Array<string>):Promise<void>;
 
 export function WatchStatus(arg1:string):Promise<string>;
+
+export function WorktreeAdd(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;
+
+export function WorktreeRemove(arg1:string,arg2:string,arg3:boolean):Promise<void>;
+
+export function Worktrees(arg1:string):Promise<Array<vcs.Worktree>>;

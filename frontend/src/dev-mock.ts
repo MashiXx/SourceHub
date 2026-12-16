@@ -14,7 +14,9 @@
 // ?blamefiles (the SourceHub tab lists a .png and a latin1.txt row), ?bigblame (Blame of any .ts file returns 6,000 lines). Blame of *.png / latin1.txt / new tracked files fails like the backend (binary / not UTF-8 / untracked).
 // ?gitextras: the SourceHub repo has two submodules (one not initialised), a linked worktree and Git LFS with a tracked pattern, and origin has a separate push URL; without it there are none (the sidebar shows no such sections). ?lfsmissing: git-lfs is not installed. ?wtdirty: removing the linked worktree first fails with worktree_dirty. Calls are logged in window.__mock.extraCalls.
 // Project explorer: ExplorerTree/ExplorerRemote/ExplorerLastCommits answer for every tab (Git tab: all Git states, SVN tab: all SVN states, revisions,
-// authors and a lock); ?bigexplorer adds 10 000 generated files to the SourceHub tab. Calls are logged in window.__mock.explorerCalls.
+// authors and a lock); ?bigtree (or ?bigexplorer) adds 10 000 generated files to the SourceHub tab. ExplorerPrefs / SetExplorerPrefs keep the
+// per-repo preferences in memory (?explorerprefs=<json> preloads the SourceHub tab's). Calls are logged in window.__mock.explorerCalls
+// (RevealPath / OpenPath too; OpenPath of a program fails with open_refused like the backend).
 // ?browserfail (SVNList of /trunk/docs fails with a network error until window.__mock.browserOk is set), ?graphfail (SVNRevisionGraph fails once).
 // Errors follow the backend contract: known errors are JSON {"code","params","detail"} (internal/apperr).
 import { mockDiffs, mockExplorerRemote, mockExplorerTree } from './dev-mock-data'
@@ -24,6 +26,8 @@ const now = Math.floor(Date.now() / 1000)
 const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false, lineStaging: true, historyEdit: true, interactiveRebase: true, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: false, ignore: true, svnBranch: false, svnMerge: false, locks: false, changelists: false, properties: false, repoBrowser: false, explorer: true, explorerLastCommits: true }
 const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false, historyEdit: false, interactiveRebase: false, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: true, ignore: true, svnBranch: true, svnMerge: true, locks: true, changelists: true, properties: true, repoBrowser: true, explorer: true, explorerLastCommits: false }
 const SVN_ID = 'd:/work/legacy-svn'
+/** ExplorerPrefs per repo id (the backend keeps them in settings.json). */
+const explorerPrefs: Record<string, string> = q.get('explorerprefs') ? { 'd:/mashicode/sourcehub': q.get('explorerprefs')! } : {}
 
 const repos: Record<string, any> = {
   'd:/mashicode/sourcehub': { id: 'd:/mashicode/sourcehub', name: 'SourceHub', root: 'D:\\mashicode\\SourceHub', kind: 'git', capabilities: caps },
@@ -620,7 +624,8 @@ const App = {
     mock.explorerCalls.push({ kind: 'tree', id })
     if (!repos[id]) return reject('repo_not_open')
     const kind = id === SVN_ID ? 'svn' : id === 'd:/work/new-thing' ? 'new' : id === 'd:/work/web-portal' ? 'web' : 'git'
-    return delay(mockExplorerTree(kind, kind === 'git' && q.has('bigexplorer') ? 10000 : 0), q.has('bigexplorer') ? 120 : 40)
+    const big = q.has('bigexplorer') || q.has('bigtree')
+    return delay(mockExplorerTree(kind, kind === 'git' && big ? 10000 : 0), big ? 120 : 40)
   },
   ExplorerRemoteCancelable: (id: string, token: string) => {
     mock.explorerCalls.push({ kind: 'remote', id, token })
@@ -645,6 +650,23 @@ const App = {
       out[p] = { ...clone(log[h % log.length]), body: '', refs: [] }
     }
     return delay(out)
+  },
+  ExplorerPrefs: (id: string) => {
+    mock.explorerCalls.push({ kind: 'prefs', id })
+    return delay(explorerPrefs[id] ?? '', 0)
+  },
+  SetExplorerPrefs: (id: string, json: string) => {
+    mock.explorerCalls.push({ kind: 'setPrefs', id, json })
+    if (json.length > 8192) return reject('invalid_request', { max: '8 KB' })
+    if (json) explorerPrefs[id] = json
+    else delete explorerPrefs[id]
+    return delay(undefined, 0)
+  },
+  RevealPath: (id: string, path: string) => { mock.explorerCalls.push({ kind: 'reveal', id, path }); return delay(undefined, 0) },
+  OpenPath: (id: string, path: string) => {
+    mock.explorerCalls.push({ kind: 'open', id, path })
+    if (/\.(exe|bat|cmd|sh|ps1|jar|msi|lnk)$/i.test(path)) return reject('open_refused', { path })
+    return delay(undefined, 0)
   },
   StartFetch: (id: string) => startOp(id, 'fetch'),
   StartPull: (id: string) => startOp(id, 'pull'),

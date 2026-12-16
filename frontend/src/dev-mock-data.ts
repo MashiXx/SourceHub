@@ -535,6 +535,12 @@ const gitSpecs: Spec[] = [
   ['frontend/package.json'], ['frontend/src/App.svelte', 'modified'], ['frontend/src/dev-mock.ts', 'added'], ['frontend/src/main.ts'],
   ['frontend/src/lib/api.ts'], ['frontend/src/lib/components/Sidebar.svelte'], ['frontend/src/lib/i18n/messages.ts'],
   ['frontend/node_modules', 'ignored', { dir: true }], ['build', 'ignored', { dir: true }], ['debug.log', 'ignored'], ['scratch.tmp', 'untracked'],
+  // More file types (the explorer's type menu and icons): ≈ 60 files in all.
+  ['LICENSE'], ['Makefile'], ['.editorconfig'], ['config/app.yml'], ['config/settings.xml'], ['config/local.yml', 'untracked'],
+  ['tools/gen/Main.java'], ['tools/gen/Util.java', 'modified'], ['tools/gen/build.gradle'], ['tools/scripts/release.sh'],
+  ['web/index.html'], ['web/style.css', 'modified'], ['web/app.js'], ['web/vendor.min.js', 'ignored'],
+  ['docs/api.md'], ['docs/diagram.svg'], ['assets/photo.jpg'], ['assets/fonts/Inter.woff2'], ['dist/app.zip', 'ignored'],
+  ['internal/vcs/git/blame.go'], ['internal/vcs/svn/xml.go'], ['frontend/src/lib/state.svelte.ts'], ['frontend/tsconfig.json'],
 ]
 
 /** SVN (the legacy-svn tab): every SVN local state, last revision/author, a lock of this working copy. */
@@ -552,7 +558,7 @@ const svnSpecs: Spec[] = [
   ['assets/logo.psd', 'unchanged', { rev: '1200', author: 'carol' }], ['assets/tệp mới.bmp', 'unchanged', { rev: '1200', author: 'carol' }],
 ]
 
-/** ?bigexplorer: 10 000 generated files under gen/ (every 97th modified) on the Git tab. */
+/** ?bigtree (alias ?bigexplorer): 10 000 generated files under gen/ (every 97th modified) on the Git tab. */
 const bigSpecs = (n: number): Spec[] =>
   Array.from({ length: n }, (_, i) => [`gen/m${String(Math.floor(i / 100)).padStart(2, '0')}/file${String(i % 100).padStart(2, '0')}.${['ts', 'go', 'md', 'json', 'png'][i % 5]}`, i % 97 === 0 ? 'modified' : 'unchanged'] as Spec)
 

@@ -330,6 +330,7 @@ export const commands: Command[] = [
   { id: 'view.repoBrowser', group: 'view', labelKey: 'cmd.view.repoBrowser', radio: true, enabled: () => hasRepo() && caps().repoBrowser, checked: () => !!repoId() && ui.view[repoId()!] === 'repoBrowser', run: () => { const id = repoId(); if (id) ui.view[id] = 'repoBrowser' } },
   { id: 'view.revGraph', group: 'view', labelKey: 'cmd.view.revGraph', radio: true, enabled: () => hasRepo() && caps().repoBrowser, checked: () => !!repoId() && ui.view[repoId()!] === 'revGraph', run: () => { const id = repoId(); if (id) ui.view[id] = 'revGraph' } },
   { id: 'view.history', group: 'view', labelKey: 'cmd.view.history', shortcut: 'Ctrl+2', radio: true, enabled: hasRepo, checked: () => !!repoId() && ui.view[repoId()!] === 'history', run: () => { const id = repoId(); if (id) ui.view[id] = 'history' } },
+  { id: 'view.explorer', group: 'view', labelKey: 'cmd.view.explorer', shortcut: 'Ctrl+3', radio: true, enabled: () => hasRepo() && caps().explorer, checked: () => !!repoId() && ui.view[repoId()!] === 'explorer', run: () => { const id = repoId(); if (id) ui.view[id] = 'explorer' } },
   ...(['system', 'dark', 'light'] as const).map((th): Command => ({
     id: `view.theme.${th}`, group: 'view', labelKey: `cmd.view.theme.${th}`, radio: true, checked: () => ui.theme === th, run: () => setThemeCmd(th),
   })),
@@ -519,7 +520,7 @@ export const menus: MenuDef[] = [
   {
     id: 'view', labelKey: 'menu.view', accessKey: 'v',
     items: () => [
-      c('view.changes'), c('view.history'), c('view.repoBrowser'), c('view.revGraph'), sep,
+      c('view.changes'), c('view.history'), c('view.explorer'), c('view.repoBrowser'), c('view.revGraph'), sep,
       { kind: 'sub', labelKey: 'menu.view.theme', items: () => [c('view.theme.system'), c('view.theme.dark'), c('view.theme.light')] },
       { kind: 'sub', labelKey: 'menu.view.language', items: () => [c('view.lang.vi'), c('view.lang.en')] },
       { kind: 'sub', labelKey: 'menu.view.diff', items: () => [c('view.diff.split'), c('view.diff.unified')] },

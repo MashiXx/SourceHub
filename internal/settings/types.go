@@ -1,7 +1,11 @@
 // Package settings persists app settings as JSON in %APPDATA%\SourceHub\settings.json.
 package settings
 
-import "sourcehub/internal/vcs"
+import (
+	"encoding/json"
+
+	"sourcehub/internal/vcs"
+)
 
 type RecentRepo struct {
 	Path     string   `json:"path"`
@@ -21,4 +25,8 @@ type Settings struct {
 	// HTTPS/SSH choice of the clone list.
 	GitHubLogin string `json:"githubLogin"`
 	GitHubSSH   bool   `json:"githubSSH"`
+	// ExplorerPrefs holds the project explorer's per-repo preferences (filters,
+	// sort, column widths), keyed by repo id. The JSON is owned by the UI; the
+	// app only checks that it is a small JSON object.
+	ExplorerPrefs map[string]json.RawMessage `json:"explorerPrefs"`
 }

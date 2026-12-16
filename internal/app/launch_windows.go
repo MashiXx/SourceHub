@@ -24,3 +24,17 @@ func launchTerminal(dir string) error {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNewConsole}
 	return cmd.Start()
 }
+
+// revealInFileManager opens Explorer with path selected. The command line is
+// written by hand: explorer only understands /select,"<path>" with the quotes
+// after the comma (Windows paths cannot contain '"').
+func revealInFileManager(path string) error {
+	cmd := exec.Command("explorer.exe")
+	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `explorer.exe /select,"` + path + `"`}
+	return cmd.Start()
+}
+
+// openWithDefaultApp opens a file with the app registered for its type.
+func openWithDefaultApp(path string) error {
+	return exec.Command("explorer.exe", path).Start()
+}

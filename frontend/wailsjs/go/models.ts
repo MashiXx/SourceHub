@@ -252,6 +252,7 @@ export namespace settings {
 	    language: string;
 	    githubLogin: string;
 	    githubSSH: boolean;
+	    explorerPrefs: Record<string, Array<number>>;
 	
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
@@ -266,6 +267,7 @@ export namespace settings {
 	        this.language = source["language"];
 	        this.githubLogin = source["githubLogin"];
 	        this.githubSSH = source["githubSSH"];
+	        this.explorerPrefs = source["explorerPrefs"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

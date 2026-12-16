@@ -32,6 +32,7 @@
   import { unlockFiles } from '../svn-ops.svelte'
   import { baseName, dirName } from '../format'
   import { orderByChangelist } from '../svn-ops-logic'
+  import { changesJump } from '../file-views.svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -82,6 +83,21 @@
   /** The repo's running local mutation (shared with menus/shortcuts; see mutation.ts). */
   const mutation = $derived(ui.mutation[repo.id])
   const busy = $derived(!!mutation)
+
+  // A request from another view (the project explorer): select a file, maybe start its discard.
+  $effect(() => {
+    const j = changesJump[repo.id]
+    if (!j || !status) return
+    untrack(() => {
+      delete changesJump[repo.id]
+      sel = { path: j.path, staged: j.staged }
+      if (j.discard?.length) {
+        const want = new Set(j.discard)
+        const fs = unstaged.filter((f) => want.has(f.path))
+        if (fs.length) void discard(fs)
+      }
+    })
+  })
 
   // Previous lists, to pick a neighbour when the selected file disappears.
   let prev = { unstaged: [] as FileChange[], staged: [] as FileChange[] }

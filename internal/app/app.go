@@ -3,6 +3,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"path/filepath"
@@ -623,6 +624,10 @@ func (a *App) GetSettings() settings.Settings {
 	s.KindChoice = make(map[string]vcs.Kind, len(a.set.KindChoice))
 	for k, v := range a.set.KindChoice {
 		s.KindChoice[k] = v
+	}
+	s.ExplorerPrefs = make(map[string]json.RawMessage, len(a.set.ExplorerPrefs))
+	for k, v := range a.set.ExplorerPrefs {
+		s.ExplorerPrefs[k] = append(json.RawMessage(nil), v...)
 	}
 	return s
 }

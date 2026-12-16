@@ -8,6 +8,7 @@
     row,
     onEndReached,
     scrollToIndex = -1,
+    onRange,
   }: {
     count: number
     rowHeight?: number
@@ -18,6 +19,8 @@
      * it mounted while scrolled away, so aria-activedescendant always resolves.
      */
     scrollToIndex?: number
+    /** Called with the rows on screen [start, end) (no overscan) whenever they change. */
+    onRange?: (start: number, end: number) => void
   } = $props()
 
   let el: HTMLDivElement
@@ -28,6 +31,12 @@
 
   $effect(() => {
     if (onEndReached && count > 0 && range.end >= count - 50) onEndReached()
+  })
+
+  $effect(() => {
+    if (!onRange) return
+    const first = Math.min(count, Math.floor(scrollTop / rowHeight))
+    onRange(first, Math.min(count, first + Math.ceil(viewport / rowHeight) + 1))
   })
 
   $effect(() => {

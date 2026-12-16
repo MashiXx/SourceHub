@@ -96,7 +96,7 @@ func (r *Repo) Capabilities() vcs.Capabilities {
 		Staging: true, VirtualStaging: true,
 		Fetch: true, Branches: true, Cleanup: true, Resolve: true, Conflicts3: true, Blame: true, FileHistory: true,
 		FileOps: true, UpdateToRev: true, Ignore: true,
-		SVNBranch: true, SVNMerge: true, Locks: true, Changelists: true, Properties: true,
+		SVNBranch: true, SVNMerge: true, Locks: true, Changelists: true, Properties: true, RepoBrowser: true,
 	}
 }
 

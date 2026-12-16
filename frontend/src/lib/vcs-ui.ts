@@ -5,19 +5,19 @@ import type { vcs } from '../../wailsjs/go/models'
 export type RepoKind = 'git' | 'svn'
 export type Caps = Pick<
   vcs.Capabilities,
-  'staging' | 'stash' | 'rebase' | 'virtualStaging' | 'amend' | 'push' | 'fetch' | 'branches' | 'branchOps' | 'tags' | 'cleanup' | 'resolve' | 'lineStaging' | 'historyEdit' | 'conflicts3' | 'blame' | 'fileHistory' | 'fileOps' | 'updateToRev' | 'ignore' | 'svnBranch' | 'svnMerge' | 'locks' | 'changelists' | 'properties' | 'submodules' | 'worktrees' | 'lfs' | 'remotes'
+  'staging' | 'stash' | 'rebase' | 'virtualStaging' | 'amend' | 'push' | 'fetch' | 'branches' | 'branchOps' | 'tags' | 'cleanup' | 'resolve' | 'lineStaging' | 'historyEdit' | 'conflicts3' | 'blame' | 'fileHistory' | 'fileOps' | 'updateToRev' | 'ignore' | 'svnBranch' | 'svnMerge' | 'locks' | 'changelists' | 'properties' | 'submodules' | 'worktrees' | 'lfs' | 'remotes' | 'repoBrowser'
 >
 
 const GIT_CAPS: Caps = {
   staging: true, stash: true, rebase: true, virtualStaging: false, amend: true,
   push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false, lineStaging: true, historyEdit: true, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: false, ignore: true,
-  svnBranch: false, svnMerge: false, locks: false, changelists: false, properties: false,
+  svnBranch: false, svnMerge: false, locks: false, changelists: false, properties: false, repoBrowser: false,
   submodules: true, worktrees: true, lfs: true, remotes: true,
 }
 const SVN_CAPS: Caps = {
   staging: true, stash: false, rebase: false, virtualStaging: true, amend: false,
   push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false, historyEdit: false, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: true, ignore: true,
-  svnBranch: true, svnMerge: true, locks: true, changelists: true, properties: true,
+  svnBranch: true, svnMerge: true, locks: true, changelists: true, properties: true, repoBrowser: true,
   submodules: false, worktrees: false, lfs: false, remotes: false,
 }
 

@@ -15,6 +15,9 @@ describe('svn-ops-logic', () => {
     expect(refUrl('file:///r/branches/', 'a b/c@d')).toBe('file:///r/branches/a%20b/c%40d')
     expect(copySource('file:///r/trunk', 'r12')).toBe('file:///r/trunk@12')
     expect(copySource('file:///r/trunk', ' ')).toBe('file:///r/trunk')
+    // a literal "@" in the last segment needs an empty peg
+    expect(copySource('file:///r/trunk/a@b', '')).toBe('file:///r/trunk/a@b@')
+    expect(copySource('file:///r/trunk/a@b', '7')).toBe('file:///r/trunk/a@b@7')
   })
   it('checks merge revisions and builds the argument', () => {
     expect(mergeRevProblem('auto', '')).toBeNull()

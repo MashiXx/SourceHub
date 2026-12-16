@@ -57,7 +57,7 @@
     void (async () => {
       if (mode !== 'lock' && mode !== 'changelist') {
         const l = await loadLayout(repo.id)
-        if (isCopy) rev = l ? String(l.revision) : ''
+        if (isCopy) rev = request.source ? (request.rev ?? '') : l ? String(l.revision) : ''
         try {
           known = (await api.branches(repo.id)) ?? []
         } catch {
@@ -150,7 +150,7 @@
     error = ''
     try {
       if (isCopy) {
-        const src = copySource(layout?.url ?? '', rev)
+        const src = copySource(request.source ?? layout?.url ?? '', rev)
         const dst = destUrl
         const ran = await runMutation(repo.id, 'refs', () => api.svnBranchTag(repo.id, src, dst, message.trim()))
         if (!ran) return
@@ -217,7 +217,7 @@
       {#if isCopy}
         <p class="text-[12px] text-muted">
           {t('svn.copy.source')}:
-          <span class="font-mono break-all text-fg" data-testid="svn-copy-source">{layout ? copySource(layout.url, rev) : '…'}</span>
+          <span class="font-mono break-all text-fg" data-testid="svn-copy-source">{layout || request.source ? copySource(request.source ?? layout?.url ?? '', rev) : '…'}</span>
         </p>
         {#if layoutLoading}
           <LoaderCircle size={14} class="animate-spin text-accent" aria-hidden="true" />

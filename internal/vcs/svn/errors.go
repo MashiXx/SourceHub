@@ -30,6 +30,9 @@ var (
 	ErrBadXML            = apperr.New("svn_bad_output")
 	ErrInvalidRevision   = apperr.New("svn_invalid_revision")
 	ErrInvalidURL        = apperr.New("svn_invalid_url")
+	// Repository browser.
+	ErrNotFile      = apperr.New("svn_not_file")       // Cat of a folder
+	ErrPathNotFound = apperr.New("svn_path_not_found") // params {url}
 	// SVN phase 3 (branch/tag, merge, locks, changelists, properties).
 	ErrDestExists        = apperr.New("svn_dest_exists")         // params {url}
 	ErrInvalidMergeRange = apperr.New("svn_invalid_merge_range") // params {revs}

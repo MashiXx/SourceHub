@@ -147,11 +147,19 @@ export function Revert(arg1:string,arg2:Array<string>):Promise<void>;
 
 export function SVNBranchTag(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
+export function SVNBrowseCancel(arg1:string):Promise<void>;
+
+export function SVNCat(arg1:string,arg2:string,arg3:string,arg4:string):Promise<vcs.FileDiff>;
+
 export function SVNInfo():Promise<app.GitInfo>;
 
 export function SVNLayout(arg1:string):Promise<vcs.SVNLayout>;
 
+export function SVNList(arg1:string,arg2:string,arg3:string,arg4:string):Promise<Array<vcs.RemoteEntry>>;
+
 export function SVNMergePreview(arg1:string,arg2:string,arg3:string,arg4:string):Promise<Array<vcs.MergeEntry>>;
+
+export function SVNRevisionGraph(arg1:string,arg2:number,arg3:string):Promise<vcs.RevGraph>;
 
 export function SetCredentials(arg1:string,arg2:number,arg3:string,arg4:string):Promise<void>;
 

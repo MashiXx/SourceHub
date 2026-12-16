@@ -367,6 +367,7 @@ export namespace vcs {
 	    worktrees: boolean;
 	    lfs: boolean;
 	    remotes: boolean;
+	    repoBrowser: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Capabilities(source);
@@ -403,6 +404,7 @@ export namespace vcs {
 	        this.worktrees = source["worktrees"];
 	        this.lfs = source["lfs"];
 	        this.remotes = source["remotes"];
+	        this.repoBrowser = source["repoBrowser"];
 	    }
 	}
 	export class Commit {
@@ -565,6 +567,54 @@ export namespace vcs {
 	        this.mine = source["mine"];
 	    }
 	}
+	export class GraphLane {
+	    id: string;
+	    kind: string;
+	    name: string;
+	    base: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new GraphLane(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.kind = source["kind"];
+	        this.name = source["name"];
+	        this.base = source["base"];
+	    }
+	}
+	export class GraphNode {
+	    rev: number;
+	    lane: string;
+	    kind: string;
+	    author: string;
+	    time: number;
+	    message: string;
+	    from: string;
+	    fromRev: number;
+	    revs: string;
+	    head: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new GraphNode(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.rev = source["rev"];
+	        this.lane = source["lane"];
+	        this.kind = source["kind"];
+	        this.author = source["author"];
+	        this.time = source["time"];
+	        this.message = source["message"];
+	        this.from = source["from"];
+	        this.fromRev = source["fromRev"];
+	        this.revs = source["revs"];
+	        this.head = source["head"];
+	    }
+	}
 	export class LFSInfo {
 	    installed: boolean;
 	    tracked: string[];
@@ -646,6 +696,72 @@ export namespace vcs {
 	        this.fetchUrl = source["fetchUrl"];
 	        this.pushUrl = source["pushUrl"];
 	    }
+	}
+	export class RemoteEntry {
+	    name: string;
+	    kind: string;
+	    size: number;
+	    rev: string;
+	    author: string;
+	    time: number;
+	    lock: string;
+	    url: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RemoteEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.kind = source["kind"];
+	        this.size = source["size"];
+	        this.rev = source["rev"];
+	        this.author = source["author"];
+	        this.time = source["time"];
+	        this.lock = source["lock"];
+	        this.url = source["url"];
+	    }
+	}
+	export class RevGraph {
+	    lanes: GraphLane[];
+	    nodes: GraphNode[];
+	    truncated: boolean;
+	    mergesPartial: boolean;
+	    scanned: number;
+	    oldest: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new RevGraph(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.lanes = this.convertValues(source["lanes"], GraphLane);
+	        this.nodes = this.convertValues(source["nodes"], GraphNode);
+	        this.truncated = source["truncated"];
+	        this.mergesPartial = source["mergesPartial"];
+	        this.scanned = source["scanned"];
+	        this.oldest = source["oldest"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class SVNLayout {
 	    repoRoot: string;

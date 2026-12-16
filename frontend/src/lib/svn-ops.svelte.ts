@@ -15,6 +15,9 @@ export type SvnDialogMode = 'branch' | 'tag' | 'switch' | 'merge' | 'lock' | 'ch
 export interface SvnDialogRequest {
   repoId: string
   mode: SvnDialogMode
+  /** branch / tag: copy from this repository URL instead of the working copy's (the repository browser); rev is the revision of that URL ("" = newest). */
+  source?: string
+  rev?: string
   /** switch / merge: the URL to start with; props: the repo-relative path ("" = the working copy root). */
   target?: string
   /** lock / changelist: the files the dialog acts on. */

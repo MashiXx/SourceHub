@@ -101,12 +101,20 @@ func (r *Repo) FileDiff(ctx context.Context, req vcs.DiffRequest) (vcs.FileDiff,
 	if err != nil {
 		return res, err
 	}
+	return r.finishDiff(ctx, res, imgMIME, limit, oldData, newData, mimeTarget, req.Commit != "", req.KnownImageKey)
+}
+
+// finishDiff turns the two sides' bytes into a FileDiff: size cap, image data URLs (an SVG
+// stays text when small), binary detection (NUL bytes or a binary svn:mime-type of
+// mimeTarget, looked up over the network when network is set) and the text. Shared by FileDiff
+// and the repository browser's Cat.
+func (r *Repo) finishDiff(ctx context.Context, res vcs.FileDiff, imgMIME string, limit int64, oldData, newData []byte, mimeTarget string, network bool, knownKey string) (vcs.FileDiff, error) {
 	if int64(len(oldData)) > limit || int64(len(newData)) > limit {
 		res.TooLarge = true
 		return res, nil
 	}
 	if imgMIME != "" {
-		res.FillImages(imgMIME, oldData, newData, req.KnownImageKey)
+		res.FillImages(imgMIME, oldData, newData, knownKey)
 		// An SVG is also text: keep the text diff when it is small enough.
 		if imgMIME != vcs.MIMESVG || len(oldData) > maxDiffBytes || len(newData) > maxDiffBytes || isBinary(oldData) || isBinary(newData) {
 			res.Binary = true
@@ -114,7 +122,7 @@ func (r *Repo) FileDiff(ctx context.Context, req vcs.DiffRequest) (vcs.FileDiff,
 		}
 		mimeTarget = "" // svn:mime-type image/svg+xml would otherwise hide the text
 	}
-	if isBinary(oldData) || isBinary(newData) || (mimeTarget != "" && r.binaryMime(ctx, mimeTarget, req.Commit != "")) {
+	if isBinary(oldData) || isBinary(newData) || (mimeTarget != "" && r.binaryMime(ctx, mimeTarget, network)) {
 		res.Binary = true
 		return res, nil
 	}

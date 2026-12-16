@@ -13,6 +13,9 @@ export interface Chunk {
   base: string
   ours: string
   theirs: string
+  /** A conflict read from the working file (parseMarkers): its marker block as written there,
+   *  rendered unchanged until a choice is made. */
+  raw?: string
 }
 
 /** Resolution of a conflict chunk; 'ours-theirs' = both, ours first. */
@@ -171,6 +174,7 @@ export function chunkText(c: Chunk, choice: Choice | undefined, o: RenderOptions
     case 'theirs-ours':
       return lines([c.theirs, c.ours], eol)
   }
+  if (c.raw !== undefined) return c.raw
   const ours = o.ours ? ` ${o.ours}` : ''
   const theirs = o.theirs ? ` ${o.theirs}` : ''
   const end = (s: string) => (s && !s.endsWith('\n') ? s + eol : s)
@@ -225,4 +229,50 @@ export function sideMarks(chunks: readonly Chunk[], side: 'ours' | 'theirs'): { 
     at += text.length
   }
   return out
+}
+
+const markerKind = (line: string): '<' | '|' | '=' | '>' | '' => {
+  const l = line.replace(/\r?\n$/, '')
+  if (/^<{7}( |$)/.test(l)) return '<'
+  if (/^\|{7}( |$)/.test(l)) return '|'
+  if (l === '=======') return '='
+  if (/^>{7}( |$)/.test(l)) return '>'
+  return ''
+}
+
+/**
+ * Chunks of a working file that still holds conflict markers (git/svn wrote them; the user may
+ * already have resolved other conflicts or edited lines in another editor). Text outside the
+ * blocks is kept as written; each block is a conflict whose `raw` is the block itself, so
+ * render(chunks, {}) returns the file unchanged. A "|||||||" section is the base (diff3 style).
+ * null when there are no markers or they are unbalanced.
+ */
+export function parseMarkers(text: string): Chunk[] | null {
+  const chunks: Chunk[] = []
+  let same = ''
+  let block: { raw: string; base: string; ours: string; theirs: string; part: 'ours' | 'base' | 'theirs' } | null = null
+  for (const line of splitLines(text)) {
+    const k = markerKind(line)
+    if (!block) {
+      if (k === '<') {
+        if (same) chunks.push({ kind: 'same', base: same, ours: same, theirs: same })
+        same = ''
+        block = { raw: line, base: '', ours: '', theirs: '', part: 'ours' }
+      } else if (k) return null
+      else same += line
+      continue
+    }
+    block.raw += line
+    if (k === '<') return null
+    if (k === '|' && block.part === 'ours') block.part = 'base'
+    else if (k === '=' && block.part !== 'theirs') block.part = 'theirs'
+    else if (k === '>' && block.part === 'theirs') {
+      chunks.push({ kind: 'conflict', base: block.base, ours: block.ours, theirs: block.theirs, raw: block.raw })
+      block = null
+    } else if (k) return null
+    else block[block.part] += line
+  }
+  if (block) return null
+  if (same) chunks.push({ kind: 'same', base: same, ours: same, theirs: same })
+  return chunks.some((c) => c.kind === 'conflict') ? chunks : null
 }

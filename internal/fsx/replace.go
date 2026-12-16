@@ -146,6 +146,11 @@ func FileHash(abs string) (string, error) {
 	default:
 		data = []byte("dir")
 	}
+	return HashBytes(data), nil
+}
+
+// HashBytes is the SHA-256 (hex) FileHash gives for a regular file holding data.
+func HashBytes(data []byte) string {
 	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:]), nil
+	return hex.EncodeToString(sum[:])
 }

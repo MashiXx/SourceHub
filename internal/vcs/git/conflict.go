@@ -103,26 +103,28 @@ func (r *Repo) ConflictSides(ctx context.Context, path string) (vcs.ConflictSide
 		}
 		texts[n] = text
 	}
+	// The working file is read once: its text and WorkingHash describe the
+	// same bytes (ResolveSide compares the hash with the file then).
 	if fi, err := os.Lstat(abs); err == nil {
 		s.HasWorking = true
-		switch {
-		case !fi.Mode().IsRegular() || fi.Size() > maxDiffBytes:
-			binary = true
-		case !binary:
+		if fi.Mode().IsRegular() {
 			data, err := os.ReadFile(abs)
 			if err != nil {
 				return s, err
 			}
-			if isBinary(data) || !utf8.Valid(data) {
+			s.WorkingHash = fsx.HashBytes(data)
+			if len(data) > maxDiffBytes || isBinary(data) || !utf8.Valid(data) {
 				binary = true
 			} else {
 				s.Working = string(data)
 			}
+		} else {
+			binary = true
+			if s.WorkingHash, err = fsx.FileHash(abs); err != nil {
+				return s, err
+			}
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
-		return s, err
-	}
-	if s.WorkingHash, err = fsx.FileHash(abs); err != nil {
 		return s, err
 	}
 	if binary {

@@ -10,14 +10,14 @@
   import { api, errText, type ConflictSide, type ConflictSides, type RepoInfo } from '../api'
   import { loadLanguage } from '../components/DiffView.svelte'
   import { confirm } from '../dialogs.svelte'
-  import { errorCode, t, tn, translateError } from '../i18n/index.svelte'
+  import { errorCode, errorParams, t, tn, translateError } from '../i18n/index.svelte'
   import { isCurrent, runMutation, tabGeneration, ui } from '../state.svelte'
   import { toast } from '../toast.svelte'
   import { baseName } from '../format'
   import { repoKind } from '../vcs-ui'
   import { afterResolved, closeMergeEditor, conflictedFiles, mergeEditor, openConflict } from '../merge-editor.svelte'
   import { mergeTargets } from '../merge-targets.svelte'
-  import { chunkText, conflictIndexes, eolOf, merge3, renderRanges, sideMarks, type Choice, type Chunk } from './merge3'
+  import { chunkText, eolOf, merge3, parseMarkers, renderRanges, sideMarks, type Choice, type Chunk } from './merge3'
   import { createResult, createSide, focusRegion, regionsOf, replaceRegion, resultState, resultText, scrollTo, unresolved, unresolvedCount } from './merge-cm'
 
   let { repo }: { repo: RepoInfo } = $props()
@@ -122,24 +122,35 @@
   function build(s: ConflictSides, lang: LanguageSupport | null) {
     if (!oursEl || !resultEl || !theirsEl) return
     eol = eolOf(s.working || s.ours || s.theirs)
-    chunks = merge3(s.hasBase ? s.base : '', s.ours, s.theirs)
+    // Side panes mark what each side changed against the base (three-way diff of the stages).
+    const sideChunks = merge3(s.hasBase ? s.base : '', s.ours, s.theirs)
+    // The result starts from the working file whenever it still holds conflict markers, so
+    // conflicts already resolved and lines edited elsewhere are kept; each marker block is a
+    // conflict. Otherwise (no markers / unbalanced) it is the three-way merge of the stages.
+    const parsed = s.hasWorking ? parseMarkers(s.working) : null
+    chunks = parsed ?? sideChunks
+    // Where each chunk's text sits in the ours / theirs pane (searched forward; parsed chunks
+    // need not line up with the stage files).
     oursAt = []
     theirsAt = []
     let o = 0
     let th = 0
     for (const c of chunks) {
-      oursAt.push(o)
-      theirsAt.push(th)
-      o += c.ours.length
-      th += c.theirs.length
+      const fo = c.ours ? s.ours.indexOf(c.ours, o) : -1
+      const ft = c.theirs ? s.theirs.indexOf(c.theirs, th) : -1
+      oursAt.push(fo >= 0 ? fo : o)
+      theirsAt.push(ft >= 0 ? ft : th)
+      if (fo >= 0) o = fo + c.ours.length
+      if (ft >= 0) th = ft + c.theirs.length
     }
     const marker = { ours: s.oursLabel || roles.ours, theirs: s.theirsLabel || roles.theirs, eol }
     const { text, ranges } = renderRanges(chunks, {}, marker)
     initialText = text
-    // The file on disk was already resolved by hand (no markers left): offer to start from it.
-    diskDiffers = s.hasWorking && s.working !== text && !/^<<<<<<<( |\r?$)/m.test(s.working)
-    oursView = createSide(oursEl, s.ours, sideMarks(chunks, 'ours'), oursTitle, lang, eol)
-    theirsView = createSide(theirsEl, s.theirs, sideMarks(chunks, 'theirs'), theirsTitle, lang, eol)
+    // Not started from the file on disk (no markers there, e.g. already resolved by hand, or
+    // markers that could not be read): offer to start from it instead.
+    diskDiffers = s.hasWorking && s.working !== text
+    oursView = createSide(oursEl, s.ours, sideMarks(sideChunks, 'ours'), oursTitle, lang, eol)
+    theirsView = createSide(theirsEl, s.theirs, sideMarks(sideChunks, 'theirs'), theirsTitle, lang, eol)
     const regions = ranges.map((r) => ({ ...r, initial: text.slice(r.from, r.to) }))
     resultView = createResult(resultEl, resultState(text, regions, t('merge.resultAria'), lang, eol, changed))
     hasResult = true
@@ -302,6 +313,8 @@
   const btn =
     'inline-flex h-[24px] shrink-0 items-center gap-1 rounded-[6px] border border-line bg-surface-1 px-2 text-[12px] font-medium text-fg hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]'
   const loadCode = $derived(loadError ? errorCode(loadError) : '')
+  /** SVN: the text conflict comes with a tree/property conflict: only the terminal can split them. */
+  const loadMixed = $derived(loadError ? !!errorParams(loadError).mixed : false)
 </script>
 
 <section class="merge flex h-full min-h-0 flex-col bg-surface-1" aria-label={t('merge.aria', { path })} data-merge-editor>
@@ -381,10 +394,10 @@
             {loadCode === 'tree_conflict' ? t('merge.tree.title') : loadCode === 'property_conflict' ? t('merge.prop.title') : t('merge.err.load')}
           </div>
           <p class="mb-3 text-muted">
-            {loadCode === 'tree_conflict' ? t('merge.tree.hint') : loadCode === 'property_conflict' ? t('merge.prop.hint') : translateError(loadError)}
+            {loadMixed ? t('merge.mixedHint') : loadCode === 'tree_conflict' ? t('merge.tree.hint') : loadCode === 'property_conflict' ? t('merge.prop.hint') : translateError(loadError)}
           </p>
           <div class="flex flex-wrap gap-2">
-            {#if loadCode === 'tree_conflict'}
+            {#if loadCode === 'tree_conflict' && !loadMixed}
               <button type="button" class={btn} disabled={busy} onclick={() => treeSide('ours')}>{t('merge.tree.keepMine')}</button>
               <button type="button" class={btn} disabled={busy} onclick={() => treeSide('theirs')}>{t('merge.tree.acceptTheirs')}</button>
             {/if}

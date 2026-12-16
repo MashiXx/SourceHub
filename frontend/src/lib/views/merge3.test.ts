@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { conflictIndexes, eolOf, merge3, render, renderRanges, sideMarks, splitLines, type Chunk } from './merge3'
+import { conflictIndexes, eolOf, merge3, parseMarkers, render, renderRanges, sideMarks, splitLines, type Chunk } from './merge3'
 
 const kinds = (cs: Chunk[]) => cs.map((c) => c.kind)
 
@@ -113,5 +113,38 @@ describe('sideMarks', () => {
       { from: 4, to: 6, conflict: true },
     ])
     expect(sideMarks(cs, 'theirs')).toEqual([{ from: 4, to: 6, conflict: true }])
+  })
+})
+
+describe('parseMarkers (result seeded from the working file)', () => {
+  it('keeps edits made outside and resolutions made before (partly resolved externally)', () => {
+    // Conflict 1 was resolved by hand elsewhere, a line outside conflicts was edited too;
+    // only conflict 2 still has markers.
+    const working = 'HEADER edited\nalpha MANUAL\nkeep\n<<<<<<< HEAD\nbeta OURS\n=======\nbeta THEIRS\n>>>>>>> feature\ntail\n'
+    const cs = parseMarkers(working)!
+    expect(cs).not.toBeNull()
+    expect(conflictIndexes(cs).length).toBe(1)
+    // Rendering without choices gives the working file back exactly.
+    expect(render(cs, {})).toBe(working)
+    const i = conflictIndexes(cs)[0]
+    expect(cs[i]).toMatchObject({ ours: 'beta OURS\n', theirs: 'beta THEIRS\n' })
+    expect(render(cs, { [i]: 'theirs' })).toBe('HEADER edited\nalpha MANUAL\nkeep\nbeta THEIRS\ntail\n')
+    const r = renderRanges(cs, {})
+    expect(working.slice(r.ranges[0].from, r.ranges[0].to)).toBe('<<<<<<< HEAD\nbeta OURS\n=======\nbeta THEIRS\n>>>>>>> feature\n')
+  })
+
+  it('reads diff3-style blocks (base section), SVN labels and CRLF', () => {
+    const w = 'a\r\n<<<<<<< .mine\r\nO\r\n||||||| .r2\r\nb\r\n=======\r\nT\r\n>>>>>>> .r3\r\nc\r\n'
+    const cs = parseMarkers(w)!
+    const i = conflictIndexes(cs)[0]
+    expect(cs[i]).toMatchObject({ base: 'b\r\n', ours: 'O\r\n', theirs: 'T\r\n' })
+    expect(render(cs, {})).toBe(w)
+    expect(render(cs, { [i]: 'ours-theirs' }, { eol: '\r\n' })).toBe('a\r\nO\r\nT\r\nc\r\n')
+  })
+
+  it('returns null without markers or with unbalanced ones', () => {
+    expect(parseMarkers('a\nb\n')).toBeNull()
+    expect(parseMarkers('a\n<<<<<<< x\nb\n=======\nc\n')).toBeNull()
+    expect(parseMarkers('a\n=======\nb\n')).toBeNull()
   })
 })

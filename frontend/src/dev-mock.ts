@@ -505,9 +505,14 @@ const App = {
     const ours = 'header\nalpha OURS\nkeep 1\nkeep 2\nbeta OURS\nkeep 3\ntail\n'
     const theirs = 'HEADER\nalpha THEIRS\nkeep 1\nkeep 2\nbeta THEIRS\nkeep 3\ntail\n'
     const binary = path.endsWith('.png')
+    // internal/vcs/git/diff.go: already partly resolved in another editor (conflict 1 fixed by
+    // hand, a line outside the conflicts edited); only conflict 2 still has markers.
+    const partly = path === 'internal/vcs/git/diff.go'
+      ? 'HEADER edited\nalpha MANUAL\nkeep 1\nkeep 2\n<<<<<<< HEAD\nbeta OURS\n=======\nbeta THEIRS\n>>>>>>> feature\nkeep 3\ntail\n'
+      : ''
     return delay({
       path, base: binary ? '' : base, ours: binary ? '' : ours, theirs: binary ? '' : theirs,
-      working: binary ? '' : 'HEADER\n<<<<<<< HEAD\nalpha OURS\n=======\nalpha THEIRS\n>>>>>>> feature\nkeep 1\nkeep 2\n<<<<<<< HEAD\nbeta OURS\n=======\nbeta THEIRS\n>>>>>>> feature\nkeep 3\ntail\n',
+      working: binary ? '' : partly || 'HEADER\n<<<<<<< HEAD\nalpha OURS\n=======\nalpha THEIRS\n>>>>>>> feature\nkeep 1\nkeep 2\n<<<<<<< HEAD\nbeta OURS\n=======\nbeta THEIRS\n>>>>>>> feature\nkeep 3\ntail\n',
       hasBase: true, hasOurs: true, hasTheirs: true, hasWorking: true, binary, workingHash: 'h-' + path,
       operation: svn ? 'update' : (s.operation ?? ''),
       oursLabel: svn ? 'r1287' : 'HEAD (main)', theirsLabel: svn ? 'r1289' : 'feature/diff-viewer',

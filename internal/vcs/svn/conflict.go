@@ -125,29 +125,47 @@ func (r *Repo) conflictFile(p string) (string, error) {
 
 // readConflictFile reads a side: present is false when the file is missing;
 // text is false when it cannot be merged as text (not a regular file, too
-// large, binary, not UTF-8).
-func readConflictFile(abs string) (data string, present, text bool, err error) {
+// large, binary, not UTF-8). hash is fsx.FileHash of the bytes read (so it
+// always describes the text returned).
+func readConflictFile(abs string) (data string, present, text bool, hash string, err error) {
 	if abs == "" {
-		return "", false, false, nil
+		return "", false, false, "", nil
 	}
 	fi, err := os.Lstat(abs)
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", false, false, nil
+		return "", false, false, "", nil
 	}
 	if err != nil {
-		return "", false, false, err
+		return "", false, false, "", err
 	}
-	if !fi.Mode().IsRegular() || fi.Size() > maxConflictBytes {
-		return "", true, false, nil
+	if !fi.Mode().IsRegular() {
+		h, err := fsx.FileHash(abs)
+		return "", true, false, h, err
 	}
 	b, err := os.ReadFile(abs)
 	if err != nil {
-		return "", true, false, err
+		return "", true, false, "", err
 	}
-	if bytes.IndexByte(b, 0) >= 0 || !utf8.Valid(b) {
-		return "", true, false, nil
+	hash = fsx.HashBytes(b)
+	if len(b) > maxConflictBytes || bytes.IndexByte(b, 0) >= 0 || !utf8.Valid(b) {
+		return "", true, false, hash, nil
 	}
-	return string(b), true, true, nil
+	return string(b), true, true, hash, nil
+}
+
+// errMixed fails for a text conflict that comes with a tree or property
+// conflict on the same path: `svn resolve` cannot resolve only the text part
+// (--accept working/mine-full/theirs-full mark every conflict of the path
+// resolved, dropping e.g. the incoming property change and its .prej file).
+func errMixed(key string, st conflictState) error {
+	if st.text == nil || (!st.tree && !st.prop) {
+		return nil
+	}
+	code := "property_conflict"
+	if st.tree {
+		code = "tree_conflict"
+	}
+	return apperr.New(code, "path", key, "mixed", true)
 }
 
 // errConflictKind fails for a path without a text conflict.
@@ -176,18 +194,23 @@ func (r *Repo) ConflictSides(ctx context.Context, path string) (vcs.ConflictSide
 	if st.text == nil {
 		return vcs.ConflictSides{}, errConflictKind(key, st)
 	}
+	if err := errMixed(key, st); err != nil {
+		return vcs.ConflictSides{}, err
+	}
 	c := st.text
 	s := vcs.ConflictSides{Path: key, Operation: c.Operation}
 	binary := false
+	lastHash := ""
 	read := func(p string, has *bool, dst *string) error {
 		f, err := r.conflictFile(p)
 		if err != nil {
 			return err
 		}
-		data, present, text, err := readConflictFile(f)
+		data, present, text, hash, err := readConflictFile(f)
 		if err != nil {
 			return err
 		}
+		lastHash = hash
 		*has = present
 		if present && !text {
 			binary = true
@@ -204,6 +227,7 @@ func (r *Repo) ConflictSides(ctx context.Context, path string) (vcs.ConflictSide
 	if err := read(abs, &s.HasWorking, &s.Working); err != nil {
 		return s, err
 	}
+	s.WorkingHash = lastHash // the bytes just read (one read for text and hash)
 	if c.PrevWC != "" {
 		if err := read(c.PrevWC, &s.HasOurs, &s.Ours); err != nil {
 			return s, err
@@ -212,9 +236,6 @@ func (r *Repo) ConflictSides(ctx context.Context, path string) (vcs.ConflictSide
 		// No separate "mine" file (e.g. a binary conflict): the working
 		// file is the local version.
 		s.HasOurs, s.Ours = s.HasWorking, s.Working
-	}
-	if s.WorkingHash, err = fsx.FileHash(abs); err != nil {
-		return s, err
 	}
 	if binary {
 		s.Binary = true
@@ -252,6 +273,9 @@ func (r *Repo) ResolveContent(ctx context.Context, path, expectedWorking, conten
 		}
 		if st.text == nil {
 			return errConflictKind(key, st)
+		}
+		if err := errMixed(key, st); err != nil {
+			return err
 		}
 		if strings.IndexByte(expectedWorking, 0) >= 0 || strings.IndexByte(content, 0) >= 0 {
 			return apperr.New("conflict_not_text", "path", key)
@@ -302,7 +326,15 @@ func (r *Repo) ResolveSide(ctx context.Context, path, side, expectedHash string)
 		if !st.any() {
 			return apperr.New("not_conflicted", "path", key)
 		}
-		if st.text != nil || st.prop {
+		// Property conflicts (alone or with others) and text+tree conflicts are
+		// left to the terminal: a whole-path --accept would decide them too.
+		if st.prop {
+			return apperr.New("property_conflict", "path", key, "mixed", st.text != nil || st.tree)
+		}
+		if err := errMixed(key, st); err != nil {
+			return err
+		}
+		if st.text != nil {
 			if link, err := fsx.HasLinkParent(root, key); err != nil {
 				return err
 			} else if link {

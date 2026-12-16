@@ -165,3 +165,30 @@ func TestSVNResolveContentRefusesLinkParent(t *testing.T) {
 		t.Fatalf("outside file changed: %q", got)
 	}
 }
+
+// A file with a text AND a property conflict: `svn resolve --accept working` would also mark
+// the property conflict resolved and drop the incoming property change (.prej deleted), so
+// the merge editor refuses both resolve paths and points to the terminal.
+func TestSVNTextAndPropertyConflictRefused(t *testing.T) {
+	f := newFixture(t)
+	writeFile(t, f.wc, "f.txt", "a\nb\nc\n")
+	commitAll(t, f.wc, "add")
+	other := f.checkout(t, "other")
+	writeFile(t, other, "f.txt", "a\nTHEIRS\nc\n")
+	sv(t, other, "propset", "color", "red", "f.txt")
+	sv(t, other, "commit", "-m", "theirs")
+	writeFile(t, f.wc, "f.txt", "a\nMINE\nc\n")
+	sv(t, f.wc, "propset", "color", "blue", "f.txt")
+	sv(t, f.wc, "update", "--accept", "postpone")
+	if !exists(f.wc, "f.txt.prej") {
+		t.Fatal("fixture: no property conflict")
+	}
+	_, err := f.repo.ConflictSides(bg, "f.txt")
+	wantErrCode(t, err, "property_conflict")
+	working := readFile(t, f.wc, "f.txt")
+	wantErrCode(t, f.repo.ResolveContent(bg, "f.txt", working, "a\nMINE\nc\n"), "property_conflict")
+	wantErrCode(t, f.repo.ResolveSide(bg, "f.txt", "ours", sha(working)), "property_conflict")
+	if readFile(t, f.wc, "f.txt") != working || !exists(f.wc, "f.txt.prej") {
+		t.Fatal("nothing may change")
+	}
+}

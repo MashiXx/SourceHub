@@ -2,7 +2,8 @@
   import { untrack } from 'svelte'
   import SplitPane from '../components/SplitPane.svelte'
   import FileList from '../components/FileList.svelte'
-  import DiffView from '../components/DiffView.svelte'
+  import DiffView, { type LineStaging } from '../components/DiffView.svelte'
+  import type { LineAction } from '../components/line-select'
   import DiffError from '../components/DiffError.svelte'
   import CommitBox from './CommitBox.svelte'
   import { api, errText, type FileChange, type FileDiff, type RepoInfo } from '../api'
@@ -241,6 +242,47 @@
     })
   }
 
+  /**
+   * Hunk/line staging of the selected file's diff (Git only). Unstaged diff: stage + discard
+   * (discard only while the status is known to be fresh); staged diff: unstage. Not for
+   * conflicted or type-changed files. The backend refuses (content_changed) if the side being
+   * rewritten no longer holds what this diff showed.
+   */
+  const lineStaging = $derived.by((): LineStaging | null => {
+    const s = sel
+    if (!s || !repoCaps(repo).lineStaging) return null
+    const f = (s.staged ? staged : unstaged).find((x) => x.path === s.path)
+    if (!f || f.kind === 'conflicted' || f.kind === 'typechange') return null
+    // `actions` stays stable per file (a change rebuilds the diff editors); `unsure` flips on every
+    // status reload, so it only disables discard.
+    const actions: LineAction[] = s.staged ? ['unstage'] : ['stage', 'discard']
+    const disabled: LineAction[] = !s.staged && unsure ? ['discard'] : []
+    return { actions, disabled, busy, apply: applyLines }
+  })
+
+  async function applyLines(r: { action: LineAction; content: string; diff: FileDiff; count: number }) {
+    const id = repo.id
+    const gen = tabGeneration(id)
+    const path = r.diff.path
+    if (r.action === 'discard') {
+      if (unsure) return
+      const ok = await confirm({
+        title: t('changes.discardLinesTitle'),
+        message: tn('changes.discardLinesMessage', r.count, { path }),
+        okLabel: t('changes.discardLinesOk'),
+        danger: true,
+      })
+      if (!ok || !isCurrent(id, gen)) return
+    }
+    // The side being rewritten must still hold exactly what the diff showed.
+    const title = r.action === 'stage' ? t(L.stageFailed) : r.action === 'unstage' ? t(L.unstageFailed) : t('changes.discardFailed')
+    await run('lines', title, () =>
+      r.action === 'discard'
+        ? api.discardLines(id, path, r.diff.new ?? '', r.content)
+        : api.stageLines(id, path, r.action === 'stage' ? (r.diff.old ?? '') : (r.diff.new ?? ''), r.content),
+    )
+  }
+
   // Discard is offered only while the shown status is known to be fresh; nothing while busy.
   const unstagedMenu = (fs: FileChange[]) => [
     ...(busy ? [] : [{ label: t(L.stage), run: () => stage(fs) }]),
@@ -367,7 +409,7 @@
       {#if diffError && sel}
         <DiffError path={sel.path} error={diffError.error} retrying={diffLoading} onretry={() => diffRetry++} />
       {:else}
-        <DiffView {diff} loading={diffLoading} />
+        <DiffView {diff} loading={diffLoading} lines={lineStaging} />
       {/if}
     {/snippet}
   </SplitPane>

@@ -64,6 +64,13 @@ export const api = {
    */
   discardChecked: (id: string, generation: number, changes: FileChange[], fingerprints: Record<string, string>) =>
     App.DiscardChecked(id, generation, changes as any, fingerprints),
+  /**
+   * Hunk/line staging (Git): write `content` as the file's index content (stage or unstage
+   * lines) unless the index no longer holds `expectedIndex` (content_changed; nothing written).
+   */
+  stageLines: (id: string, path: string, expectedIndex: string, content: string) => App.StageLines(id, path, expectedIndex, content),
+  /** Discard lines (Git): write `content` as the working file unless it no longer holds `expectedWorking` (content_changed). */
+  discardLines: (id: string, path: string, expectedWorking: string, content: string) => App.DiscardLines(id, path, expectedWorking, content),
   commit: (id: string, message: string, amend: boolean) => App.Commit(id, message, amend),
   headMessage: (id: string) => App.HeadMessage(id),
   /** `all`: every branch/tag/remote (Git graph); `search`/`searchKind`: filter (kind "message" | "author" | "hash" | "all"). */

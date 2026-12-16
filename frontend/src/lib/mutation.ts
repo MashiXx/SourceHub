@@ -1,10 +1,10 @@
-// One local mutation per repo at a time (stage/unstage/discard/commit/resolve/cleanup).
+// One local mutation per repo at a time (stage/unstage/discard/commit/resolve/cleanup/refs/lines).
 // Every entry point — row actions, header buttons, keyboard, context menus, command
 // registry/menu bar/shortcuts — reserves the repo synchronously before calling the
 // backend and releases it only after the follow-up status refresh finished, so repeated
 // clicks or keys while a slow action runs are refused instead of queued or overlapped.
 
-export type MutationKind = 'staging' | 'unstaging' | 'discarding' | 'committing' | 'resolving' | 'cleanup' | 'refs'
+export type MutationKind = 'staging' | 'unstaging' | 'discarding' | 'committing' | 'resolving' | 'cleanup' | 'refs' | 'lines'
 
 export interface Reservation {
   readonly repoId: string

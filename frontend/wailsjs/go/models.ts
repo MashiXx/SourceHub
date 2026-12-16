@@ -185,6 +185,7 @@ export namespace vcs {
 	    tags: boolean;
 	    cleanup: boolean;
 	    resolve: boolean;
+	    lineStaging: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Capabilities(source);
@@ -204,6 +205,7 @@ export namespace vcs {
 	        this.tags = source["tags"];
 	        this.cleanup = source["cleanup"];
 	        this.resolve = source["resolve"];
+	        this.lineStaging = source["lineStaging"];
 	    }
 	}
 	export class Commit {

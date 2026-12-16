@@ -66,6 +66,10 @@ export function DiscardChecked(arg1, arg2, arg3, arg4) {
   return window['go']['app']['App']['DiscardChecked'](arg1, arg2, arg3, arg4);
 }
 
+export function DiscardLines(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['DiscardLines'](arg1, arg2, arg3, arg4);
+}
+
 export function FileDiff(arg1, arg2) {
   return window['go']['app']['App']['FileDiff'](arg1, arg2);
 }
@@ -156,6 +160,10 @@ export function SettingsNotice() {
 
 export function Stage(arg1, arg2) {
   return window['go']['app']['App']['Stage'](arg1, arg2);
+}
+
+export function StageLines(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['StageLines'](arg1, arg2, arg3, arg4);
 }
 
 export function StartFetch(arg1) {

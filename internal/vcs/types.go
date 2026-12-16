@@ -60,6 +60,8 @@ type Capabilities struct {
 	Tags    bool `json:"tags"`
 	Cleanup bool `json:"cleanup"` // implements Cleaner
 	Resolve bool `json:"resolve"` // implements Resolver
+	// LineStaging: LineStager (stage/unstage/discard single hunks and lines).
+	LineStaging bool `json:"lineStaging"`
 }
 
 // Resolver marks conflicted paths as resolved (SVN: keep the working file).

@@ -36,6 +36,8 @@ export function Discard(arg1:string,arg2:Array<vcs.FileChange>):Promise<void>;
 
 export function DiscardChecked(arg1:string,arg2:number,arg3:Array<vcs.FileChange>,arg4:Record<string, string>):Promise<void>;
 
+export function DiscardLines(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
 export function FileDiff(arg1:string,arg2:vcs.DiffRequest):Promise<vcs.FileDiff>;
 
 export function Fingerprints(arg1:string,arg2:Array<string>):Promise<Record<string, string>>;
@@ -81,6 +83,8 @@ export function SetUpstream(arg1:string,arg2:string,arg3:string):Promise<void>;
 export function SettingsNotice():Promise<app.SettingsNotice>;
 
 export function Stage(arg1:string,arg2:Array<string>):Promise<void>;
+
+export function StageLines(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
 export function StartFetch(arg1:string):Promise<string>;
 

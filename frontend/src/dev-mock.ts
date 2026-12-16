@@ -8,14 +8,14 @@
 // window.__mock.diffFail is true), ?discardchanged (DiscardChecked fails with changed_since_confirm),
 // ?oldsvn (svn 1.9: password on the command line), ?watchdegraded (first tab: linked git dir not watched),
 // ?watchstatusfail (WatchStatus itself fails), ?signindelay=<ms> (SetCredentials latency),
-// ?dirtycheckout (CheckoutBranch fails with checkout_would_overwrite), ?corruptsettings (startup notice: settings moved to a backup), ?commitneedschildren (SVN commit needs unmarked rows).
+// ?linechanged (StageLines/DiscardLines fail with content_changed), ?dirtycheckout (CheckoutBranch fails with checkout_would_overwrite), ?corruptsettings (startup notice: settings moved to a backup), ?commitneedschildren (SVN commit needs unmarked rows).
 // Errors follow the backend contract: known errors are JSON {"code","params","detail"} (internal/apperr).
 import { mockDiffs } from './dev-mock-data'
 
 const q = new URLSearchParams(location.search)
 const now = Math.floor(Date.now() / 1000)
-const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false }
-const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true }
+const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false, lineStaging: true }
+const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false }
 const SVN_ID = 'd:/work/legacy-svn'
 
 const repos: Record<string, any> = {
@@ -69,7 +69,7 @@ const branches: Record<string, any[]> = {
 }
 
 // Test hooks (e2e): toggled/read from the page.
-const mock = { tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[] }
+const mock = { tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[] }
 ;(window as any).__mock = mock
 
 let theme = q.get('theme') || 'system'
@@ -273,6 +273,29 @@ const App = {
     mock.discardCalls++
     if (gens[id] !== generation) return reject('stale_repo')
     if (q.has('discardchanged')) return reject('changed_since_confirm', { paths: changes.map((c) => c.path) })
+    changed(id, false)
+    return delay(undefined)
+  },
+  // Hunk/line staging: the mock diff of a path is its unstaged view (old = index, new = working file)
+  // unless the path is listed as staged (old = HEAD, new = index). ?linechanged: always content_changed.
+  StageLines: (id: string, path: string, expected: string, content: string) => {
+    mock.lineCalls.push({ kind: 'index', id, path, expected, content })
+    const d = mockDiffs[path]
+    const stagedView = !!statuses[id]?.staged?.some((f: { path: string }) => f.path === path)
+    const cur = d ? (stagedView ? d.new : d.old) : ''
+    if (q.has('linechanged') || cur !== expected) return reject('content_changed', { path })
+    if (d) {
+      if (stagedView) d.new = content
+      else d.old = content
+    }
+    changed(id, false)
+    return delay(undefined)
+  },
+  DiscardLines: (id: string, path: string, expected: string, content: string) => {
+    mock.lineCalls.push({ kind: 'working', id, path, expected, content })
+    const d = mockDiffs[path]
+    if (q.has('linechanged') || (d?.new ?? '') !== expected) return reject('content_changed', { path })
+    if (d) d.new = content
     changed(id, false)
     return delay(undefined)
   },

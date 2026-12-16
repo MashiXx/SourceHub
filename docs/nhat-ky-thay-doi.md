@@ -140,3 +140,52 @@ Toàn bộ cổng kiểm tra qua: `go build/vet/test`, `svelte-check` 0 lỗi/0 
 - Hơn 12 làn: hàm `visibleLane` dồn các làn vượt giới hạn vào cột cuối nên nút và đường không bị vẽ ra ngoài SVG (có test).
 - `extendGraph` giờ so sánh toàn bộ hash đã lưu thay vì chỉ đầu/cuối; có test cho trường hợp đổi ở giữa (rebase giữ nguyên đầu và cuối).
 - SVN: **`svn log -l` đếm số revision đã quét, không phải số kết quả khớp** (test mới bắt được: trang đầu chỉ có 2/3 kết quả). Đã bỏ `-l`; quét lịch sử từ mới đến cũ theo từng cửa sổ 2000 revision cho đến khi đủ `skip+limit` kết quả. **Lý do:** vẫn lọc trên máy chủ và không tải toàn bộ lịch sử khi chỉ cần trang đầu. Test `TestLogSearchPagingCountsMatches` (12 revision, cách một khớp một, cửa sổ nhỏ để chia nhiều cửa sổ) kiểm tra các trang ghép lại đúng.
+
+### Task 3 — Stage / unstage / hủy từng khối (hunk) và từng dòng (Git)
+
+- Trong diff của màn Thay đổi (chỉ diff "chưa stage" và "đã stage" của Git; không áp dụng cho diff commit trong Lịch sử, tệp nhị phân, tệp quá lớn, SVN): mỗi khối thay đổi có thanh tiêu đề `@@ -a,b +c,d @@`, rê chuột vào hiện nút **Stage hunk / Discard hunk…** (diff chưa stage) hoặc **Unstage hunk** (diff đã stage). Hoạt động ở cả chế độ Hai bên và Một cột.
+- Lề trái có ô chọn trên mỗi dòng thay đổi: bấm để chọn, Shift+bấm chọn một đoạn, kéo để chọn nhiều dòng; dòng được chọn tô màu nhấn. Thanh "N dòng đã chọn" hiện nút **Stage dòng / Hủy dòng… / Bỏ stage dòng / Bỏ chọn**.
+- Phím (khi focus trong diff): `S` stage, `U` bỏ stage, `Delete` hủy (có hộp xác nhận), `Esc` bỏ chọn, `]` / `[` chọn khối kế tiếp / trước.
+- Backend: interface tùy chọn `vcs.LineStager` (`SetIndexContent`, `SetWorkingContent`) trong `internal/vcs/ext.go`, cờ `Capabilities.LineStaging` (Git `true`, SVN `false`), cài đặt ở `internal/vcs/git/index.go`; binding `App.StageLines`, `App.DiscardLines` (`internal/app/lines.go`).
+- Frontend: `components/line-select.ts` (tính khối, đánh số dòng chọn, dựng nội dung mới), `components/diff-select.ts` (extension CodeMirror: lề chọn, tô dòng, tiêu đề khối), nối vào `DiffView.svelte` và `LocalChanges.svelte`; loại mutation mới `lines` ("Đang cập nhật dòng…").
+- Mã lỗi mới: `content_changed` ("'{path}' đã thay đổi kể từ lúc bạn chọn dòng — hãy xem lại") và `line_staging_unsupported` (tệp xung đột, liên kết, không phải UTF-8).
+
+**Quyết định:** frontend dựng **toàn bộ nội dung mới** của phía bị ghi (index hoặc tệp làm việc) từ hai phía diff đang hiển thị, backend chỉ ghi — không tạo patch rồi `git apply` — **Lý do:** theo brief; tránh tính toán ngữ cảnh patch dễ vỡ (CRLF, thiếu newline cuối tệp, khối sát nhau). Stage = phía cũ (index) + các thay đổi được chọn; Unstage = phía mới (index) bỏ các thay đổi được chọn (ra HEAD); Discard = tệp làm việc bỏ các thay đổi được chọn.
+
+**Quyết định:** mọi thao tác ghi đều kèm nội dung "kỳ vọng" (đúng chuỗi diff đã hiển thị); backend đọc lại phía bị ghi **trong cùng một job của hàng đợi ghi** và từ chối với `content_changed` nếu khác — **Lý do:** an toàn dữ liệu: một view cũ không bao giờ được ghi đè nội dung index/tệp mới hơn. Index được đọc giống hệt `FileDiff` (`cat-file --filters`, có fallback blob thô) nên so sánh khớp tuyệt đối.
+
+**Quyết định:** Stage chỉ kiểm tra index (không kiểm tra tệp làm việc) — **Lý do:** đúng giao diện brief (`expectedIndex`); nếu tệp làm việc đổi sau khi xem, index nhận đúng các dòng người dùng đã thấy và đã chọn, không mất dữ liệu nào (index không bị ghi đè vì đã kiểm tra). Discard thì ghi tệp làm việc nên kiểm tra tệp làm việc.
+
+**Quyết định:** ghi index bằng `git hash-object -w --path=<p> --stdin` + `git update-index --add --cacheinfo <mode> <oid> <p>` — **Lý do:** `--path` áp dụng bộ lọc clean (core.autocrlf, .gitattributes): nội dung ở dạng tệp làm việc (CRLF) vào index thành LF, có test `TestSetIndexContentRespectsAutocrlf` (đọc lại từ view đã stage vẫn ở dạng CRLF nên thao tác tiếp theo không bị coi là cũ).
+
+**Quyết định:** chế độ tệp (mode): giữ mode của mục index hiện có; nếu không có thì lấy mode trong HEAD (trường hợp bỏ stage một phần của tệp đã stage-xóa); nếu vẫn không có thì 100755 khi tệp làm việc có bit thực thi (không phải Windows), ngược lại 100644. Symlink (120000) và submodule (160000) bị từ chối — **Lý do:** stage một phần không được làm mất bit thực thi; diff của symlink hiển thị nội dung tệp đích nên ghi theo dòng sẽ sai.
+
+**Quyết định:** tệp chưa theo dõi được stage một phần bằng `update-index --add` (tệp thành "Added" trong index, phần còn lại vẫn "chưa stage"); mục intent-to-add (`git add -N`) được thay bằng nội dung thật. Khi bỏ stage hết dòng của một tệp mà HEAD không có (nội dung index thành rỗng) thì **xóa mục khỏi index** (`update-index --force-remove`) thay vì để một tệp rỗng ở trạng thái Added — **Lý do:** giống `git reset -p` với tệp mới; tệp làm việc không bị đụng tới (có test). Hệ quả phụ: stage "xóa mọi dòng" của một tệp mới đã stage (không có trong HEAD) cũng đưa nó về chưa theo dõi thay vì "tệp rỗng đã stage" — không mất dữ liệu, ghi nhận như giới hạn nhỏ.
+
+**Quyết định:** hủy dòng ghi tệp làm việc qua tệp tạm cùng thư mục (`.<tên>.sourcehub-*`), đặt lại quyền gốc rồi `rename` đè lên; kiểm tra nội dung **hai lần** (trước khi ghi tệp tạm và ngay trước rename) — **Lý do:** không bao giờ để lại tệp ghi dở; thu hẹp khoảng hở với trình soạn thảo bên ngoài (không thể đóng hoàn toàn — cùng giới hạn với `DiscardChecked`). Tệp đang bị xóa trong thư mục làm việc (kỳ vọng "") được tạo lại với mode của index.
+
+**Quyết định:** từ chối (`line_staging_unsupported`) khi nội dung hiện tại không phải UTF-8 hợp lệ — **Lý do:** Wails chuyển chuỗi qua JSON, byte không hợp lệ thành U+FFFD; nội dung dựng lại sẽ hỏng mã hóa. Kiểm tra này cho thông báo rõ ràng thay vì `content_changed` khó hiểu. Tệp xung đột (có stage 1–3) cũng bị từ chối; giao diện không bật chọn dòng cho tệp `conflicted`/`typechange`.
+
+**Quyết định:** khối được tính bằng chính `lineRegions` của `line-diff.ts` trên các dòng đã chuẩn hóa EOL (giống hệt cái DiffView hiển thị), còn nội dung dựng lại từ **dòng thô** (giữ nguyên `\r\n`/`\n` của từng dòng) — **Lý do:** số dòng trong editor khớp 1:1 với dòng trong khối; CRLF được giữ chính xác. Dòng không đổi lấy từ phía đang bị ghi (index khi stage, phía mới khi unstage/hủy) nên khác biệt chỉ-EOL (vô hình trong view) không bao giờ bị áp dụng ngầm. Dòng cuối không có newline mà không còn đứng cuối sẽ được thêm kiểu xuống dòng của tệp.
+
+**Quyết định:** chỉ cho chọn dòng khi diff hiển thị là diff chính xác (không phải "diff đơn giản hóa"), văn bản không chứa `\r` đơn lẻ, và việc tính khối xong trong 200 ms — **Lý do:** CodeMirror coi `\r` đơn là xuống dòng còn bộ tách dòng thô thì không, số dòng sẽ lệch; diff thô (coarse) không có khối thật; giới hạn thời gian giữ UI không bị treo với tệp gần 2 MB (khi đó chỉ không hiện tính năng chọn dòng).
+
+**Quyết định:** dòng bị xóa trong chế độ Một cột được xác định qua **tài liệu gốc** (`chunk.fromA` + vị trí hàng trong widget xóa), không dựa vào cách CodeMirror gom chunk — **Lý do:** CodeMirror có thể gộp hai khối cách nhau một dòng trống; ánh xạ theo số dòng gốc bảo đảm không bao giờ chọn nhầm dòng (tệ nhất là một hàng không chọn được).
+
+**Quyết định:** nút trên tiêu đề khối có `tabindex=-1`; người dùng bàn phím dùng `]` / `[` để chọn cả khối rồi `S` / `U` / `Delete` (khai báo qua `aria-keyshortcuts` trên vùng nội dung diff) — **Lý do:** mỗi khối 1–2 điểm Tab sẽ chôn phần còn lại của cửa sổ sau hàng chục điểm dừng (test a11y "thứ tự Tab, không bẫy" bắt được lỗi này). Chọn từng dòng riêng lẻ bằng bàn phím chưa hỗ trợ.
+
+**Quyết định:** danh sách thao tác (`actions`) truyền vào DiffView giữ cố định theo tệp; trạng thái tạm (đang bận, "hủy" bị tắt khi trạng thái repo chưa chắc chắn) truyền riêng (`busy`, `disabled`) và chỉ đổi CSS/nút — **Lý do:** `statusUnsure` bật/tắt mỗi lần làm mới; nếu nằm trong `actions` thì editor bị dựng lại liên tục (mất vị trí cuộn, mất lựa chọn).
+
+**Quyết định:** lựa chọn dòng bị xóa khi đối tượng diff đổi (tệp khác hoặc nội dung đổi sau khi làm mới); giữ nguyên khi chỉ đổi chế độ hiển thị — **Lý do:** id dòng chọn chỉ có nghĩa với đúng hai phía diff đã dùng để tính khối.
+
+**Quyết định:** hủy khối cũng hỏi xác nhận như hủy dòng — **Lý do:** đều ghi đè tệp làm việc, không hoàn tác được.
+
+**Kết quả kiểm tra:**
+- Go (RED trước — biên dịch lỗi vì chưa có `SetIndexContent`/`LineStager`, rồi GREEN): `TestSetIndexContentStagesPartial`, `TestSetIndexContentRejectsStale`, `TestSetIndexContentRespectsAutocrlf`, `TestSetIndexContentNewFile`, `TestSetIndexContentIntentToAdd`, `TestSetIndexContentKeepsExecutableMode`, `TestSetIndexContentStagedDeletionTakesHeadMode` (RED: mode 100644 → sửa → GREEN), `TestSetIndexContentRefusesConflict`, `TestSetWorkingContentDiscardsLines`, `TestSetWorkingContentRejectsStale`, `TestSetWorkingContentKeepsMode` (bỏ qua trên Windows), `TestSetWorkingContentRestoresDeletedFile`, `TestLineStagingRefusesNonUTF8`, `TestLineStagingRejectsBadPath`; app: `TestLineStagingUnsupported`, `TestLineStagingCallsRepoAndEmitsChanged`; SVN báo `LineStaging=false`.
+- Vitest `line-select.test.ts` (22 test): stage một khối trong hai, stage một dòng thêm, stage một dòng xóa, unstage đảo ngược, hủy, các trường hợp thiếu newline cuối, CRLF, khác biệt chỉ-EOL, `\r` đơn lẻ, giới hạn ngân sách, và 400 cặp ngẫu nhiên có seed (chọn tất cả/không gì/phần bù).
+- E2E mới `e2e/lines.spec.ts` (7 test): stage khối (kiểm tra đúng nội dung gửi đi), chọn bằng lề + Shift + `S` + `Esc`, bàn phím `]` + `S`, hủy dòng có xác nhận và báo `content_changed`, diff đã stage chỉ có Unstage, chế độ Một cột chọn dòng bị xóa, SVN không có tính năng.
+- Cổng kiểm tra: `go build/vet/test ./...` qua; `svelte-check` 0 lỗi; 290 unit test; e2e 76/76 (không tính perf).
+
+**Ghi chú ảnh mẫu:** `changes-diff-dark.png` và `changes-diff-light.png` cập nhật có chủ đích (thêm tiêu đề khối và cột ô chọn); đã xem ảnh thực tế trước khi cập nhật.
+
+**Chưa kiểm chứng:** chưa chạy trong cửa sổ Wails thật (chỉ dev-mock + test Go với git thật); bảo toàn mode khi hủy dòng chỉ được test trên Unix (bỏ qua trên Windows); tệp làm việc chỉ-đọc trên Windows (rename đè có thể bị từ chối — sẽ báo lỗi, không mất dữ liệu); `.gitattributes` có `working-tree-encoding` (UTF-16…) chưa thử.

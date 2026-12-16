@@ -26,6 +26,8 @@ export const errorMessages: { vi: Record<string, string>; en: Record<string, str
     'err.stale_repo': 'Repo đã được đóng hoặc mở lại — thao tác này thuộc phiên trước nên đã bị bỏ qua',
     'err.changed_since_confirm': 'Tệp đã thay đổi kể từ lúc bạn xác nhận — hãy xem lại',
     'err.fingerprint_failed': 'Không đọc được tệp để kiểm tra: {path}',
+    'err.content_changed': "'{path}' đã thay đổi kể từ lúc bạn chọn dòng — hãy xem lại",
+    'err.line_staging_unsupported': "Không thể chọn từng dòng của '{path}' (tệp xung đột, liên kết hoặc không phải UTF-8) — hãy thao tác cả tệp",
 
     // process execution
     'err.repo_closed': 'Repo đã đóng',
@@ -107,6 +109,8 @@ export const errorMessages: { vi: Record<string, string>; en: Record<string, str
     'err.stale_repo': 'The repository was closed or reopened — this action belonged to the earlier session and was ignored',
     'err.changed_since_confirm': 'Files changed since you confirmed — review again',
     'err.fingerprint_failed': "Couldn't read a file to check it: {path}",
+    'err.content_changed': "'{path}' changed since you selected lines — review again",
+    'err.line_staging_unsupported': "Can't pick single lines of '{path}' (conflicted, a link, or not UTF-8) — act on the whole file",
 
     // process execution
     'err.repo_closed': 'Repository was closed',

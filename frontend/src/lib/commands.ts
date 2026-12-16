@@ -6,7 +6,7 @@ import { api, errText } from './api'
 import { dialog } from './dialogs.svelte'
 import { diffMode, setDiffMode } from './diff-mode.svelte'
 import { i18n, t, type Lang } from './i18n/index.svelte'
-import { activeRepo, applyTheme, closeTab, opName, openFolderDialog, refresh, refreshAll, setLanguage, startOp, ui } from './state.svelte'
+import { activeRepo, applyTheme, closeTab, isCurrent, opName, openFolderDialog, refreshAll, runMutation, setLanguage, startOp, tabGeneration, ui } from './state.svelte'
 import { pullMode } from './pull-mode.svelte'
 import { toast } from './toast.svelte'
 import { hasPullModes, repoCaps, vcsLabels } from './vcs-ui'
@@ -37,6 +37,7 @@ export const host = {
   showShortcuts: () => {},
   showAbout: () => {},
   showCheckout: () => {},
+  showActivity: () => {},
   /** True while one of the app's own modal dialogs (shortcuts/about) is open. */
   modalOpen: () => false,
   maximised: false,
@@ -131,8 +132,8 @@ const idle = () => {
   const id = repoId()
   return !!id && !ui.ops[id]
 }
-/** Mark/unmark (stage/unstage) waits while a commit of the repo runs. */
-const notCommitting = () => !ui.committing[repoId() ?? '']
+/** Local mutations (stage/unstage/commit/discard/cleanup/…) run one at a time per repo. */
+const noMutation = () => !ui.mutation[repoId() ?? '']
 /** Capabilities of the active repo (git defaults when none is open). */
 const caps = () => repoCaps(activeRepo())
 const labels = () => vcsLabels(activeRepo())
@@ -158,17 +159,19 @@ async function op(kind: 'fetch' | 'pull' | 'push') {
 async function stageAll(stage: boolean) {
   const id = repoId()
   const s = id ? ui.status[id] : undefined
-  if (!id || !s || ui.committing[id]) return
+  if (!id || !s) return
   const paths = (stage ? s.unstaged : s.staged)?.map((f) => f.path) ?? []
   if (!paths.length) return
-  try {
-    await (stage ? api.stage(id, paths) : api.unstage(id, paths))
-  } catch (e) {
-    const l = labels()
-    toast('error', t(stage ? l.stageFailed : l.unstageFailed), errText(e))
-  } finally {
-    await refresh(id)
-  }
+  const gen = tabGeneration(id)
+  const l = labels()
+  // Shares the repo's one mutation slot with the view's buttons/rows (repeats are refused).
+  await runMutation(id, stage ? 'staging' : 'unstaging', async () => {
+    try {
+      await (stage ? api.stage(id, paths) : api.unstage(id, paths))
+    } catch (e) {
+      if (isCurrent(id, gen)) toast('error', t(stage ? l.stageFailed : l.unstageFailed), errText(e))
+    }
+  })
 }
 
 async function focusCommit() {
@@ -185,14 +188,17 @@ async function focusCommit() {
 async function cleanup() {
   const id = repoId()
   if (!id) return
-  try {
-    await api.cleanup(id)
-    toast('success', t('menu.toast.cleanedUp'))
-  } catch (e) {
-    toast('error', t('menu.err.cleanup'), errText(e))
-  } finally {
-    await refreshAll(id)
-  }
+  const gen = tabGeneration(id)
+  await runMutation(id, 'cleanup', async () => {
+    try {
+      await api.cleanup(id)
+      if (isCurrent(id, gen)) toast('success', t('menu.toast.cleanedUp'))
+    } catch (e) {
+      if (isCurrent(id, gen)) toast('error', t('menu.err.cleanup'), errText(e))
+    } finally {
+      if (isCurrent(id, gen)) refreshAll(id) // runMutation awaits the status refresh itself
+    }
+  })
 }
 
 function isEditable(el: Element | null): el is HTMLElement {
@@ -244,7 +250,7 @@ async function repoAction(kind: 'explorer' | 'terminal' | 'copy') {
 
 function setThemeCmd(th: 'system' | 'dark' | 'light') {
   applyTheme(th)
-  api.setTheme(th).catch((e) => console.warn('setTheme failed', errText(e)))
+  api.setTheme(th).catch((e) => toast('error', t('theme.saveFailed'), errText(e)))
 }
 
 // ---------------------------------------------------------------- registry
@@ -289,13 +295,13 @@ export const commands: Command[] = [
     label: () => (hasPullModes(activeRepo()) ? `${t(labels().cmdPull)} (${pullMode.value})` : t(labels().cmdPull)),
   },
   { id: 'repo.push', group: 'repo', labelKey: 'cmd.repo.push', shortcut: 'Ctrl+Shift+K', enabled: () => idle() && caps().push, run: () => op('push') },
-  { id: 'repo.stageAll', group: 'repo', labelKey: 'cmd.repo.stageAll', label: () => t(labels().cmdStageAll), shortcut: 'Ctrl+Shift+S', enabled: () => idle() && notCommitting() && caps().staging && !!ui.status[repoId()!]?.unstaged?.length, run: () => stageAll(true) },
-  { id: 'repo.unstageAll', group: 'repo', labelKey: 'cmd.repo.unstageAll', label: () => t(labels().cmdUnstageAll), shortcut: 'Ctrl+Shift+U', enabled: () => idle() && notCommitting() && caps().staging && !!ui.status[repoId()!]?.staged?.length, run: () => stageAll(false) },
+  { id: 'repo.stageAll', group: 'repo', labelKey: 'cmd.repo.stageAll', label: () => t(labels().cmdStageAll), shortcut: 'Ctrl+Shift+S', enabled: () => idle() && noMutation() && caps().staging && !!ui.status[repoId()!]?.unstaged?.length, run: () => stageAll(true) },
+  { id: 'repo.unstageAll', group: 'repo', labelKey: 'cmd.repo.unstageAll', label: () => t(labels().cmdUnstageAll), shortcut: 'Ctrl+Shift+U', enabled: () => idle() && noMutation() && caps().staging && !!ui.status[repoId()!]?.staged?.length, run: () => stageAll(false) },
   { id: 'repo.commit', group: 'repo', labelKey: 'cmd.repo.commit', shortcut: 'Ctrl+Shift+C', enabled: idle, run: focusCommit },
   { id: 'repo.explorer', group: 'repo', labelKey: 'cmd.repo.explorer', shortcut: 'Ctrl+Shift+E', enabled: hasRepo, run: () => repoAction('explorer') },
   { id: 'repo.terminal', group: 'repo', labelKey: 'cmd.repo.terminal', shortcut: 'Ctrl+`', enabled: hasRepo, run: () => repoAction('terminal') },
   { id: 'repo.copyPath', group: 'repo', labelKey: 'cmd.repo.copyPath', enabled: hasRepo, run: () => repoAction('copy') },
-  { id: 'repo.cleanup', group: 'repo', labelKey: 'cmd.repo.cleanup', enabled: () => idle() && caps().cleanup, run: cleanup },
+  { id: 'repo.cleanup', group: 'repo', labelKey: 'cmd.repo.cleanup', enabled: () => idle() && noMutation() && caps().cleanup, run: cleanup },
 
   // Window
   { id: 'window.nextTab', group: 'window', labelKey: 'cmd.window.nextTab', shortcut: 'Ctrl+Tab', enabled: () => ui.tabs.length > 1, run: () => cycleTab(1) },
@@ -306,6 +312,7 @@ export const commands: Command[] = [
   // Help
   { id: 'help.shortcuts', group: 'help', labelKey: 'cmd.help.shortcuts', shortcut: 'Ctrl+/', run: () => host.showShortcuts() },
   { id: 'help.docs', group: 'help', labelKey: 'cmd.help.docs', run: () => api.openURL('https://git-scm.com/doc') },
+  { id: 'help.activity', group: 'help', labelKey: 'cmd.help.activity', run: () => host.showActivity() },
   { id: 'help.about', group: 'help', labelKey: 'cmd.help.about', run: () => host.showAbout() },
 ]
 
@@ -397,7 +404,7 @@ export const menus: MenuDef[] = [
   },
   {
     id: 'help', labelKey: 'menu.help', accessKey: 'h',
-    items: () => [c('help.shortcuts'), c('help.docs'), sep, c('help.about')],
+    items: () => [c('help.shortcuts'), c('help.docs'), c('help.activity'), sep, c('help.about')],
   },
 ]
 

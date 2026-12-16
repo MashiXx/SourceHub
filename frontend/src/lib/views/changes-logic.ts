@@ -51,3 +51,31 @@ export function commitProblemPath(code: string | undefined, params: Record<strin
   const want = norm(p)
   return files.find((f) => norm(f.path) === want)?.path ?? null
 }
+
+/**
+ * Discard revalidation against a freshly loaded unstaged list: each selected change must
+ * still be listed with the same kind and rename source. Returns the fresh entries to
+ * discard and the paths that no longer match (the user must review again).
+ */
+export function revalidateDiscard(selected: FileChange[], fresh: FileChange[]): { changes: FileChange[]; gone: string[] } {
+  const byPath = new Map(fresh.map((f) => [f.path, f]))
+  const changes: FileChange[] = []
+  const gone: string[] = []
+  for (const s of selected) {
+    const f = byPath.get(s.path)
+    if (f && f.kind === s.kind && (f.oldPath || '') === (s.oldPath || '')) changes.push(f)
+    else gone.push(s.path)
+  }
+  return { changes, gone }
+}
+
+/** Paths whose identity the discard confirmation pins: each path plus its rename source. */
+export function discardPaths(changes: FileChange[]): string[] {
+  return [...new Set(changes.flatMap((c) => (c.oldPath ? [c.path, c.oldPath] : [c.path])))]
+}
+
+/** Short "a, b, c (+N)" list of paths for a notification. */
+export function pathSummary(paths: string[], max = 3): string {
+  const head = paths.slice(0, max).join(', ')
+  return paths.length > max ? `${head} (+${paths.length - max})` : head
+}

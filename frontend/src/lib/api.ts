@@ -23,12 +23,15 @@ export interface OpDone { opId: string; repoId: string; kind: OpKind; error: str
 export interface RepoChanged { repoId: string; refs: boolean }
 /** The repo's file watcher failed to start or stopped: auto-refresh is unavailable. */
 export interface WatchError { repoId: string; error: string }
+/** Saving settings failed in the background (opening/closing a tab). */
+export interface SettingsError { error: string }
 
 export interface EventPayloads {
   'op:progress': OpProgress
   'op:done': OpDone
   'repo:changed': RepoChanged
   'watch:error': WatchError
+  'settings:error': SettingsError
 }
 export type EventName = keyof EventPayloads
 
@@ -41,6 +44,8 @@ export const api = {
   /** Stored watcher failure of an open repo (structured JSON) or "" while auto-refresh works. */
   watchStatus: (id: string) => App.WatchStatus(id),
   restoreTabs: () => App.RestoreTabs(),
+  /** Once per run: a corrupt settings file was moved to a backup, or the file was unreadable. */
+  settingsNotice: () => App.SettingsNotice(),
   recentRepos: () => App.RecentRepos(),
   getSettings: () => App.GetSettings(),
   setTheme: (t: 'system' | 'dark' | 'light') => App.SetTheme(t),
@@ -51,6 +56,14 @@ export const api = {
   stage: (id: string, paths: string[]) => App.Stage(id, paths),
   unstage: (id: string, paths: string[]) => App.Unstage(id, paths),
   discard: (id: string, changes: FileChange[]) => App.Discard(id, changes as any),
+  /** Per-path identity (size/mtime/content hash) for the discard confirmation. */
+  fingerprints: (id: string, paths: string[]) => App.Fingerprints(id, paths) as Promise<Record<string, string>>,
+  /**
+   * Discard only if the repo instance (generation) is unchanged and no file changed since
+   * `fingerprints` were taken (else stale_repo / changed_since_confirm; nothing discarded).
+   */
+  discardChecked: (id: string, generation: number, changes: FileChange[], fingerprints: Record<string, string>) =>
+    App.DiscardChecked(id, generation, changes as any, fingerprints),
   commit: (id: string, message: string, amend: boolean) => App.Commit(id, message, amend),
   headMessage: (id: string) => App.HeadMessage(id),
   log: (id: string, skip: number, limit: number) => App.Log(id, { skip, limit } as any),
@@ -67,7 +80,9 @@ export const api = {
   resolve: (id: string, paths: string[]) => App.Resolve(id, paths),
   cleanup: (id: string) => App.Cleanup(id),
   /** Credentials are passed straight to the backend; never store or log them here. */
-  setCredentials: (id: string, user: string, pass: string) => App.SetCredentials(id, user, pass),
+  setCredentials: (id: string, generation: number, user: string, pass: string) => App.SetCredentials(id, generation, user, pass),
+  /** viaStdin false: the repo's svn (< 1.10) gets the password on its command line. */
+  credentialInfo: (id: string) => App.CredentialInfo(id),
   /** Synchronous checkout (may take long); the backend opens the repo when done. */
   checkout: (url: string, dir: string, user: string, pass: string) => App.Checkout(url, dir, user, pass),
   cancelCheckout: () => App.CancelCheckout(),

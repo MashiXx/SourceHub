@@ -22,6 +22,10 @@ export const errorMessages: { vi: Record<string, string>; en: Record<string, str
     'err.open_explorer_failed': 'Không mở được trình quản lý tệp',
     'err.open_terminal_failed': 'Không mở được terminal',
     'err.watch_failed': 'Tự làm mới đã tắt — hãy dùng Làm mới',
+    'err.watch_degraded': 'Tự làm mới bị hạn chế: không theo dõi được thư mục git liên kết (worktree/submodule) — thay đổi nhánh/commit có thể không tự hiện, hãy dùng Làm mới',
+    'err.stale_repo': 'Repo đã được đóng hoặc mở lại — thao tác này thuộc phiên trước nên đã bị bỏ qua',
+    'err.changed_since_confirm': 'Tệp đã thay đổi kể từ lúc bạn xác nhận — hãy xem lại',
+    'err.fingerprint_failed': 'Không đọc được tệp để kiểm tra: {path}',
 
     // process execution
     'err.repo_closed': 'Repo đã đóng',
@@ -74,6 +78,8 @@ export const errorMessages: { vi: Record<string, string>; en: Record<string, str
       "Không thể commit thư mục '{path}': nó chứa liên kết (symlink/junction) hoặc repo lồng bên trong (.git/.svn). Hãy bỏ chọn thư mục này",
     'err.svn_commit_dir_too_large':
       "Không thể commit thư mục '{path}': có hơn {limit} tệp chưa được liệt kê. Hãy thêm nó bằng svn add trên dòng lệnh",
+    'err.svn_commit_needs_children':
+      "Không commit được đúng các mục đã chọn: '{path}' cần commit cùng {count} mục chưa chọn ({list}). Hãy chọn thêm các mục đó hoặc bỏ chọn '{path}'. Chưa có gì được commit",
   },
   en: {
     // app
@@ -93,6 +99,10 @@ export const errorMessages: { vi: Record<string, string>; en: Record<string, str
     'err.open_explorer_failed': "Couldn't open the file manager",
     'err.open_terminal_failed': "Couldn't open a terminal",
     'err.watch_failed': 'Auto-refresh unavailable — use Refresh',
+    'err.watch_degraded': "Auto-refresh limited: a linked git folder (worktree/submodule) can't be watched — branch/commit changes may not appear on their own; use Refresh",
+    'err.stale_repo': 'The repository was closed or reopened — this action belonged to the earlier session and was ignored',
+    'err.changed_since_confirm': 'Files changed since you confirmed — review again',
+    'err.fingerprint_failed': "Couldn't read a file to check it: {path}",
 
     // process execution
     'err.repo_closed': 'Repository was closed',
@@ -145,5 +155,7 @@ export const errorMessages: { vi: Record<string, string>; en: Record<string, str
       "Can't commit folder '{path}': it contains a link (symlink/junction) or a nested repository (.git/.svn). Unmark it",
     'err.svn_commit_dir_too_large':
       "Can't commit folder '{path}': it has more than {limit} files that were not listed. Add it with svn add on the command line",
+    'err.svn_commit_needs_children':
+      "Can't commit exactly the selected items: '{path}' must be committed together with {count} unselected item(s) ({list}). Select them too or unmark '{path}'. Nothing was committed",
   },
 }

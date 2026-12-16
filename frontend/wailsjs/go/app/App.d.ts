@@ -20,9 +20,15 @@ export function Commit(arg1:string,arg2:string,arg3:boolean):Promise<void>;
 
 export function CommitFiles(arg1:string,arg2:string):Promise<Array<vcs.FileChange>>;
 
+export function CredentialInfo(arg1:string):Promise<app.CredentialInfo>;
+
 export function Discard(arg1:string,arg2:Array<vcs.FileChange>):Promise<void>;
 
+export function DiscardChecked(arg1:string,arg2:number,arg3:Array<vcs.FileChange>,arg4:Record<string, string>):Promise<void>;
+
 export function FileDiff(arg1:string,arg2:vcs.DiffRequest):Promise<vcs.FileDiff>;
+
+export function Fingerprints(arg1:string,arg2:Array<string>):Promise<Record<string, string>>;
 
 export function GetSettings():Promise<settings.Settings>;
 
@@ -50,11 +56,13 @@ export function RestoreTabs():Promise<Array<app.RepoInfo>>;
 
 export function SVNInfo():Promise<app.GitInfo>;
 
-export function SetCredentials(arg1:string,arg2:string,arg3:string):Promise<void>;
+export function SetCredentials(arg1:string,arg2:number,arg3:string,arg4:string):Promise<void>;
 
 export function SetLanguage(arg1:string):Promise<void>;
 
 export function SetTheme(arg1:string):Promise<void>;
+
+export function SettingsNotice():Promise<app.SettingsNotice>;
 
 export function Stage(arg1:string,arg2:Array<string>):Promise<void>;
 

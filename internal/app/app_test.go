@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -217,7 +218,7 @@ func TestResolveUnsupportedOnGit(t *testing.T) {
 	if err := a.Resolve(info.ID, []string{"a"}); apperr.Code(err) != "unsupported" {
 		t.Fatalf("Resolve err = %v", err)
 	}
-	if err := a.SetCredentials(info.ID, "u", "p"); apperr.Code(err) != "unsupported" {
+	if err := a.SetCredentials(info.ID, info.Generation, "u", "p"); apperr.Code(err) != "unsupported" {
 		t.Fatalf("SetCredentials err = %v", err)
 	}
 }
@@ -491,7 +492,11 @@ func TestCorruptSettingsRecoverAndSave(t *testing.T) {
 	if err != nil || s.Theme != "dark" {
 		t.Fatalf("saved settings: %+v %v", s, err)
 	}
-	if b, err := os.ReadFile(path + ".bak"); err != nil || string(b) != "{oops" {
+	baks, _ := filepath.Glob(path + ".corrupt-*.bak")
+	if len(baks) != 1 {
+		t.Fatalf("backups: %v", baks)
+	}
+	if b, err := os.ReadFile(baks[0]); err != nil || string(b) != "{oops" {
 		t.Fatalf("backup: %q %v", b, err)
 	}
 }
@@ -569,9 +574,15 @@ func TestCorruptSettingsBackupFailureIsReadOnly(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{oops"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(path+".bak", "x"), 0o755); err != nil {
+	if runtime.GOOS != "windows" {
+		t.Skip("relies on Windows refusing to rename an open file")
+	}
+	// An open handle (no FILE_SHARE_DELETE) makes moving the corrupt file aside fail.
+	h, err := os.Open(path)
+	if err != nil {
 		t.Fatal(err)
 	}
+	defer h.Close()
 	a := NewApp(path, nil)
 	a.watch = nil
 	if !a.settingsReadOnly {
@@ -671,9 +682,11 @@ func TestOpErrorWire(t *testing.T) {
 }
 
 func TestWatchErrorEmitted(t *testing.T) {
-	for name, fn := range map[string]func(ctx context.Context, root string, onChange func(bool)) error{
-		"error": func(ctx context.Context, root string, onChange func(bool)) error { return errors.New("boom") },
-		"panic": func(ctx context.Context, root string, onChange func(bool)) error { panic("kaput") },
+	for name, fn := range map[string]func(ctx context.Context, root string, onChange func(bool), _ func(error)) error{
+		"error": func(ctx context.Context, root string, onChange func(bool), _ func(error)) error {
+			return errors.New("boom")
+		},
+		"panic": func(ctx context.Context, root string, onChange func(bool), _ func(error)) error { panic("kaput") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, rec, _, _ := newTestApp(t)
@@ -693,7 +706,7 @@ func TestWatchErrorEmitted(t *testing.T) {
 
 func TestWatchChangeForwardsRefs(t *testing.T) {
 	a, rec, _, _ := newTestApp(t)
-	a.watch = func(ctx context.Context, root string, onChange func(bool)) error {
+	a.watch = func(ctx context.Context, root string, onChange func(bool), _ func(error)) error {
 		onChange(false)
 		onChange(true)
 		<-ctx.Done()
@@ -737,7 +750,7 @@ func TestBoundErrorsAreStructured(t *testing.T) {
 // frontend missed the watch:error event (it had not registered the tab yet).
 func TestWatchStatusImmediateFailure(t *testing.T) {
 	a, rec, _, _ := newTestApp(t)
-	a.watch = func(ctx context.Context, root string, onChange func(bool)) error {
+	a.watch = func(ctx context.Context, root string, onChange func(bool), _ func(error)) error {
 		return errors.New("instant failure")
 	}
 	dir := makeRepoDir(t, ".git")
@@ -762,7 +775,7 @@ func TestWatchStatusImmediateFailure(t *testing.T) {
 		t.Fatalf("after close WatchStatus = %q", ws)
 	}
 	started := make(chan struct{})
-	a.watch = func(ctx context.Context, root string, onChange func(bool)) error {
+	a.watch = func(ctx context.Context, root string, onChange func(bool), _ func(error)) error {
 		close(started)
 		<-ctx.Done()
 		return nil
@@ -784,7 +797,7 @@ func TestWatchStaleFailureIgnoredAfterReopen(t *testing.T) {
 	release := make(chan struct{})
 	first := true
 	var mu sync.Mutex
-	a.watch = func(ctx context.Context, root string, onChange func(bool)) error {
+	a.watch = func(ctx context.Context, root string, onChange func(bool), _ func(error)) error {
 		mu.Lock()
 		isFirst := first
 		first = false

@@ -7,6 +7,7 @@
   import { api } from '../api'
   import { editTarget, menus, rememberFocus, resolve, host, type MenuContext, type ResolvedItem } from '../commands'
   import { rovingStep } from '../a11y/roving'
+  import { focusAdjacent } from '../a11y/menu'
   import { dialog } from '../dialogs.svelte'
   import { t } from '../i18n/index.svelte'
   import { openPath } from '../state.svelte'
@@ -173,9 +174,13 @@
         if (D > 0) path = path.slice(0, D)
         else backToBar()
         break
-      case 'Tab':
-        close()
+      case 'Tab': {
+        // Leave the bar as if Tab / Shift+Tab had been pressed on it: the next / previous control
+        // in the window, not the element that had focus before the menu (that is Escape's job).
+        const moved = root ? focusAdjacent(root, e.shiftKey) : false
+        close(!moved)
         break
+      }
     }
   }
 

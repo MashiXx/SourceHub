@@ -36,6 +36,10 @@ var (
 	// A selected unversioned directory with more files than Status lists one
 	// by one (params {path, limit}).
 	ErrCommitDirTooLarge = apperr.New("svn_commit_dir_too_large")
+	// Committing exactly the selected rows would (or svn says it must) also
+	// commit other rows: params {path, children} — the selected directory or
+	// move, and every extra path the commit would need. Nothing is committed.
+	ErrCommitNeedsChildren = apperr.New("svn_commit_needs_children")
 )
 
 func pathErr(base *apperr.Error, path string) *apperr.Error {

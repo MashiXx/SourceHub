@@ -31,7 +31,7 @@
 </script>
 
 {#if op && progress}
-  <div class="flex h-7 shrink-0 items-center gap-2 border-b border-line bg-surface-0 px-3 text-[12px]" role="status">
+  <div class="flex h-8 shrink-0 items-center gap-2 bg-surface-0 px-3 text-[12px]" role="status">
     <LoaderCircle size={14} class="shrink-0 animate-spin text-accent" />
     <span class="shrink-0 font-medium text-fg">{t(vcsLabels(repo).running[op.kind])}</span>
     <span class="min-w-0 flex-1 truncate text-muted" title={progress.phase}>{progress.phase}</span>
@@ -42,7 +42,7 @@
         <div class="h-full rounded-full bg-accent transition-[width] duration-200" style="width:{progress.percent}%"></div>
       {/if}
     </div>
-    <span class="w-8 shrink-0 text-right font-mono text-[11px] text-muted tabular-nums">
+    <span class="w-8 shrink-0 text-right font-mono text-[12px] text-muted tabular-nums">
       {progress.percent === null ? '' : `${progress.percent}%`}
     </span>
     <button

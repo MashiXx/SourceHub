@@ -11,6 +11,7 @@
   import CommitDetail from './CommitDetail.svelte'
   import { historyPager } from './history-store.svelte'
   import { t, translateError } from '../i18n/index.svelte'
+  import { commitOptionId } from '../a11y/labels'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -96,7 +97,7 @@
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_interactive_supports_focus -->
     <div
       role="option"
-      id="commit-{repo.id.length}-{c.hash}"
+      id={commitOptionId(repo.id, c.hash)}
       aria-selected={sel}
       aria-posinset={i + 1}
       aria-setsize={commits.length}
@@ -132,7 +133,7 @@
 {#snippet listPane()}
   <div class="flex h-full flex-col bg-surface-1">
     <div
-      class="section-header grid h-[30px] shrink-0 items-center gap-3 border-b border-line bg-surface-2 px-3"
+      class="section-header grid h-8 shrink-0 items-center gap-3 border-b border-line bg-surface-2 px-3"
       style="grid-template-columns: minmax(0,1fr) 160px 104px 72px"
     >
       <div class="truncate">{t('history.subject')}</div>
@@ -175,12 +176,12 @@
         role="listbox"
         aria-label={t('history.aria')}
         aria-busy={loading}
-        aria-activedescendant={selectedIndex >= 0 ? `commit-${repo.id.length}-${selectedHash}` : undefined}
+        aria-activedescendant={selectedIndex >= 0 && selectedHash ? commitOptionId(repo.id, selectedHash) : undefined}
         onkeydown={onKey}
       >
         <VirtualList count={commits.length} rowHeight={28} row={commitRow} onEndReached={loadMore} scrollToIndex={selectedIndex} />
         {#if loading && commits.length}
-          <div class="pointer-events-none absolute right-3 bottom-2 rounded-md border border-line bg-surface-2 px-2 py-0.5 text-[11px] text-muted shadow-pop">
+          <div class="pointer-events-none absolute right-3 bottom-2 rounded-md border border-line bg-surface-2 px-2 py-0.5 text-[12px] text-muted shadow-pop">
             {t('history.loadingMore')}
           </div>
         {/if}
@@ -215,28 +216,30 @@
     align-items: center;
     gap: 3px;
     max-width: 180px;
-    height: 18px;
-    padding: 0 5px;
+    height: 20px;
+    padding: 0 6px;
     border: 1px solid var(--chip-border);
-    border-radius: 4px;
+    border-radius: 5px;
     background: var(--chip-bg);
-    font-size: var(--fs-label);
+    font-size: var(--fs-meta);
     font-weight: 500;
     line-height: 1;
+    color: var(--text);
   }
   .ref-head {
-    color: var(--accent);
     font-weight: 600;
-    background: var(--accent-soft);
-    border-color: transparent;
   }
-  .ref-branch {
+  .ref-head :global(svg) {
+    color: var(--accent);
+  }
+  /* Neutral chip text; the kind is carried by the icon color. */
+  .ref-branch :global(svg) {
     color: var(--added);
   }
-  .ref-remote {
+  .ref-remote :global(svg) {
     color: var(--renamed);
   }
-  .ref-tag {
+  .ref-tag :global(svg) {
     color: var(--modified);
   }
 </style>

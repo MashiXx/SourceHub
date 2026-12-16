@@ -2,16 +2,13 @@
 // CodeMirror's diffConfig.override is synchronous, so the editor is built only after the
 // result arrives, with an override that returns the precomputed changes (cachedOverride).
 import type { Change } from '@codemirror/merge'
-import { coarseDiff, computeDiff, fastDiff, toChanges, type DiffResult } from './line-diff'
+import { boundedSyncDiff, coarseDiff, isTrivialDiff, toChanges, type DiffResult } from './line-diff'
 import type { DiffRequestMsg, DiffResponseMsg } from './line-diff.worker'
 
 /** Time the worker may spend before falling back to a coarse block. */
 export const WORKER_BUDGET_MS = 1500
 /** Extra wait for the worker's answer (startup, transfer) before it is killed. */
 const WORKER_SLACK_MS = 1000
-/** Diffs of at most this many characters (a + b) are computed on the UI thread. */
-const SYNC_LIMIT = 40_000
-const SYNC_BUDGET_MS = 100
 
 /** CodeMirror documents use "\n" (its default line separator splits \r\n, \r and \n). */
 export function normalizeEol(s: string): string {
@@ -51,13 +48,15 @@ export interface DiffJob {
   cancel(): void
 }
 
-/** Diffs `a` and `b` (already EOL-normalized) without blocking the UI for long. */
+/**
+ * Diffs `a` and `b` (already EOL-normalized) without blocking the UI: only trivially small
+ * inputs (isTrivialDiff: ≤ 200 lines and 20,000 characters in total) are diffed on the UI thread
+ * (≤ 50 ms); everything else goes to the worker. Without workers, larger inputs get the linear
+ * coarse block instead of a precise diff.
+ */
 export function diffAsync(a: string, b: string, budgetMs = WORKER_BUDGET_MS): DiffJob {
-  if (a.length + b.length <= SYNC_LIMIT || typeof Worker === 'undefined') {
-    return {
-      promise: Promise.resolve(computeDiff(a, b, { deadline: performance.now() + SYNC_BUDGET_MS })),
-      cancel: () => {},
-    }
+  if (isTrivialDiff(a, b) || typeof Worker === 'undefined') {
+    return { promise: Promise.resolve(boundedSyncDiff(a, b)), cancel: () => {} }
   }
   const id = ++nextId
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -71,7 +70,7 @@ export function diffAsync(a: string, b: string, budgetMs = WORKER_BUDGET_MS): Di
     }
     waiting.set(id, (r) => {
       clearTimeout(timer)
-      resolve(r ? { changes: r.changes, coarse: r.coarse } : coarseDiff(a, b))
+      resolve(r ? { changes: r.changes, coarse: r.coarse, added: r.added, deleted: r.deleted } : coarseDiff(a, b))
     })
     // The worker checks its own deadline; this guards against it hanging (e.g. a huge
     // inner character diff) — kill it and fall back.
@@ -91,10 +90,11 @@ export function diffAsync(a: string, b: string, budgetMs = WORKER_BUDGET_MS): Di
 }
 
 /**
- * A `diffConfig.override` that returns the precomputed changes for exactly (a, b) and a
- * synchronous, time-budgeted diff for anything else.
+ * A `diffConfig.override` that returns the precomputed changes for exactly (a, b), and for
+ * anything else (CodeMirror re-diffing other text, which a read-only view shouldn't do) a
+ * bounded synchronous diff: precise only for trivial inputs, else the linear coarse block.
  */
 export function cachedOverride(a: string, b: string, r: DiffResult): (x: string, y: string) => readonly Change[] {
   const changes = toChanges(r.changes)
-  return (x, y) => (x === a && y === b ? changes : fastDiff(x, y))
+  return (x, y) => (x === a && y === b ? changes : toChanges(boundedSyncDiff(x, y).changes))
 }

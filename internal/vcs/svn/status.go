@@ -232,55 +232,72 @@ func changes(entries []statusEntry) []vcs.FileChange {
 	return res
 }
 
-// covered reports whether p equals a selected path or lies under one. ("."
-// is the root's own row, e.g. a property change; it covers only itself.)
-func covered[V any](sel map[string]V, p string) bool {
-	if _, ok := sel[p]; ok {
-		return true
-	}
-	for i := strings.LastIndexByte(p, '/'); i > 0; i = strings.LastIndexByte(p[:i], '/') {
-		if _, ok := sel[p[:i]]; ok {
-			return true
-		}
-	}
-	return false
-}
-
-// splitSelection splits changes into staged (selected) and unstaged, and drops
-// selected paths that no longer cover any change. Must hold r.mu.
+// splitSelection splits changes into staged (selected) and unstaged. A
+// selection key selects exactly the row with that path: selecting a
+// directory row (a property change, an added or deleted directory) never
+// selects the changed rows under it. Callers hold r.mu.
 func splitSelection[V any](sel map[string]V, all []vcs.FileChange) (staged, unstaged []vcs.FileChange) {
 	staged, unstaged = []vcs.FileChange{}, []vcs.FileChange{}
-	used := map[string]bool{}
 	for _, c := range all {
-		if covered(sel, c.Path) {
+		if _, ok := sel[c.Path]; ok {
 			c.Staged = true
 			staged = append(staged, c)
-			// Mark the covering keys by walking c.Path's ancestors: O(depth).
-			p := c.Path
-			if _, ok := sel[p]; ok {
-				used[p] = true
-			}
-			for i := strings.LastIndexByte(p, '/'); i > 0; i = strings.LastIndexByte(p[:i], '/') {
-				if _, ok := sel[p[:i]]; ok {
-					used[p[:i]] = true
-				}
-			}
 			continue
 		}
 		unstaged = append(unstaged, c)
 	}
-	for s := range sel {
-		if !used[s] {
-			delete(sel, s)
-		}
-	}
 	return staged, unstaged
 }
 
+// pruneSelection drops selected paths that match no change in all. Callers
+// hold r.mu.
+func pruneSelection[V any](sel map[string]V, all []vcs.FileChange) {
+	rows := make(map[string]struct{}, len(all))
+	for _, c := range all {
+		rows[c.Path] = struct{}{}
+	}
+	for s := range sel {
+		if _, ok := rows[s]; !ok {
+			delete(sel, s)
+		}
+	}
+}
+
+// stateGen is the generation pair a Status snapshot is taken under.
+type stateGen struct{ sel, wc uint64 }
+
+// gens returns the current generations and whether a WC mutation is running.
+// Callers hold r.mu.
+func (r *Repo) gens() (stateGen, bool) {
+	return stateGen{sel: r.selGen, wc: r.wcGen}, r.wcActive > 0
+}
+
+// tryLockSelection takes selLock only if it is free (never waits).
+func (r *Repo) tryLockSelection() bool {
+	select {
+	case r.selLock <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
 // Status returns the WC state. Selected (virtually staged) changes go to
-// Staged, the rest to Unstaged; stale selections are dropped.
+// Staged, the rest to Unstaged.
+//
+// Selections that no longer match a change are dropped, but only when the
+// snapshot is provably current: no selection change and no working-copy
+// mutation through this Repo (commit, discard, update, resolve, cleanup)
+// started or finished between the snapshot's start and the prune, none is
+// running, and selLock is free (a commit holds it). Otherwise the snapshot
+// may be stale or transient (e.g. taken between a commit's `svn add` and its
+// `svn commit`), and it only filters what is displayed: r.selected is left
+// untouched.
 func (r *Repo) Status(ctx context.Context) (vcs.Status, error) {
 	st := vcs.Status{Staged: []vcs.FileChange{}, Unstaged: []vcs.FileChange{}}
+	r.mu.Lock()
+	start, busy := r.gens()
+	r.mu.Unlock()
 	wi, err := r.info(ctx)
 	if err != nil {
 		return st, err
@@ -298,25 +315,31 @@ func (r *Repo) Status(ctx context.Context) (vcs.Status, error) {
 	} else {
 		st.HeadShort = "r" + strconv.FormatInt(rev, 10)
 	}
-	r.mu.Lock()
-	st.Behind = r.behind
-	st.Staged, st.Unstaged = splitSelection(r.selected, all)
-	r.lastKeys = r.lastKeys[:0]
-	for _, c := range all {
-		r.lastKeys = append(r.lastKeys, c.Path)
+	if r.beforePrune != nil {
+		r.beforePrune()
 	}
-	r.mu.Unlock()
+	locked := !busy && r.tryLockSelection()
+	if locked {
+		defer r.unlockSelection()
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st.Behind = r.behind
+	if now, active := r.gens(); locked && !active && now == start {
+		pruneSelection(r.selected, all)
+	}
+	st.Staged, st.Unstaged = splitSelection(r.selected, all)
 	return st, nil
 }
 
-// mark selects p with a new version. Must hold r.mu.
+// mark selects p with a new version. Callers hold r.mu.
 func (r *Repo) mark(p string) {
 	r.selGen++
 	r.selected[p] = r.selGen
 }
 
-// Stage selects paths for the next commit (no svn command runs). It waits
-// while a Commit is running (see Repo.selLock).
+// Stage selects paths (rows of Status) for the next commit (no svn command
+// runs). It waits while a Commit is running (see Repo.selLock).
 func (r *Repo) Stage(ctx context.Context, paths []string) error {
 	if err := r.lockSelection(ctx); err != nil {
 		return err
@@ -334,9 +357,9 @@ func (r *Repo) Stage(ctx context.Context, paths []string) error {
 	return nil
 }
 
-// Unstage deselects paths (and everything under them). A path covered by a
-// selected ancestor directory is carved out: the ancestor is replaced by its
-// other changed paths from the last Status. It waits while a Commit is running.
+// Unstage deselects exactly the given paths (rows of Status; a directory
+// row's descendants keep their own selection). It waits while a Commit is
+// running.
 func (r *Repo) Unstage(ctx context.Context, paths []string) error {
 	if err := r.lockSelection(ctx); err != nil {
 		return err
@@ -344,34 +367,12 @@ func (r *Repo) Unstage(ctx context.Context, paths []string) error {
 	defer r.unlockSelection()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	drop := make(map[string]bool, len(paths))
+	r.selGen++
 	for _, p := range paths {
 		if p = cleanRel(p); p == "" {
 			p = "."
 		}
-		drop[p] = true
-	}
-	// Carve unstaged paths out of selected ancestor directories: each such
-	// ancestor is replaced by its other changed paths (once per ancestor).
-	for p := range drop {
-		for i := strings.LastIndexByte(p, '/'); i > 0; i = strings.LastIndexByte(p[:i], '/') {
-			anc := p[:i]
-			if _, ok := r.selected[anc]; !ok {
-				continue
-			}
-			delete(r.selected, anc)
-			for _, k := range r.lastKeys {
-				if strings.HasPrefix(k, anc+"/") && !covered(drop, k) {
-					r.mark(k)
-				}
-			}
-		}
-	}
-	// Drop every key equal to or under an unstaged path: O(keys·depth).
-	for k := range r.selected {
-		if covered(drop, k) {
-			delete(r.selected, k)
-		}
+		delete(r.selected, p)
 	}
 	return nil
 }

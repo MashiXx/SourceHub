@@ -60,6 +60,7 @@ const vi: Record<string, string> = {
   'cmd.window.restore': 'Khôi phục cửa sổ',
   'cmd.help.shortcuts': 'Phím tắt',
   'cmd.help.docs': 'Tài liệu Git',
+  'cmd.help.activity': 'Nhật ký hoạt động',
   'cmd.help.about': 'Giới thiệu SourceHub',
 
   // Title bar
@@ -156,6 +157,7 @@ const en: Record<string, string> = {
   'cmd.window.restore': 'Restore',
   'cmd.help.shortcuts': 'Keyboard Shortcuts',
   'cmd.help.docs': 'Git Documentation',
+  'cmd.help.activity': 'Activity Log',
   'cmd.help.about': 'About SourceHub',
 
   'titlebar.menu': 'Application menu',

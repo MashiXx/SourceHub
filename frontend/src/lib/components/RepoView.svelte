@@ -21,13 +21,13 @@
 <div class="fade-in flex h-full flex-col">
   <AppBar {repo} />
   <OpProgress {repo} />
-  <div class="min-h-0 flex-1">
+  <div class="workspace min-h-0 flex-1 bg-surface-0">
     <SplitPane name="sidebar" direction="h" initial={240} min={180}>
       {#snippet a()}
         <Sidebar {repo} />
       {/snippet}
       {#snippet b()}
-        <main class="relative h-full bg-surface-1">
+        <main class="content-card relative h-full bg-surface-1">
           {#if seen.changes || view === 'changes'}
             <div class="fade-in absolute inset-0 {view === 'changes' ? '' : 'hidden'}"><LocalChanges {repo} /></div>
           {/if}
@@ -39,3 +39,19 @@
     </SplitPane>
   </div>
 </div>
+
+<style>
+  /* The working area is one raised "card" (surface-1, hairline border, rounded top-left corner) set
+   * into the quieter frame formed by the toolbar and sidebar (surface-0). The sidebar splitter is
+   * transparent at rest: the card edge is the boundary; it still lights up on hover/drag/focus. */
+  .content-card {
+    border-top: 1px solid var(--border);
+    border-left: 1px solid var(--border);
+    border-top-left-radius: 10px;
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+  }
+  .workspace > :global(div > [role='separator']:not(:hover):not(:focus-visible):not(.bg-accent)) {
+    background: transparent;
+  }
+</style>

@@ -43,15 +43,19 @@ type Repo struct {
 
 	mu        sync.Mutex
 	selected  map[string]uint64 // virtual staging: slash-separated path → version (selGen when marked)
-	selGen    uint64
-	lastKeys  []string // changed paths seen by the last Status (for Unstage of a covered path)
-	behind    int      // from the last Fetch (check for updates)
+	selGen    uint64            // selection generation: bumped by every selection change
+	wcGen     uint64            // repo-state generation: bumped when a WC write job starts and ends
+	wcActive  int               // WC write jobs running (see write)
+	behind    int               // from the last Fetch (check for updates)
 	user      string
 	pass      string
 	commitRev int64 // newest revision committed through this Repo (mixed-revision WC)
 	repoURL   string
 	log       logCache
-	logGen    uint64 // bumped whenever the log cache is reset (stale Log results are not stored)
+	// beforePrune, when set (tests only), runs in Status after the snapshot
+	// and before the selection-prune decision.
+	beforePrune func()
+	logGen      uint64 // bumped whenever the log cache is reset (stale Log results are not stored)
 }
 
 var (
@@ -123,6 +127,13 @@ func (r *Repo) creds() credentials {
 	return c
 }
 
+// PasswordViaStdin reports whether a password set with SetCredentials is
+// passed to svn on stdin (svn ≥ 1.10, see StdinPasswordSupported). When false
+// (svn 1.8/1.9 or an unknown version) it goes into the process arguments
+// (--password), visible to other local processes: callers should warn the
+// user before submitting a password.
+func (r *Repo) PasswordViaStdin() bool { return r.passwordViaStdin() }
+
 // passwordViaStdin reports (once per Repo) whether this svn supports
 // --password-from-stdin.
 func (r *Repo) passwordViaStdin() bool {
@@ -175,8 +186,22 @@ func (r *Repo) lockSelection(ctx context.Context) error {
 func (r *Repo) unlockSelection() { <-r.selLock }
 
 // write runs fn as one job on the repo's queue (no overlapping WC writes).
+// The repo-state generation is bumped when fn starts and when it ends, so a
+// Status snapshot that overlapped it never prunes the selection.
 func (r *Repo) write(ctx context.Context, fn func() error) error {
-	return r.queue.DoCtx(ctx, fn)
+	return r.queue.DoCtx(ctx, func() error {
+		r.mu.Lock()
+		r.wcGen++
+		r.wcActive++
+		r.mu.Unlock()
+		defer func() {
+			r.mu.Lock()
+			r.wcGen++
+			r.wcActive--
+			r.mu.Unlock()
+		}()
+		return fn()
+	})
 }
 
 // stdoutStreamer is implemented by execx.Runner: live stdout lines.

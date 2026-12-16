@@ -25,12 +25,12 @@
  */
 :root, [data-theme="dark"] {
   color-scheme: dark;
-  --chrome: #0f1216;
-  --surface-0: #15191e;
-  --surface-1: #1b1f25;
-  --surface-2: #20252c;
+  --chrome: #0e1014;
+  --surface-0: #14171c;
+  --surface-1: #1c2026;
+  --surface-2: #21262d;
   --surface-3: #2a3039;
-  --border: #2e353f;
+  --border: #2f363f;
   --border-strong: #687486;
   --text: #e4e8ee;
   --text-muted: #9ba5b4;
@@ -50,6 +50,9 @@
   --conflict-bg: #3a2228;
   --shadow-pop: 0 0 0 1px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.36);
   --shadow-dialog: 0 0 0 1px rgb(0 0 0 / 0.3), 0 16px 40px rgb(0 0 0 / 0.4);
+  --shadow-card: 0 1px 3px rgb(0 0 0 / 0.35);
+  --surface-raised: #23282f;
+  --scrim: rgb(4 6 9 / 0.55);
 
   --hover: #252b33;
   --selection: #233656;
@@ -87,36 +90,39 @@
 
 [data-theme="light"] {
   color-scheme: light;
-  --chrome: #dfe4eb;
-  --surface-0: #edf0f4;
-  --surface-1: #ffffff;
-  --surface-2: #f3f5f8;
-  --surface-3: #e3e8ee;
-  --border: #d2d9e2;
-  --border-strong: #7d899a;
-  --text: #1a2230;
-  --text-muted: #566275;
+  --chrome: #e6e4de;
+  --surface-0: #f0efea;
+  --surface-1: #fcfcfa;
+  --surface-2: #f6f5f1;
+  --surface-3: #e9e7e2;
+  --border: #dcd9d2;
+  --border-strong: #7f7a71;
+  --text: #1d1f23;
+  --text-muted: #5b5850;
   --accent: #2b5bd0;
-  --accent-soft: #e0e9fb;
+  --accent-soft: #e1e8f8;
   --added: #17703a;
   --deleted: #b42a35;
   --modified: #8a5d00;
   --renamed: #7442c8;
-  --untracked: #566275;
+  --untracked: #5b5850;
   --conflict: #b4262f;
   --added-bg: #e1f2e6;
   --deleted-bg: #fbe4e6;
   --modified-bg: #f7ecd2;
   --renamed-bg: #efe6fb;
-  --untracked-bg: #eceff3;
+  --untracked-bg: #eeece7;
   --conflict-bg: #fbe4e6;
-  --shadow-pop: 0 0 0 1px rgb(26 34 48 / 0.04), 0 6px 20px rgb(26 34 48 / 0.12);
-  --shadow-dialog: 0 0 0 1px rgb(26 34 48 / 0.04), 0 12px 32px rgb(26 34 48 / 0.16);
+  --shadow-pop: 0 0 0 1px rgb(48 40 28 / 0.05), 0 6px 20px rgb(48 40 28 / 0.12);
+  --shadow-dialog: 0 0 0 1px rgb(48 40 28 / 0.05), 0 14px 36px rgb(48 40 28 / 0.18);
+  --shadow-card: 0 1px 2px rgb(48 40 28 / 0.05), 0 2px 8px -2px rgb(48 40 28 / 0.06);
+  --scrim: rgb(40 34 24 / 0.3);
+  --surface-raised: #fdfdfc;
 
-  --hover: #e7ecf2;
-  --selection: #dce7fb;
-  --selection-text: #1a2230;
-  --row-alt: #f8f9fb;
+  --hover: #e7e4dd;
+  --selection: #dbe5f7;
+  --selection-text: #1d1f23;
+  --row-alt: #f7f6f2;
   --focus-ring: #2b5bd0;
   --button-primary: #2b5bd0;
   --button-primary-hover: #244fbb;
@@ -125,11 +131,11 @@
   --button-primary-text: #ffffff;
   --badge-bg: #2b5bd0;
   --badge-text: #ffffff;
-  --chip-bg: #f1f4f7;
-  --chip-border: #cfd6df;
-  --scrollbar: #bcc5d1;
+  --chip-bg: #f2f0ec;
+  --chip-border: #d6d2ca;
+  --scrollbar: #c8c4bb;
 
-  --diff-gutter: #f5f7f9;
+  --diff-gutter: #f6f5f1;
   --diff-add-line: #e6f4ea;
   --diff-del-line: #fdeced;
   --diff-add-text: #bfe5c9;
@@ -138,13 +144,13 @@
   --syn-keyword: #8030b8;
   --syn-string: #0f6a35;
   --syn-number: #9c4500;
-  --syn-comment: #535e6f;
+  --syn-comment: #5c5950;
   --syn-function: #1f55b8;
   --syn-type: #864500;
   --syn-tag: #ae2330;
   --syn-property: #0b5f7c;
-  --syn-variable: #1a2230;
-  --syn-punct: #4a5566;
+  --syn-variable: #1d1f23;
+  --syn-punct: #4f4c45;
 }
 
 @theme {
@@ -183,17 +189,21 @@
   --color-chip-line: var(--chip-border);
   --shadow-pop: var(--shadow-pop);
   --shadow-dialog: var(--shadow-dialog);
+  --shadow-card: var(--shadow-card);
+  --color-scrim: var(--scrim);
+  --color-raised: var(--surface-raised);
 }
 
 /* Type scale (13px UI base, Windows-native density):
- *   11px  sidebar group labels (uppercase), tiny badges
- *   12px  metadata, panel captions, secondary text in rows
+ *   10-11px  tiny badges only (counts, VCS kind)
+ *   12px  metadata, panel captions, sidebar group labels, row actions, hints
  *   13px  body / rows / menus
  *   14px  emphasized titles (commit subject)
  *   20px  welcome title
  */
 :root {
-  --fs-label: 11px;
+  --fs-label: 12px;
+  --fs-badge: 11px;
   --fs-meta: 12px;
   --fs-body: 13px;
   --fs-title: 14px;
@@ -268,28 +278,26 @@ textarea:focus-visible, input:not([type="checkbox"], [type="radio"]):focus-visib
     font-weight: 600;
     color: var(--text-muted);
   }
-  /* Small uppercase group label, used only for the sidebar's collapsible sections. */
+  /* Group label for the sidebar's collapsible sections (sentence case, quieter than rows). */
   .section-label {
     font-size: var(--fs-label);
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
     color: var(--text-muted);
   }
 
-  /* Panel header strip: surface-2 over content, one border below, 30px. */
   /* Short opacity-only entrance. Restarts whenever an element leaves display:none, so it also
    * crossfades tab and view switches (which toggle `hidden`). */
   .fade-in {
     animation: sh-fade-in var(--dur-fast) var(--ease-out);
   }
 
+  /* Panel header strip: surface-2 over content, one border below, 32px. */
   .panel-head {
     display: flex;
     flex-shrink: 0;
     align-items: center;
     gap: 8px;
-    height: 30px;
+    height: 32px;
     border-bottom: 1px solid var(--border);
     background: var(--surface-2);
   }

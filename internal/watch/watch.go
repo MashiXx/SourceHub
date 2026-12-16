@@ -4,10 +4,14 @@ package watch
 import (
 	"bufio"
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"sourcehub/internal/apperr"
 )
 
 // maxWait bounds how long a burst of continuous changes can postpone onChange.
@@ -28,7 +32,47 @@ type source struct {
 	ignore func(string) bool // may be nil; only applied outside gitDir
 }
 
-// Watch watches root (recursively) and calls onChange once changes have been
+// Options configures WatchOpts.
+type Options struct {
+	// Ignore reports directories to skip (may be nil; see Watch).
+	Ignore func(dir string) bool
+	// Debounce is the quiet period before OnChange (see Watch).
+	Debounce time.Duration
+	// OnChange is called with the batch's refs flag (see Watch). Required.
+	OnChange func(refs bool)
+	// OnDegraded (may be nil) is called, from Watch's goroutine, once for each
+	// linked git directory (worktree/submodule git dir or its common dir)
+	// that exists but can't be watched — at start, or when its watcher stops
+	// later. The root keeps being watched, but ref changes made through that
+	// directory may go unnoticed until a manual refresh. err is an
+	// *apperr.Error with code "watch_degraded" and params dir and reason
+	// ("inaccessible": permission denied; "error": anything else), wrapping
+	// the cause. A linked directory that does not exist is skipped silently.
+	OnDegraded func(err error)
+}
+
+// ErrDegraded is the code of the errors passed to Options.OnDegraded.
+const ErrDegraded = "watch_degraded"
+
+// degraded builds the OnDegraded error for dir.
+func degraded(dir string, cause error) error {
+	reason := "error"
+	if errors.Is(cause, fs.ErrPermission) {
+		reason = "inaccessible"
+	}
+	return apperr.Wrap("watch_degraded", cause, "dir", dir, "reason", reason)
+}
+
+// startDirFn starts one directory's backend (replaceable in tests).
+var startDirFn = startDir
+
+// Watch is WatchOpts without degraded-health reporting (linked git
+// directories that can't be watched are skipped).
+func Watch(ctx context.Context, root string, ignore func(dir string) bool, debounce time.Duration, onChange func(refs bool)) error {
+	return WatchOpts(ctx, root, Options{Ignore: ignore, Debounce: debounce, OnChange: onChange})
+}
+
+// WatchOpts watches root (recursively) and calls onChange once changes have been
 // quiet for debounce, or at most maxWait after the first unreported change.
 // refs is true when anything in the batch may have moved HEAD or refs (.git/HEAD,
 // refs/**, packed-refs, FETCH_HEAD, ORIG_HEAD, MERGE_HEAD, ... or lost events)
@@ -38,12 +82,20 @@ type source struct {
 // files and refs/** count; *.lock files are ignored. When root/.git is a
 // "gitdir:" file (worktree, submodule) the referenced git dir and its common
 // dir are watched with the same .git rules. Watch blocks until ctx is done and
-// then returns nil; it returns an error if root cannot be watched or if a
-// backend stops watching while ctx is still live.
-func Watch(ctx context.Context, root string, ignore func(dir string) bool, debounce time.Duration, onChange func(refs bool)) error {
+// then returns nil; it returns an error if root cannot be watched or if the
+// root's backend stops watching while ctx is still live. Linked git
+// directories that can't be watched are reported to o.OnDegraded.
+func WatchOpts(ctx context.Context, root string, o Options) error {
+	ignore, debounce, onChange := o.Ignore, o.Debounce, o.OnChange
+	reportDegraded := func(err error) {
+		if o.OnDegraded != nil {
+			o.OnDegraded(err)
+		}
+	}
 	root = filepath.Clean(root)
 	sources := []*source{{dir: root, gitDir: filepath.Join(root, ".git"), ignore: ignore}}
-	for _, gd := range linkedGitDirs(root) {
+	linked, problems := linkedGitDirs(root)
+	for _, gd := range linked {
 		sources = append(sources, &source{dir: gd, gitDir: gd})
 	}
 
@@ -63,12 +115,15 @@ func Watch(ctx context.Context, root string, ignore func(dir string) bool, debou
 	}()
 	for i, s := range sources {
 		ch := make(chan event, 64)
-		done, err := startDir(ctx, s.dir, s.wantDir, ch)
+		done, err := startDirFn(ctx, s.dir, s.wantDir, ch)
 		if err != nil {
 			if i == 0 {
 				return err
 			}
-			continue // a missing linked git dir is not fatal
+			if !isMissing(s.dir, err) { // a missing linked git dir is not a problem
+				problems = append(problems, degraded(s.dir, err))
+			}
+			continue
 		}
 		dones = append(dones, done)
 		go func() {
@@ -92,6 +147,9 @@ func Watch(ctx context.Context, root string, ignore func(dir string) bool, debou
 	defer timer.Stop()
 	var first time.Time // first unreported change; zero when none pending
 	refs := false       // OR of the pending changes' refs flags
+	for _, p := range problems {
+		reportDegraded(p)
+	}
 
 	for {
 		select {
@@ -101,6 +159,12 @@ func Watch(ctx context.Context, root string, ignore func(dir string) bool, debou
 			if t.ev.err != nil {
 				if ctx.Err() != nil {
 					return nil
+				}
+				if t.src != sources[0] { // a linked git dir: keep watching the root
+					if !isMissing(t.src.dir, t.ev.err) {
+						reportDegraded(degraded(t.src.dir, t.ev.err))
+					}
+					continue
 				}
 				return t.ev.err
 			}
@@ -131,38 +195,80 @@ func Watch(ctx context.Context, root string, ignore func(dir string) bool, debou
 	}
 }
 
+// isMissing reports whether err means dir does not exist (checked again on
+// disk, since backends report it in different ways).
+func isMissing(dir string, err error) bool {
+	if errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	_, serr := os.Stat(dir)
+	return errors.Is(serr, fs.ErrNotExist)
+}
+
 // linkedGitDirs resolves root/.git when it is a "gitdir: <path>" file and
 // returns that git dir plus its common dir (from "commondir"), if different.
-func linkedGitDirs(root string) []string {
+// Directories that don't exist are left out; ones that exist but can't be
+// inspected (permission denied, ...) are returned as degraded errors.
+func linkedGitDirs(root string) (dirs []string, problems []error) {
 	dotGit := filepath.Join(root, ".git")
 	fi, err := os.Lstat(dotGit)
 	if err != nil || fi.IsDir() {
-		return nil
+		return nil, nil
 	}
 	f, err := os.Open(dotGit)
 	if err != nil {
-		return nil
+		if !errors.Is(err, fs.ErrNotExist) {
+			problems = append(problems, degraded(dotGit, err))
+		}
+		return nil, problems
 	}
 	line, _ := bufio.NewReader(f).ReadString('\n')
 	f.Close()
 	line = strings.TrimSpace(line)
 	if !strings.HasPrefix(line, "gitdir:") {
-		return nil
+		return nil, nil
 	}
 	gd := resolve(root, strings.TrimSpace(strings.TrimPrefix(line, "gitdir:")))
-	if fi, err := os.Stat(gd); err != nil || !fi.IsDir() {
-		return nil
+	if ok, err := dirState(gd); !ok {
+		if err != nil {
+			problems = append(problems, degraded(gd, err))
+		}
+		return nil, problems
 	}
-	dirs := []string{gd}
-	if b, err := os.ReadFile(filepath.Join(gd, "commondir")); err == nil {
-		if c := strings.TrimSpace(string(b)); c != "" {
-			cd := resolve(gd, c)
-			if fi, err := os.Stat(cd); err == nil && fi.IsDir() && !strings.EqualFold(cd, gd) {
-				dirs = append(dirs, cd)
-			}
+	dirs = []string{gd}
+	b, err := os.ReadFile(filepath.Join(gd, "commondir"))
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			problems = append(problems, degraded(gd, err))
+		}
+		return dirs, problems
+	}
+	if c := strings.TrimSpace(string(b)); c != "" {
+		cd := resolve(gd, c)
+		if strings.EqualFold(cd, gd) {
+			return dirs, problems
+		}
+		if ok, err := dirState(cd); ok {
+			dirs = append(dirs, cd)
+		} else if err != nil {
+			problems = append(problems, degraded(cd, err))
 		}
 	}
-	return dirs
+	return dirs, problems
+}
+
+// dirState reports whether p is a directory; err is set when p exists (or
+// may exist) but can't be inspected, nil when it is missing or not a dir.
+func dirState(p string) (bool, error) {
+	fi, err := os.Stat(p)
+	switch {
+	case err == nil:
+		return fi.IsDir(), nil
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	default:
+		return false, err
+	}
 }
 
 func resolve(base, p string) string {

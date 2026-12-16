@@ -115,7 +115,7 @@
     {#if n.branch}
       {@const b = n.branch}
       <div
-        class="row {b.current ? 'font-semibold' : ''}"
+        class="row {b.current ? 'current' : ''}"
         style="padding-left: {pad(depth) + 16}px"
         title={b.upstream ? `${b.name} → ${b.upstream}` : b.name}
       >
@@ -125,9 +125,7 @@
           <GitBranch size={14} class="shrink-0 {b.current ? 'text-accent' : 'text-muted'}" />
         {/if}
         <span class="truncate">{n.label}</span>
-        {#if b.current}
-          <span class="ml-auto mr-1 size-1.5 shrink-0 rounded-full bg-accent" title={t('sidebar.currentBranch')}></span>
-        {/if}
+        {#if b.current}<span class="sr-only">{t('sidebar.currentBranch')}</span>{/if}
       </div>
     {:else}
       {@const open = !collapsed.has(n.key)}
@@ -185,7 +183,7 @@
           <ChevronRight size={12} class="chev {open ? 'open' : ''}" />
         </span>
         <span>{s.title}</span>
-        <span class="ml-auto font-medium tabular-nums">{loaded ? s.count : ''}</span>
+        <span class="sec-count ml-auto tabular-nums">{loaded ? s.count : ''}</span>
       </button>
       {#if open}
         <div transition:slideT>
@@ -219,6 +217,8 @@
     color: var(--selection-text);
     font-weight: 600;
     box-shadow: inset 2px 0 0 var(--accent);
+    border-top-left-radius: 2px;
+    border-bottom-left-radius: 2px;
   }
   .nav.on :global(svg) {
     color: var(--accent);
@@ -234,7 +234,7 @@
     background: var(--surface-1);
     box-shadow: inset 0 0 0 1px var(--border);
     color: var(--text);
-    font-size: var(--fs-label);
+    font-size: var(--fs-badge);
     font-weight: 600;
     line-height: 18px;
     text-align: center;
@@ -250,9 +250,12 @@
     gap: 4px;
     width: 100%;
     height: 28px;
-    margin-top: 8px;
-    padding: 0 14px 0 14px;
+    margin-top: 10px;
+    padding: 0 14px 0 10px;
     text-align: left;
+  }
+  .sec-count {
+    font-weight: 400;
   }
   .sec:hover {
     color: var(--text);
@@ -279,5 +282,9 @@
   }
   .row:hover {
     background: var(--hover);
+  }
+  /* Current branch: one indicator — semibold label with the accent branch icon (no extra dot). */
+  .row.current {
+    font-weight: 600;
   }
 </style>

@@ -13,6 +13,7 @@
   import AboutDialog from './lib/components/AboutDialog.svelte'
   import CheckoutDialog from './lib/components/CheckoutDialog.svelte'
   import SignInDialog from './lib/components/SignInDialog.svelte'
+  import ActivityLog from './lib/components/ActivityLog.svelte'
   import { signIn } from './lib/auth.svelte'
 
   let ready = $state(false)
@@ -26,11 +27,12 @@
     if (id) untrack(() => (recent = mruTouch(recent, id, KEEP_MOUNTED)))
   })
   const mounted = $derived(new Set(recent))
-  let modal = $state<'shortcuts' | 'about' | 'checkout' | null>(null)
+  let modal = $state<'shortcuts' | 'about' | 'checkout' | 'activity' | null>(null)
 
   host.showShortcuts = () => (modal = 'shortcuts')
   host.showAbout = () => (modal = 'about')
   host.showCheckout = () => (modal = 'checkout')
+  host.showActivity = () => (modal = 'activity')
   host.modalOpen = () => modal !== null || signIn.current !== null
 
   applyStoredZoom()
@@ -75,6 +77,7 @@
 {#if modal === 'shortcuts'}<ShortcutsDialog onclose={() => (modal = null)} />{/if}
 {#if modal === 'about'}<AboutDialog onclose={() => (modal = null)} />{/if}
 {#if modal === 'checkout'}<CheckoutDialog onclose={() => (modal = null)} />{/if}
+{#if modal === 'activity'}<ActivityLog onclose={() => (modal = null)} />{/if}
 {#if signIn.current}
   {#key signIn.current}<SignInDialog request={signIn.current} />{/key}
 {/if}

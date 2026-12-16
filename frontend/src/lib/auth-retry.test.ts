@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { PromptGate, PromptQueue, authRequiredUrl, withAuthRetryUsing } from './auth-retry'
+import { PromptGate, PromptQueue, authRequiredUrl, svnStdinPassword, withAuthRetryUsing } from './auth-retry'
 
 const authErr = (url = 'https://svn.example.com/repo') => JSON.stringify({ code: 'svn_auth_required', params: { url }, detail: 'E170013' })
 const otherErr = JSON.stringify({ code: 'svn_cert_untrusted', params: { url: 'https://x' }, detail: '' })
@@ -188,5 +188,24 @@ describe('PromptQueue', () => {
     await expect(run).rejects.toBe(authErr())
     expect(fn).toHaveBeenCalledTimes(2)
     expect(q.size).toBe(0)
+  })
+})
+
+describe('prompt generations and svn password transport', () => {
+  it('records the repo generation on each prompt when it is raised', () => {
+    let gen = 4
+    const q = new PromptQueue(() => {}, () => gen)
+    void q.ask('r', 'u')
+    gen = 5
+    void q.ask('r2', 'u')
+    expect(q.current?.generation).toBe(4)
+  })
+  it('svn reads the password from stdin from 1.10 on', () => {
+    expect(svnStdinPassword('1.14.3')).toBe(true)
+    expect(svnStdinPassword('1.10.0')).toBe(true)
+    expect(svnStdinPassword('1.9.7')).toBe(false)
+    expect(svnStdinPassword('1.8')).toBe(false)
+    expect(svnStdinPassword('2.0.0')).toBe(true)
+    expect(svnStdinPassword('')).toBe(false)
   })
 })

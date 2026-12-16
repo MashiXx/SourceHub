@@ -29,7 +29,7 @@
   }
 </script>
 
-<header class="flex h-[52px] shrink-0 items-center gap-2 border-b border-line bg-surface-0 px-2">
+<header class="flex h-[52px] shrink-0 items-center gap-2 bg-surface-0 px-2">
   <div class="flex items-center">
     <OpsButtons {repo} />
   </div>

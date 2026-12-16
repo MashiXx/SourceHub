@@ -8,6 +8,7 @@
   import SplitPane from '../components/SplitPane.svelte'
   import FileList from '../components/FileList.svelte'
   import DiffView from '../components/DiffView.svelte'
+  import DiffError from '../components/DiffError.svelte'
   import { withAuthRetry } from '../auth.svelte'
 
   let { repo, commit }: { repo: RepoInfo; commit: Commit | null } = $props()
@@ -17,9 +18,13 @@
   let selectedPath = $state<string | null>(null)
   let diff = $state<FileDiff | null>(null)
   let diffLoading = $state(false)
+  /** Diff load failure of the selected file: shown inline with Retry (the selection stays). */
+  let diffError = $state('')
+  let diffRetry = $state(0)
   let copied = $state(false)
   let fileGen = 0
   let diffGen = 0
+  let lastRetry = 0
 
   const hash = $derived(commit?.hash ?? '')
   const selectedFile = $derived(files.find((f) => f.path === selectedPath) ?? null)
@@ -51,21 +56,28 @@
     const f = selectedFile
     const h = hash
     const id = repo.id
+    const retry = diffRetry
     untrack(async () => {
       const g = ++diffGen
       if (!f || !h) {
         diff = null
+        diffError = ''
         diffLoading = false
         return
       }
+      if (retry === lastRetry) diffError = '' // a new file/commit: no stale error; Retry keeps it until done
+      lastRetry = retry
       diffLoading = true
       try {
         const d = await withAuthRetry(id, () => api.fileDiff(id, { path: f.path, oldPath: f.oldPath, commit: h }), { background: true })
-        if (g === diffGen) diff = d
+        if (g === diffGen) {
+          diff = d
+          diffError = ''
+        }
       } catch (e) {
         if (g === diffGen) {
           diff = null
-          toast('error', t('diff.loadFailed'), errText(e))
+          diffError = errText(e)
         }
       } finally {
         if (g === diffGen) diffLoading = false
@@ -98,7 +110,11 @@
 {/snippet}
 
 {#snippet diffPane()}
-  <DiffView {diff} loading={diffLoading} />
+  {#if diffError && selectedFile}
+    <DiffError path={selectedFile.path} error={diffError} retrying={diffLoading} onretry={() => diffRetry++} />
+  {:else}
+    <DiffView {diff} loading={diffLoading} />
+  {/if}
 {/snippet}
 
 {#if !commit}

@@ -4,7 +4,14 @@
 // ?watcherror (watch:error for the first tab), ?opfail (fetch/pull/push end with a structured error),
 // ?commitunsafe (an SVN commit fails with svn_commit_unsafe_dir on the first marked row),
 // ?nosvn (svn missing: Checkout shows the error), ?nosvnauth (the SVN repo's first Update no longer fails with svn_auth_required).
+// ?slowstage (Stage/Unstage take 1.5s; calls counted in window.__mock.stageCalls), ?diffail (FileDiff fails while
+// window.__mock.diffFail is true), ?discardchanged (DiscardChecked fails with changed_since_confirm),
+// ?oldsvn (svn 1.9: password on the command line), ?watchdegraded (first tab: linked git dir not watched),
+// ?watchstatusfail (WatchStatus itself fails), ?signindelay=<ms> (SetCredentials latency),
+// ?corruptsettings (startup notice: settings moved to a backup), ?commitneedschildren (SVN commit needs unmarked rows).
 // Errors follow the backend contract: known errors are JSON {"code","params","detail"} (internal/apperr).
+import { mockDiffs } from './dev-mock-data'
+
 const q = new URLSearchParams(location.search)
 const now = Math.floor(Date.now() / 1000)
 const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, cleanup: false, resolve: false }
@@ -61,13 +68,26 @@ const branches: Record<string, any[]> = {
   [SVN_ID]: [br('trunk', { current: true }), br('branches/release-2.x'), br('branches/feature/new-ui'), br('tags/2.0.0', { tag: true })],
 }
 
+// Test hooks (e2e): toggled/read from the page.
+const mock = { stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[] }
+;(window as any).__mock = mock
+
 let theme = q.get('theme') || 'system'
 let language = q.get('lang') === 'en' ? 'en' : 'vi'
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 const delay = <T>(v: T, ms = 30) => new Promise<T>((r) => setTimeout(() => r(v), ms))
 const appErr = (code: string, params: Record<string, unknown> = {}, detail = '') => JSON.stringify({ code, params, detail })
 const reject = (code: string, params: Record<string, unknown> = {}, detail = '') => Promise.reject(appErr(code, params, detail))
 
 // Minimal Wails event bus so op:* / repo:changed / watch:error reach the UI.
+// RepoInfo.generation: a new value on every open of a repo id (like the backend).
+let genSeq = 0
+const gens: Record<string, number> = {}
+const openInfo = (key: string) => {
+  gens[key] ??= ++genSeq
+  return { ...clone(repos[key]), generation: gens[key] }
+}
+
 const listeners = new Map<string, Set<(data: unknown) => void>>()
 const emit = (name: string, data: unknown) => listeners.get(name)?.forEach((cb) => cb(data))
 const changed = (repoId: string, refs: boolean) => setTimeout(() => emit('repo:changed', { repoId, refs }), 10)
@@ -105,20 +125,32 @@ function finishOp(repoId: string, kind: string, opId: string, error: string) {
   emit('op:done', { opId, repoId, kind, error })
   changed(repoId, true)
 }
-const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 let svnAuthed = false
 const watchErrors: Record<string, string> = {}
 if (q.has('watcherror')) watchErrors['d:/mashicode/sourcehub'] = appErr('watch_failed', {}, 'watch D:\\mashicode\\SourceHub: Access is denied.')
+if (q.has('watchdegraded'))
+  watchErrors['d:/mashicode/sourcehub'] = appErr('watch_degraded', { dir: 'D:\\mashicode\\SourceHub.git\\worktrees\\wt', reason: 'inaccessible' }, 'Access is denied.')
 function emitEarlyWatchError() {
   for (const [repoId, error] of Object.entries(watchErrors)) emit('watch:error', { repoId, error })
 }
 let checkoutTimer: { timer: ReturnType<typeof setTimeout>; reject: (e: string) => void } | null = null
 
+const H = (seed: string) => (seed + '0123456789abcdef'.repeat(3)).slice(0, 40)
+const commit = (hash: string, parents: string[], author: string, email: string, ago: number, subject: string, body = '', refs: string[] = []) =>
+  ({ hash: H(hash), shortHash: hash.slice(0, 7), parents: parents.map(H), author, email, time: now - ago, subject, body, refs })
 const log = [
-  { hash: 'ed11d0c5a1f0000000000000000000000000000', shortHash: 'ed11d0c', parents: ['5a1670c'], author: 'Dev', email: 'dev@example.com', time: now - 90, subject: 'feat: frameless window, language setting, open in explorer/terminal; i18n core', body: '', refs: ['HEAD -> main', 'origin/main'] },
-  { hash: '5a1670c000000000000000000000000000000000', shortHash: '5a1670c', parents: ['3b42ced'], author: 'Dev', email: 'dev@example.com', time: now - 2 * 3600, subject: 'fix: review findings — explicit push refspecs, nested-repo discard guard', body: '', refs: [] },
-  { hash: '3b42ced000000000000000000000000000000000', shortHash: '3b42ced', parents: ['9e234ff'], author: 'Dev', email: 'dev@example.com', time: now - 86400 - 7200, subject: 'feat(ui): app shell, local changes with commit box, diff viewer, history', body: '', refs: ['tag: v0.2.0'] },
-  { hash: '9e234ff000000000000000000000000000000000', shortHash: '9e234ff', parents: ['b1b3e2a'], author: 'Dev', email: 'dev@example.com', time: now - 9 * 86400, subject: 'feat: git backend (status/stage/discard, commit/log/diff/branches)', body: '', refs: [] },
+  commit('ed11d0c5a1', ['5a1670c'], 'Trần Minh Anh', 'minhanh@example.com', 90, 'feat(app): watch repositories and track open generations',
+    'Each open repository now gets a file watcher (debounced 400 ms) and a generation\nnumber, so stale async calls from a closed tab are rejected.\n\nRefs #142', ['HEAD -> main', 'origin/main']),
+  commit('5a1670c', ['3b42ced', 'c8d1f02'], 'Lê Quốc Bảo', 'bao.le@example.com', 2 * 3600, "Merge branch 'feature/diff-viewer'"),
+  commit('c8d1f02', ['77a0e19'], 'Emily Carter', 'emily@example.com', 5 * 3600, 'diff: side-by-side view with collapsed unchanged regions', '', ['origin/feature/diff-viewer']),
+  commit('3b42ced', ['9e234ff'], 'Trần Minh Anh', 'minhanh@example.com', 86400 + 7200, 'fix(svn): keep the commit selection while status refreshes', '', ['tag: v0.2.0']),
+  commit('77a0e19', ['9e234ff'], 'Emily Carter', 'emily@example.com', 2 * 86400, 'refactor(ui): split LocalChanges into list, commit box and diff panes'),
+  commit('9e234ff', ['b1b3e2a'], 'Phạm Gia Huy', 'huy.pham@example.com', 3 * 86400 + 3600, 'i18n: Vietnamese and English dictionaries with parity test'),
+  commit('b1b3e2a', ['41c9e7d'], 'Lê Quốc Bảo', 'bao.le@example.com', 4 * 86400, 'perf: virtualize file and history lists (10k rows at 60 fps)'),
+  commit('41c9e7d', ['0f5ab3c'], 'Nguyễn Thảo Vy', 'vy.nguyen@example.com', 6 * 86400, 'feat(git): fetch, pull and push with live progress and cancel'),
+  commit('0f5ab3c', ['8d2e641'], 'Phạm Gia Huy', 'huy.pham@example.com', 8 * 86400, 'build: Wails v2.9, Svelte 5 and Tailwind v4', '', ['tag: v0.1.0']),
+  commit('8d2e641', ['e03b7aa'], 'Trần Minh Anh', 'minhanh@example.com', 9 * 86400, 'feat: git backend (status, stage, discard, commit, log, diff, branches)'),
+  commit('e03b7aa', [], 'Trần Minh Anh', 'minhanh@example.com', 12 * 86400, 'Initial commit'),
 ]
 
 const App = {
@@ -129,14 +161,17 @@ const App = {
   OpenRepo: (p: string) => {
     const key = Object.keys(repos).find((k) => repos[k].root.toLowerCase() === p.toLowerCase())
     if (!key) return reject('not_repo', { path: p })
-    return delay(clone(repos[key]))
+    return delay(openInfo(key))
   },
   // ?watcherror: the first repo's watcher fails at once, i.e. before the UI registered the tab
   // (the event arrives early; the stored health is also returned by WatchStatus).
-  WatchStatus: (id: string) => delay(watchErrors[id] ?? ''),
+  WatchStatus: (id: string) => (q.has('watchstatusfail') ? reject('repo_not_open') : delay(watchErrors[id] ?? '')),
   OpenRepoAs: (p: string) => App.OpenRepo(p),
-  CloseRepo: () => delay(undefined),
-  RestoreTabs: () => (emitEarlyWatchError(), delay(q.has('welcome') ? [] : [clone(repos['d:/mashicode/sourcehub']), clone(repos['d:/work/web-portal']), clone(repos['d:/work/new-thing']), clone(repos[SVN_ID])])),
+  CloseRepo: (id: string) => {
+    delete gens[id]
+    return delay(undefined)
+  },
+  RestoreTabs: () => (emitEarlyWatchError(), delay(q.has('welcome') ? [] : ['d:/mashicode/sourcehub', 'd:/work/web-portal', 'd:/work/new-thing', SVN_ID].map(openInfo))),
   RecentRepos: () => delay([
     { path: 'D:\\mashicode\\SourceHub', name: 'SourceHub', kind: 'git', openedAt: now - 120 },
     { path: 'D:\\work\\web-portal', name: 'web-portal', kind: 'git', openedAt: now - 3 * 3600 },
@@ -144,6 +179,9 @@ const App = {
     { path: 'D:\\work\\legacy-svn', name: 'legacy-svn', kind: 'svn', openedAt: now - 2 * 86400 },
     { path: 'C:\\Users\\dev\\Projects\\thư viện tiện ích', name: 'thư viện tiện ích', kind: 'git', openedAt: now - 12 * 86400 },
   ]),
+  // ?corruptsettings: the settings file was corrupt and moved to a backup at startup.
+  SettingsNotice: () =>
+    delay(q.has('corruptsettings') ? { backupPath: 'C:\\Users\\dev\\AppData\\Roaming\\SourceHub\\settings.json.corrupt-20261215T100000Z.bak', readOnly: false, readError: '' } : { backupPath: '', readOnly: false, readError: '' }),
   GetSettings: () => delay({ recent: [], openTabs: [], kindChoice: {}, theme, language }),
   SetTheme: (t: string) => { theme = t; return delay(undefined) },
   SetLanguage: (l: string) => { language = l; return delay(undefined) },
@@ -151,12 +189,26 @@ const App = {
   OpenInTerminal: (id: string) => { console.info('[mock] terminal', id); return delay(undefined) },
   Status: (id: string) => (statuses[id] ? delay(clone(statuses[id])) : reject('repo_not_open')),
   Branches: (id: string) => delay(clone(branches[id] ?? [])),
-  Stage: (id: string) => { changed(id, false); return delay(undefined) },
-  Unstage: (id: string) => { changed(id, false); return delay(undefined) },
+  Stage: (id: string) => { mock.stageCalls++; changed(id, false); return delay(undefined, q.has('slowstage') ? 1500 : 30) },
+  Unstage: (id: string) => { mock.stageCalls++; changed(id, false); return delay(undefined, q.has('slowstage') ? 1500 : 30) },
   Discard: (id: string) => { changed(id, false); return delay(undefined) },
+  Fingerprints: (_id: string, paths: string[]) => delay(Object.fromEntries(paths.map((p) => [p, `file:1:${p.length}`]))),
+  DiscardChecked: (id: string, generation: number, changes: { path: string }[]) => {
+    mock.discardCalls++
+    if (gens[id] !== generation) return reject('stale_repo')
+    if (q.has('discardchanged')) return reject('changed_since_confirm', { paths: changes.map((c) => c.path) })
+    changed(id, false)
+    return delay(undefined)
+  },
   Commit: (id: string, message: string) => {
     if (!message.trim()) return reject('empty_commit_message')
     // ?commitunsafe: an SVN commit runs ~1.5s, then fails on the first marked row (unsafe folder).
+    // ?commitneedschildren: an SVN commit fails because the first marked row needs two unmarked rows.
+    if (q.has('commitneedschildren') && repos[id]?.kind === 'svn') {
+      const path = statuses[id]?.staged?.[0]?.path ?? ''
+      const children = ['docs/README.txt', 'notes.txt']
+      return reject('svn_commit_needs_children', { path, children, count: children.length, list: children.join(', ') })
+    }
     if (q.has('commitunsafe') && repos[id]?.kind === 'svn') {
       const path = statuses[id]?.staged?.[0]?.path ?? ''
       return new Promise((_, rej) => setTimeout(() => rej(appErr('svn_commit_unsafe_dir', { path })), 1500))
@@ -166,26 +218,29 @@ const App = {
   },
   HeadMessage: () => delay(''),
   Log: (id: string, lq: { skip: number; limit: number }) => delay(id === 'd:/mashicode/sourcehub' && lq.skip === 0 ? clone(log) : []),
-  CommitFiles: () => delay([fc('frontend/src/lib/i18n/messages.ts', 'modified', false), fc('internal/app/app.go', 'modified', false)]),
-  FileDiff: (_id: string, r: any) =>
-    delay({
-      path: r.path,
-      old: Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join('\n'),
-      new: Array.from({ length: 40 }, (_, i) => (i === 20 ? 'line 21 changed' : `line ${i + 1}`)).join('\n'),
-      binary: false,
-      tooLarge: false,
-    }),
+  CommitFiles: () => delay([fc('internal/app/app.go', 'modified', false), fc('frontend/src/App.svelte', 'modified', false), fc('frontend/src/lib/i18n/messages.ts', 'modified', false), fc('frontend/src/dev-mock.ts', 'added', false)]),
+  FileDiff: (_id: string, r: any) => {
+    if (mock.diffFail) return Promise.reject(`fatal: unable to read tree object for ${r.path}\nerror: inflate: data stream error (incorrect header check)`)
+    const d = mockDiffs[r.path] ?? { old: '', new: `// ${r.path}\n` }
+    return delay({ path: r.path, old: d.old, new: d.new, binary: false, tooLarge: false })
+  },
   StartFetch: (id: string) => startOp(id, 'fetch'),
   StartPull: (id: string) => startOp(id, 'pull'),
   StartPush: (id: string) => startOp(id, 'push'),
   // SVN
   SVNInfo: () => delay(q.has('nosvn')
     ? { ok: false, version: '', error: appErr('svn_not_found', {}, 'exec: "svn": executable file not found in %PATH%') }
-    : { ok: true, version: '1.14.3', error: '' }),
-  SetCredentials: (_id: string, user: string) => {
+    : { ok: true, version: q.has('oldsvn') ? '1.9.7' : '1.14.3', error: '' }),
+  CredentialInfo: () => delay({ viaStdin: !q.has('oldsvn') }),
+  SetCredentials: (id: string, generation: number, user: string) => {
     console.info('[mock] credentials set for', user) // never log the password
-    svnAuthed = true
-    return delay(undefined, 200)
+    return delay(undefined, Number(q.get('signindelay') ?? 200)).then(() => {
+      if (!(id in gens)) return reject('repo_not_open')
+      if (gens[id] !== generation) return reject('stale_repo')
+      mock.credentials.push({ id, generation, user })
+      svnAuthed = true
+      return undefined
+    })
   },
   Resolve: (id: string, paths: string[]) => {
     const s = statuses[id]
@@ -205,7 +260,7 @@ const App = {
         repos[id] = { id, name, root: dir, kind: 'svn', capabilities: svnCaps }
         statuses[id] = { branch: 'trunk', upstream: '', headShort: 'r42', detached: false, noCommits: false, ahead: 0, behind: 0, staged: [], unstaged: [] }
         branches[id] = [br('trunk', { current: true })]
-        resolve(clone(repos[id]))
+        resolve(openInfo(id))
       }, 1500)
       checkoutTimer = { timer, reject: rejectP }
     })

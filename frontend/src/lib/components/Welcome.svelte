@@ -38,7 +38,7 @@
       </div>
     {/if}
 
-    <div class="overflow-hidden rounded-[12px] border border-line bg-surface-1 shadow-[0_1px_2px_rgb(16_24_40/0.05),0_8px_24px_-12px_rgb(16_24_40/0.12)]">
+    <div class="overflow-hidden rounded-[12px] border border-line bg-surface-1 shadow-card">
       <div class="flex items-center gap-3.5 px-6 pt-6 pb-5">
         <AppLogo size={44} />
         <div>
@@ -54,7 +54,7 @@
         >
           <FolderOpen size={16} />
           {t('welcome.openFolder')}
-          <kbd class="ml-1 rounded bg-white/20 px-1 font-sans text-[11px] text-on-primary">Ctrl+O</kbd>
+          <kbd class="ml-1 rounded bg-white/20 px-1 font-sans text-[12px] text-on-primary">Ctrl+O</kbd>
         </button>
         <button
           class="flex h-8 items-center gap-2 rounded-md border border-line bg-surface-1 px-3 font-medium hover:bg-hover"
@@ -77,7 +77,7 @@
               title={r.path}
               onclick={() => openPath(r.path)}
             >
-              <span class="grid size-8 shrink-0 place-items-center rounded-md bg-surface-0 text-muted group-hover:bg-surface-1 group-hover:text-accent"><FolderGit2 size={16} /></span>
+              <span class="grid size-8 shrink-0 place-items-center rounded-md border border-chip-line bg-chip text-muted group-hover:text-accent"><FolderGit2 size={16} /></span>
               <div class="min-w-0 flex-1">
                 <div class="truncate font-medium">{r.name}</div>
                 <div class="truncate text-[12px] text-muted">{r.path}</div>

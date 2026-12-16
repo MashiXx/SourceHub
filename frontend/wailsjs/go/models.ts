@@ -1,5 +1,17 @@
 export namespace app {
 	
+	export class CredentialInfo {
+	    viaStdin: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new CredentialInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.viaStdin = source["viaStdin"];
+	    }
+	}
 	export class GitInfo {
 	    ok: boolean;
 	    version: string;
@@ -22,6 +34,7 @@ export namespace app {
 	    root: string;
 	    kind: string;
 	    capabilities: vcs.Capabilities;
+	    generation: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new RepoInfo(source);
@@ -34,6 +47,7 @@ export namespace app {
 	        this.root = source["root"];
 	        this.kind = source["kind"];
 	        this.capabilities = this.convertValues(source["capabilities"], vcs.Capabilities);
+	        this.generation = source["generation"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -53,6 +67,22 @@ export namespace app {
 		    }
 		    return a;
 		}
+	}
+	export class SettingsNotice {
+	    backupPath: string;
+	    readOnly: boolean;
+	    readError: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SettingsNotice(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.backupPath = source["backupPath"];
+	        this.readOnly = source["readOnly"];
+	        this.readError = source["readError"];
+	    }
 	}
 
 }

@@ -6,6 +6,8 @@
   import { rangeSelect } from '../views/changes-logic'
   import { t } from '../i18n/index.svelte'
   import { menuKeyIndex } from '../a11y/roving'
+  import { focusAdjacent } from '../a11y/menu'
+  import { fileAccessibleName } from '../a11y/labels'
   import { fadeT, popT } from '../motion'
   import { TriangleAlert } from '@lucide/svelte'
 
@@ -182,8 +184,10 @@
       e.preventDefault()
       if (next >= 0) list[next].focus()
     } else if (e.key === 'Tab') {
+      // Leave the menu as if Tab / Shift+Tab had been pressed on the list (the menu's trigger).
       e.preventDefault()
-      closeMenu(true)
+      const moved = root?.isConnected ? focusAdjacent(root, e.shiftKey, menuEl) : false
+      closeMenu(!moved)
     }
   }
 
@@ -253,6 +257,7 @@
         aria-selected={on}
         aria-setsize={files.length}
         aria-posinset={i + 1}
+        aria-label={fileAccessibleName(f, f.path === flagged ? t('fileList.problem') : undefined)}
         title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}
         onclick={(e) => click(e, i)}
         ondblclick={() => primary(marked.has(f.path) ? selectedFiles() : [f])}
@@ -333,19 +338,14 @@
     height: 16px;
     flex-shrink: 0;
     border-radius: 4px;
-    background: var(--modified-bg);
+    /* Neutral chip; the status meaning is carried by the letter's color (contrast-tested on chip-bg). */
+    background: var(--chip-bg);
+    box-shadow: inset 0 0 0 1px var(--chip-border);
     font-family: var(--font-mono);
     font-size: 10px;
     font-weight: 700;
     line-height: 1;
   }
-  /* Semantic fills (contrast-tested against the matching letter color in app.css). */
-  .badge[data-kind='added'] { background: var(--added-bg); }
-  .badge[data-kind='deleted'] { background: var(--deleted-bg); }
-  .badge[data-kind='renamed'],
-  .badge[data-kind='copied'] { background: var(--renamed-bg); }
-  .badge[data-kind='untracked'] { background: var(--untracked-bg); }
-  .badge[data-kind='conflicted'] { background: var(--conflict-bg); }
   .file-list:focus-visible {
     outline: 2px solid var(--focus-ring, var(--accent));
     outline-offset: -2px;
@@ -366,19 +366,24 @@
   }
   .primary-btn {
     visibility: hidden;
-    height: 20px;
-    padding: 0 8px;
-    border-radius: 6px;
-    font-size: 11px;
+    height: 22px;
+    padding: 0 9px;
+    border-radius: 5px;
+    font-size: var(--fs-meta);
     font-weight: 500;
     color: var(--text);
     background: var(--surface-1);
-    box-shadow: inset 0 0 0 1px var(--border);
+    box-shadow: inset 0 0 0 1px var(--chip-border), 0 1px 1px rgb(0 0 0 / 0.04);
   }
-  .primary-btn:hover {
-    background: var(--button-primary);
-    color: var(--button-primary-text);
-    box-shadow: none;
+  .primary-btn:hover:not(:disabled) {
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  .primary-btn:active:not(:disabled) {
+    background: var(--surface-3);
+  }
+  .primary-btn:disabled {
+    color: var(--text-muted);
+    opacity: 0.6;
   }
   .primary-btn:focus-visible {
     outline: 2px solid var(--focus-ring, var(--accent));

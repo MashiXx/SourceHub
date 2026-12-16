@@ -34,12 +34,24 @@ export function CommitFiles(arg1, arg2) {
   return window['go']['app']['App']['CommitFiles'](arg1, arg2);
 }
 
+export function CredentialInfo(arg1) {
+  return window['go']['app']['App']['CredentialInfo'](arg1);
+}
+
 export function Discard(arg1, arg2) {
   return window['go']['app']['App']['Discard'](arg1, arg2);
 }
 
+export function DiscardChecked(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['DiscardChecked'](arg1, arg2, arg3, arg4);
+}
+
 export function FileDiff(arg1, arg2) {
   return window['go']['app']['App']['FileDiff'](arg1, arg2);
+}
+
+export function Fingerprints(arg1, arg2) {
+  return window['go']['app']['App']['Fingerprints'](arg1, arg2);
 }
 
 export function GetSettings() {
@@ -94,8 +106,8 @@ export function SVNInfo() {
   return window['go']['app']['App']['SVNInfo']();
 }
 
-export function SetCredentials(arg1, arg2, arg3) {
-  return window['go']['app']['App']['SetCredentials'](arg1, arg2, arg3);
+export function SetCredentials(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['SetCredentials'](arg1, arg2, arg3, arg4);
 }
 
 export function SetLanguage(arg1) {
@@ -104,6 +116,10 @@ export function SetLanguage(arg1) {
 
 export function SetTheme(arg1) {
   return window['go']['app']['App']['SetTheme'](arg1);
+}
+
+export function SettingsNotice() {
+  return window['go']['app']['App']['SettingsNotice']();
 }
 
 export function Stage(arg1, arg2) {

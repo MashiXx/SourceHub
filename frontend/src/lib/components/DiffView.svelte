@@ -40,7 +40,7 @@
     },
     '&.cm-focused': { outline: 'none' },
     '&.cm-focused:has(:focus-visible)': { outline: '2px solid var(--focus-ring)', outlineOffset: '-2px' },
-    '.cm-scroller': { fontFamily: '"JetBrains Mono", ui-monospace, monospace', lineHeight: '18px' },
+    '.cm-scroller': { fontFamily: '"JetBrains Mono", ui-monospace, monospace', lineHeight: '20px' },
     '.cm-content': { padding: '4px 0', caretColor: 'transparent' },
     '.cm-line': { padding: '0 12px 0 8px' },
     '.cm-gutters': {
@@ -74,11 +74,14 @@
       borderTop: '1px solid var(--border)',
       borderBottom: '1px solid var(--border)',
       fontFamily: 'var(--font-sans, system-ui)',
-      fontSize: '11px',
-      padding: '3px 12px !important',
+      fontSize: '12px',
+      padding: '4px 12px !important',
     },
     '.cm-collapsedLines:hover': { color: 'var(--text) !important', background: 'var(--surface-2) !important' },
   })
+
+  /** Above this many characters (old + new) the diff is shown without syntax highlighting. */
+  const PLAIN_TEXT_CHARS = 1_000_000
 
   const langCache = new Map<string, Promise<LanguageSupport | null>>()
   function loadLanguage(path: string): Promise<LanguageSupport | null> {
@@ -106,6 +109,15 @@
       lang ?? [],
     ]
   }
+
+  /**
+   * Accessible name of an editor's content (side or unified) plus the change summary. The
+   * read-only content is a Tab stop, so keyboard users reach each named side (and scroll it with
+   * the arrow / Page keys) instead of an anonymous scroll container.
+   */
+  function ariaExtension(label: string, describedby: string): Extension {
+    return EditorView.contentAttributes.of({ 'aria-label': label, 'aria-describedby': describedby, tabindex: '0' })
+  }
 </script>
 
 <script lang="ts">
@@ -116,6 +128,8 @@
   import { cachedOverride, diffAsync, normalizeEol } from './line-diff-async'
   import { diffMode, setDiffMode } from '../diff-mode.svelte'
   import { i18n } from '../i18n/index.svelte'
+  import { diffStatsText } from '../a11y/labels'
+  import { baseName } from '../format'
 
   let { diff, loading = false }: { diff: FileDiff | null; loading?: boolean } = $props()
 
@@ -123,6 +137,12 @@
   let host: HTMLDivElement | undefined = $state()
   /** True while the line diff is being computed (before the editor is built). */
   let computing = $state(false)
+  /** Result summary of the shown diff (null while computing): line counts and whether it is simplified. */
+  let summary = $state<{ added: number; deleted: number; coarse: boolean } | null>(null)
+  const uid = $props.id()
+  const statsId = `${uid}-stats`
+  const noticeId = `${uid}-notice`
+  const describedBy = $derived(summary?.coarse ? `${statsId} ${noticeId}` : statsId)
 
   // The View menu switches the layout via a window event.
   function onModeEvent(e: Event) {
@@ -163,10 +183,13 @@
       computing = false
       el.replaceChildren()
       const ext = baseExtensions(lang)
+      const name = baseName(d.path)
+      const desc = summary?.coarse ? `${statsId} ${noticeId}` : statsId
+      const side = (key: string) => ariaExtension(tr('diff.sideRegion', { side: tr(key), name }), desc)
       if (m === 'split') {
         view = new MergeView({
-          a: { doc: oldDoc, extensions: ext },
-          b: { doc: newDoc, extensions: ext },
+          a: { doc: oldDoc, extensions: [ext, side('diff.before')] },
+          b: { doc: newDoc, extensions: [ext, side('diff.after')] },
           parent: el,
           collapseUnchanged: collapse,
           highlightChanges: true,
@@ -180,6 +203,7 @@
             doc: newDoc,
             extensions: [
               ext,
+              ariaExtension(tr('diff.unifiedRegion', { name }), desc),
               unifiedMergeView({
                 original: oldDoc,
                 mergeControls: false,
@@ -200,13 +224,18 @@
     let langTimedOut = false
     const job = diffAsync(oldDoc, newDoc)
     computing = true
+    summary = null
     job.promise.then((r) => {
       if (destroyed) return
+      summary = { added: r.added, deleted: r.deleted, coarse: r.coarse }
       override = cachedOverride(oldDoc, newDoc, r)
       if (langSettled) build(lang)
       else if (langTimedOut) build(null)
     })
-    loadLanguage(d.path).then((l) => {
+    // Near-limit files render without syntax highlighting: CodeMirror's parser costs ~20 ms per
+    // editor up front plus long idle-time slices, which would dominate the UI thread.
+    const plain = oldDoc.length + newDoc.length > PLAIN_TEXT_CHARS
+    ;(plain ? Promise.resolve(null) : loadLanguage(d.path)).then((l) => {
       langSettled = true
       lang = l
       if (destroyed || !override) return
@@ -222,6 +251,7 @@
       destroyed = true
       job.cancel()
       computing = false
+      summary = null
       view?.destroy()
       view = null
     }
@@ -230,10 +260,17 @@
 
 <div class="diff-view flex h-full min-h-0 flex-col bg-surface-1">
   {#if diff}
-    <div class="panel-head pl-3 pr-1.5">
+    <div class="panel-head pl-3 pr-1.5" role="group" aria-label={diff.path} aria-describedby={summary && !empty ? describedBy : undefined}>
       <span class="min-w-0 flex-1 truncate font-mono text-[12px] text-fg" title={diff.path}>{diff.path}</span>
+      {#if summary && !empty}
+        <span id={statsId} class="diff-stats" title={diffStatsText(summary.added, summary.deleted)}>
+          <span class="add" aria-hidden="true">+{summary.added}</span>
+          <span class="del" aria-hidden="true">−{summary.deleted}</span>
+          <span class="sr-only">{diffStatsText(summary.added, summary.deleted)}</span>
+        </span>
+      {/if}
       {#if loading || computing}<LoaderCircle size={14} class="animate-spin text-muted" />{/if}
-      <div class="flex h-6 items-center rounded-[6px] bg-surface-3 p-0.5" role="group" aria-label={tr('diff.mode')}>
+      <div class="seg-track" role="group" aria-label={tr('diff.mode')}>
         <button
           type="button"
           class="seg {mode === 'split' ? 'on' : ''}"
@@ -251,6 +288,15 @@
       </div>
     </div>
   {/if}
+  {#if diff && summary?.coarse && !empty}
+    <div id={noticeId} class="diff-notice" role="note">{tr('diff.coarse')}</div>
+  {/if}
+  {#if diff && !empty && mode === 'split'}
+    <div class="diff-sides" aria-hidden="true">
+      <span class="diff-side old">{tr('diff.before')}</span>
+      <span class="diff-side new">{tr('diff.after')}</span>
+    </div>
+  {/if}
   {#if empty}
     <div class="flex flex-1 flex-col items-center justify-center gap-2 text-muted">
       {#if loading && !diff}
@@ -266,13 +312,22 @@
 </div>
 
 <style>
+  /* Segmented control: 30px surface-3 track, 26px segments; the active one is a raised surface-1 chip. */
+  .seg-track {
+    display: flex;
+    align-items: center;
+    height: 30px;
+    padding: 2px;
+    border-radius: 7px;
+    background: var(--surface-3);
+  }
   .seg {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    height: 20px;
+    gap: 5px;
+    height: 26px;
     padding: 0 10px;
-    border-radius: 4px;
+    border-radius: 5px;
     font-size: var(--fs-meta);
     color: var(--text-muted);
   }
@@ -294,6 +349,70 @@
   }
   .diff-host {
     transition: opacity var(--dur-fast) var(--ease-out);
+  }
+  /* Side labels above the split view ("Before" | "After"), stats and the simplified-diff notice.
+   * Markup/logic live with the diff a11y code; :global so the styles hold while it lands. */
+  .diff-view :global(.diff-sides) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    flex-shrink: 0;
+    height: 26px;
+    border-bottom: 1px solid var(--border);
+    background: var(--diff-gutter);
+    font-size: var(--fs-meta);
+    color: var(--text-muted);
+  }
+  .diff-view :global(.diff-side) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 0 12px;
+    font-weight: 600;
+  }
+  .diff-view :global(.diff-side + .diff-side) {
+    border-left: 1px solid var(--border);
+  }
+  .diff-view :global(.diff-side::before) {
+    content: '';
+    width: 3px;
+    height: 12px;
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+  .diff-view :global(.diff-side.old::before) {
+    background: var(--deleted);
+  }
+  .diff-view :global(.diff-side.new::before) {
+    background: var(--added);
+  }
+  .diff-view :global(.diff-stats) {
+    display: inline-flex;
+    flex-shrink: 0;
+    gap: 6px;
+    margin-right: 4px;
+    font-family: var(--font-mono);
+    font-size: var(--fs-meta);
+    font-weight: 600;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .diff-view :global(.diff-stats .add) {
+    color: var(--added);
+  }
+  .diff-view :global(.diff-stats .del) {
+    color: var(--deleted);
+  }
+  .diff-view :global(.diff-notice) {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--modified-bg);
+    color: var(--text);
+    font-size: var(--fs-meta);
   }
   .dim {
     opacity: 0.6;

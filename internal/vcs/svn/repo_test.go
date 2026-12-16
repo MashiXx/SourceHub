@@ -83,7 +83,9 @@ func TestVirtualStaging(t *testing.T) {
 	writeFile(t, f.wc, "thư mục/khác.txt", "y\n")
 	r := f.repo
 
-	if err := r.Stage(bg, []string{"a.txt", "thư mục"}); err != nil {
+	// A path that is not a row ("thư mục" is listed as its files) selects
+	// nothing; rows are selected exactly.
+	if err := r.Stage(bg, []string{"a.txt", "thư mục", "thư mục/khác.txt", viFile}); err != nil {
 		t.Fatal(err)
 	}
 	st := mustStatus(t, r)
@@ -100,7 +102,7 @@ func TestVirtualStaging(t *testing.T) {
 	if len(st.Unstaged) != 1 || st.Unstaged[0].Path != "d/c.txt" {
 		t.Fatalf("unstaged %+v", st.Unstaged)
 	}
-	// Unstaging one file of a selected directory keeps its siblings selected.
+	// Unstaging one row keeps the others selected.
 	if err := r.Unstage(bg, []string{viFile}); err != nil {
 		t.Fatal(err)
 	}
@@ -739,6 +741,9 @@ func TestCredentialsOldSVN(t *testing.T) {
 	r.exec = rec
 	r.pwOnce.Do(func() {}) // as if `svn --version` said 1.9
 	r.pwStdin = false
+	if r.PasswordViaStdin() {
+		t.Fatal("PasswordViaStdin should report the 1.9 fallback")
+	}
 	r.SetCredentials("bob", "s3cret")
 	rec.fail = func(args []string) error {
 		if args[0] == "update" {

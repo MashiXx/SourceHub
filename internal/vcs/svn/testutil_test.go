@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -69,7 +71,14 @@ func run(t *testing.T, dir, bin string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	// Same locale as the app's runner (UTF-8 paths on macOS/Linux, English messages).
+	unset, env := svnLocale(runtime.GOOS)
+	for _, kv := range os.Environ() {
+		if !slices.ContainsFunc(unset, func(n string) bool { return strings.HasPrefix(kv, n+"=") }) {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	cmd.Env = append(cmd.Env, env...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%s %s: %v\n%s", bin, strings.Join(args, " "), err, out)

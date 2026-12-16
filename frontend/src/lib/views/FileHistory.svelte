@@ -18,6 +18,7 @@
   import VirtualList from '../components/VirtualList.svelte'
   import { HistoryPager } from './history-store.svelte'
 
+  const uid = $props.id()
   let { repo }: { repo: RepoInfo } = $props()
 
   const path = $derived(fileViews.history[repo.id]?.path ?? '')
@@ -119,7 +120,7 @@
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_interactive_supports_focus -->
     <div
       role="option"
-      id={commitOptionId(repo.id, c.hash)}
+      id={commitOptionId(repo.id, c.hash, uid)}
       aria-selected={sel}
       aria-posinset={i + 1}
       aria-setsize={commits.length}
@@ -167,7 +168,7 @@
         role="listbox"
         aria-label={t('fileHistory.listAria', { name: baseName(path) })}
         aria-busy={pager.loading}
-        aria-activedescendant={selectedIndex >= 0 && selectedHash ? commitOptionId(repo.id, selectedHash) : undefined}
+        aria-activedescendant={selectedIndex >= 0 && selectedHash ? commitOptionId(repo.id, selectedHash, uid) : undefined}
         onkeydown={onKey}
       >
         <VirtualList count={commits.length} rowHeight={28} {row} onEndReached={() => pager.loadMore()} scrollToIndex={selectedIndex} />

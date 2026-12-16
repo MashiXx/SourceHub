@@ -18,6 +18,7 @@
   import { t, translateError } from '../i18n/index.svelte'
   import { commitOptionId } from '../a11y/labels'
 
+  const uid = $props.id()
   let { repo }: { repo: RepoInfo } = $props()
 
   // Rows, paging, selection and errors live in a per-repo store, so remounting this view
@@ -178,7 +179,7 @@
     if ((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu') {
       e.preventDefault()
       if (!selected) return
-      const row = document.getElementById(commitOptionId(repo.id, selected.hash))
+      const row = document.getElementById(commitOptionId(repo.id, selected.hash, uid))
       const r = (row ?? listEl)?.getBoundingClientRect()
       if (r) openMenu(selected, r.left + 48, row ? r.bottom : r.top + 8)
       return
@@ -206,7 +207,7 @@
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_interactive_supports_focus -->
     <div
       role="option"
-      id={commitOptionId(repo.id, c.hash)}
+      id={commitOptionId(repo.id, c.hash, uid)}
       aria-selected={sel}
       aria-posinset={i + 1}
       aria-setsize={commits.length}
@@ -330,7 +331,7 @@
         role="listbox"
         aria-label={t('history.aria')}
         aria-busy={loading}
-        aria-activedescendant={selectedIndex >= 0 && selectedHash ? commitOptionId(repo.id, selectedHash) : undefined}
+        aria-activedescendant={selectedIndex >= 0 && selectedHash ? commitOptionId(repo.id, selectedHash, uid) : undefined}
         onkeydown={onKey}
       >
         <VirtualList count={commits.length} rowHeight={28} row={commitRow} onEndReached={loadMore} scrollToIndex={selectedIndex} />

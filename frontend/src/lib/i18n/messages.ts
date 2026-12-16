@@ -248,6 +248,11 @@ const vi: Record<string, string> = {
   'review.fileList': 'Danh sách tệp sẽ commit',
   'review.count': '{n} tệp sẽ được commit',
   'review.count.one': '{n} tệp sẽ được commit',
+  'review.groupStaged': 'Đã stage (sẽ thêm vào commit)',
+  'review.groupHead': 'Thay đổi sẵn có trong commit {hash}',
+  'review.groupHeadNoHash': 'Thay đổi sẵn có trong commit trước',
+  'review.groupHeadShort': 'Đã có trong commit',
+  'review.refreshing': 'đang cập nhật bản xem lại…',
 
   // Diff viewer
   'diff.selectFile': 'Chọn một tệp để xem thay đổi',
@@ -280,6 +285,7 @@ const vi: Record<string, string> = {
   'diff.selectedLines.one': '{n} dòng đã chọn',
   'diff.clearSelection': 'Bỏ chọn',
   'diff.selectHint': 'Bấm lề trái để chọn dòng, Shift+bấm để chọn một đoạn, kéo để chọn nhiều dòng. Bàn phím: ] / [ chọn khối kế tiếp / trước, rồi S / U / Delete',
+  'diff.selectUnavailable': 'Không thể chọn từng dòng cho tệp này (quá lớn hoặc không tính được). Vẫn có thể stage cả tệp.',
   'diff.hunkActions': 'Khối {range}',
   'diff.keyHint': 'Phím tắt: {key}',
 
@@ -656,6 +662,8 @@ const vi: Record<string, string> = {
   'merge.bothTheirsFirst': 'Cả hai (theirs trước)',
   'merge.diskDiffers': 'Tệp trên đĩa khác bản gộp này',
   'merge.useDisk': 'Dùng tệp trên đĩa',
+  'merge.fromDisk': 'Tệp trên đĩa không còn dấu xung đột nên kết quả bắt đầu từ tệp đó',
+  'merge.useGenerated': 'Tạo lại bản gộp từ hai bên',
   'merge.result': 'Kết quả (sửa được)',
   'merge.resultAria': 'Kết quả gộp',
   'merge.useOursFile': 'Dùng tệp ours',
@@ -1056,6 +1064,11 @@ const en: Record<string, string> = {
   'review.fileList': 'Files to commit',
   'review.count': '{n} files will be committed',
   'review.count.one': '{n} file will be committed',
+  'review.groupStaged': 'Staged (will be added to the commit)',
+  'review.groupHead': 'Already in commit {hash}',
+  'review.groupHeadNoHash': 'Already in the last commit',
+  'review.groupHeadShort': 'Already in commit',
+  'review.refreshing': 'refreshing the review…',
 
   'diff.selectFile': 'Select a file to view its changes',
   'diff.binary': 'Binary file — content not shown',
@@ -1087,6 +1100,7 @@ const en: Record<string, string> = {
   'diff.selectedLines.one': '{n} line selected',
   'diff.clearSelection': 'Clear selection',
   'diff.selectHint': 'Click the margin to select lines, Shift+click for a range, drag to select several. Keyboard: ] / [ selects the next / previous hunk, then S / U / Delete',
+  'diff.selectUnavailable': 'Line selection is not available for this file (too large or could not be computed). You can still stage the whole file.',
   'diff.hunkActions': 'Hunk {range}',
   'diff.keyHint': 'Shortcut: {key}',
 
@@ -1457,6 +1471,8 @@ const en: Record<string, string> = {
   'merge.bothTheirsFirst': 'Both (theirs first)',
   'merge.diskDiffers': 'The file on disk differs from this merge',
   'merge.useDisk': 'Use file on disk',
+  'merge.fromDisk': 'The file on disk has no conflict markers, so the result starts from it',
+  'merge.useGenerated': 'Rebuild the merge from both sides',
   'merge.result': 'Result (editable)',
   'merge.resultAria': 'Merge result',
   'merge.useOursFile': 'Use ours file',

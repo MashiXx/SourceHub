@@ -152,6 +152,16 @@
   }
 
   // Pre-commit review: lists exactly what commit() will commit (the staged / "Will commit" rows).
+  // Generation of the status snapshot: the review reloads its diffs whenever the index may have changed.
+  const statusGens = new WeakMap<object, number>()
+  let nextStatusGen = 0
+  const statusGen = $derived.by(() => {
+    const s = status
+    if (!s) return 0
+    let g = statusGens.get(s)
+    if (g === undefined) statusGens.set(s, (g = ++nextStatusGen))
+    return g
+  })
   const reviewing = $derived(commitReview.repoId === repo.id)
   const canReview = $derived(!continues && mode !== 'continue' && !mutation && (stagedCount > 0 || amend))
   $effect(() => {
@@ -243,6 +253,8 @@
     {amend}
     amendHash={amend ? (status?.headShort || null) : null}
     {canCommit}
+    generation={statusGen}
+    stale={!!ui.statusStale[repo.id] || !!ui.statusError[repo.id]}
     onCommit={commitFromReview}
     onclose={() => (commitReview.repoId = null)}
   />

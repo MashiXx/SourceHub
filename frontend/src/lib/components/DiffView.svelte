@@ -164,8 +164,8 @@
     '.cm-hunkBtn:focus-visible': { outline: '2px solid var(--focus-ring)', outlineOffset: '1px' },
   })
 
-  /** UI-thread time budget for computing the hunks of a selectable diff. */
-  const HUNKS_BUDGET_MS = 200
+  /** Worker time budget for computing the hunks of a selectable diff. */
+  const HUNKS_BUDGET_MS = 1000
 
   /** Above this many characters (old + new) the diff is shown without syntax highlighting. */
   const PLAIN_TEXT_CHARS = 1_000_000
@@ -217,13 +217,13 @@
   import { Columns2, Rows2, FileX2, FileWarning, FileCheck2, MousePointerClick, LoaderCircle, Plus, Minus, Trash2, X } from '@lucide/svelte'
   import type { FileDiff } from '../api'
   import type { Change } from '@codemirror/merge'
-  import { cachedOverride, diffAsync, normalizeEol } from './line-diff-async'
+  import { cachedOverride, diffAsync, hunksAsync, normalizeEol } from './line-diff-async'
   import { diffMode, setDiffMode } from '../diff-mode.svelte'
   import { i18n, tn } from '../i18n/index.svelte'
   import { lineSelection, selectionChanged, type SelView, type SelectHost } from './diff-select'
   import { lineTargets } from '../line-selection.svelte'
   import { handleScopedShortcut } from '../commands'
-  import { applySelection, hunkIds, hunks as computeHunks, lineSelectable, rangeIds, type Hunk } from './line-select'
+  import { applySelection, hunkIds, lineSelectable, rangeIds, type Hunk } from './line-select'
   import { diffStatsText } from '../a11y/labels'
   import { baseName } from '../format'
   import ImageDiff from './ImageDiff.svelte'
@@ -242,6 +242,8 @@
   let selCount = $state(0)
   /** True while the shown diff offers line selection (hunks computed). */
   let selectable = $state(false)
+  /** Line selection was offered but the hunks could not be computed (too large / no worker). */
+  let selUnavailable = $state(false)
   let editors: EditorView[] = []
   let anchor = -1
   let dragBase: Set<number> | null = null
@@ -495,19 +497,26 @@
     const job = diffAsync(oldDoc, newDoc)
     computing = true
     summary = null
-    job.promise.then((r) => {
+    let hunksJob: { cancel(): void } | null = null
+    job.promise.then(async (r) => {
       if (destroyed) return
       summary = { added: r.added, deleted: r.deleted, coarse: r.coarse }
-      override = cachedOverride(oldDoc, newDoc, r)
       // Line selection needs the precise line diff the editor shows (not the coarse fallback)
       // and raw text whose lines split like CodeMirror's (no lone "\r").
       const rawOld = d.old ?? ''
       const rawNew = d.new ?? ''
-      // Same algorithm and caps as the diff just shown, so it normally succeeds; the deadline keeps a
-      // pathological case from blocking the UI thread (line selection is then just not offered).
+      // Hunks are computed in the worker too (same algorithm and caps as the diff just shown, so
+      // it normally succeeds); when it can't, selection is simply not offered and a notice says so.
       // Not for text that is not UTF-8 (lossy in the UI) nor for symlinks / submodules.
-      if (offered.length && !r.coarse && !d.notUtf8 && !d.notRegular && lineSelectable(rawOld) && lineSelectable(rawNew))
-        hs = computeHunks(rawOld, rawNew, { deadline: performance.now() + HUNKS_BUDGET_MS })
+      selUnavailable = false
+      if (offered.length && !r.coarse && !d.notUtf8 && !d.notRegular && lineSelectable(rawOld) && lineSelectable(rawNew)) {
+        const hj = hunksAsync(rawOld, rawNew, HUNKS_BUDGET_MS)
+        hunksJob = hj
+        hs = await hj.promise
+        if (destroyed) return
+        selUnavailable = !hs
+      }
+      override = cachedOverride(oldDoc, newDoc, r)
       selHunks = hs
       selectable = !!hs
       if (!hs) untrack(clearSelection)
@@ -532,6 +541,8 @@
     return () => {
       destroyed = true
       job.cancel()
+      hunksJob?.cancel()
+      selUnavailable = false
       computing = false
       summary = null
       selectable = false
@@ -606,6 +617,9 @@
         onclick={clearSelection}><X size={13} />{tr('diff.clearSelection')}</button
       >
     </div>
+  {/if}
+  {#if diff && selUnavailable && !empty && !imageMode}
+    <div class="diff-notice" role="note" data-select-unavailable>{tr('diff.selectUnavailable')}</div>
   {/if}
   {#if diff && summary?.coarse && !empty && !imageMode}
     <div id={noticeId} class="diff-notice" role="note">{tr('diff.coarse')}</div>

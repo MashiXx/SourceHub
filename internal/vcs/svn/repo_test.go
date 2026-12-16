@@ -2,6 +2,7 @@ package svn
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"os"
 	"path/filepath"
@@ -83,7 +84,9 @@ func TestVirtualStaging(t *testing.T) {
 	writeFile(t, f.wc, "thư mục/khác.txt", "y\n")
 	r := f.repo
 
-	if err := r.Stage(bg, []string{"a.txt", "thư mục"}); err != nil {
+	// A path that is not a row ("thư mục" is listed as its files) selects
+	// nothing; rows are selected exactly.
+	if err := r.Stage(bg, []string{"a.txt", "thư mục", "thư mục/khác.txt", viFile}); err != nil {
 		t.Fatal(err)
 	}
 	st := mustStatus(t, r)
@@ -100,7 +103,7 @@ func TestVirtualStaging(t *testing.T) {
 	if len(st.Unstaged) != 1 || st.Unstaged[0].Path != "d/c.txt" {
 		t.Fatalf("unstaged %+v", st.Unstaged)
 	}
-	// Unstaging one file of a selected directory keeps its siblings selected.
+	// Unstaging one row keeps the others selected.
 	if err := r.Unstage(bg, []string{viFile}); err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +195,7 @@ func TestCommitErrors(t *testing.T) {
 		t.Fatal(msg, err)
 	}
 	caps := r.Capabilities()
-	if !caps.Staging || !caps.VirtualStaging || caps.Amend || caps.Push || !caps.Fetch || !caps.Resolve || !caps.Cleanup || caps.Stash || caps.Rebase {
+	if !caps.Staging || !caps.VirtualStaging || caps.Amend || caps.Push || !caps.Fetch || !caps.Resolve || !caps.Cleanup || caps.Stash || caps.Rebase || caps.Tags || caps.BranchOps {
 		t.Fatalf("caps %+v", caps)
 	}
 }
@@ -739,6 +742,9 @@ func TestCredentialsOldSVN(t *testing.T) {
 	r.exec = rec
 	r.pwOnce.Do(func() {}) // as if `svn --version` said 1.9
 	r.pwStdin = false
+	if r.PasswordViaStdin() {
+		t.Fatal("PasswordViaStdin should report the 1.9 fallback")
+	}
 	r.SetCredentials("bob", "s3cret")
 	rec.fail = func(args []string) error {
 		if args[0] == "update" {
@@ -787,5 +793,195 @@ func TestDiscardRename(t *testing.T) {
 	}
 	if readFile(t, f.wc, "a.txt") != "a\n" {
 		t.Fatalf("after discard %+v", st.Unstaged)
+	}
+}
+
+func TestLogSearch(t *testing.T) {
+	f := newFixture(t)
+	for i, m := range []string{"add Login page", "fix crash", "login: tweak", "docs"} {
+		writeFile(t, f.wc, "f.txt", strconv.Itoa(i))
+		commitAll(t, f.wc, m)
+	}
+	r := f.repo
+	got, err := r.Log(bg, vcs.LogQuery{Search: "login", SearchKind: "message"})
+	if err != nil || len(got) != 2 || got[0].Subject != "login: tweak" || got[1].Subject != "add Login page" {
+		t.Fatalf("search: %v %v", got, err)
+	}
+	p2, err := r.Log(bg, vcs.LogQuery{Search: "login", Skip: 1, Limit: 5})
+	if err != nil || len(p2) != 1 || p2[0].Subject != "add Login page" {
+		t.Fatalf("paged: %v %v", p2, err)
+	}
+	if got, err = r.Log(bg, vcs.LogQuery{Search: "nomatch"}); err != nil || len(got) != 0 {
+		t.Fatalf("none: %v %v", got, err)
+	}
+	if got, err = r.Log(bg, vcs.LogQuery{Search: "r3", SearchKind: "hash"}); err != nil || len(got) != 1 || got[0].Hash != "3" {
+		t.Fatalf("rev: %v %v", got, err)
+	}
+	// The unfiltered paging cache is untouched by a search.
+	if got, err = r.Log(bg, vcs.LogQuery{Limit: 2}); err != nil || len(got) != 2 || got[0].Hash != "5" {
+		t.Fatalf("after: %v %v", got, err)
+	}
+}
+
+// --limit must count matches, not scanned revisions: with every other revision matching and more
+// revisions than the limit, each page still has `limit` matches and pages tile the match list.
+func TestLogSearchPagingCountsMatches(t *testing.T) {
+	f := newFixture(t)
+	for i := 1; i <= 12; i++ {
+		msg := "noise " + strconv.Itoa(i)
+		if i%2 == 0 {
+			msg = "needle " + strconv.Itoa(i)
+		}
+		writeFile(t, f.wc, "f.txt", strconv.Itoa(i))
+		commitAll(t, f.wc, msg)
+	}
+	r := f.repo
+	old := searchWindow
+	searchWindow = 4 // several windows per search
+	t.Cleanup(func() { searchWindow = old })
+	var all []string
+	for skip := 0; ; skip += 3 {
+		p, err := r.Log(bg, vcs.LogQuery{Search: "needle", Skip: skip, Limit: 3})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if skip == 0 && len(p) != 3 {
+			t.Fatalf("first page has %d matches, want 3", len(p))
+		}
+		for _, c := range p {
+			all = append(all, c.Subject)
+		}
+		if len(p) < 3 {
+			break
+		}
+		if skip > 30 {
+			t.Fatal("paging does not end")
+		}
+	}
+	want := []string{"needle 12", "needle 10", "needle 8", "needle 6", "needle 4", "needle 2"}
+	if !slices.Equal(all, want) {
+		t.Fatalf("pages gave %v, want %v", all, want)
+	}
+	p, _ := r.Log(bg, vcs.LogQuery{Search: "needle", Skip: 3, Limit: 3})
+	if len(p) != 3 || p[0].Subject != "needle 6" {
+		t.Fatalf("skip 3: %v", p)
+	}
+}
+
+func TestImageDiffReturnsDataURLs(t *testing.T) {
+	f := newFixture(t)
+	png1 := "\x89PNG\r\n\x1a\n\x00\x00one"
+	png2 := "\x89PNG\r\n\x1a\n\x00\x00two"
+	svg1 := "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>\n"
+	writeFile(t, f.wc, "a.png", png1)
+	writeFile(t, f.wc, "b.svg", svg1)
+	commitAll(t, f.wc, "images")
+	sv(t, f.wc, "propset", "svn:mime-type", "image/svg+xml", "b.svg")
+	sv(t, f.wc, "commit", "-m", "mime")
+	writeFile(t, f.wc, "a.png", png2)
+	writeFile(t, f.wc, "b.svg", svg1+"<!-- x -->\n")
+	r := f.repo
+	b64 := func(mime, s string) string {
+		return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString([]byte(s))
+	}
+
+	d, err := r.FileDiff(bg, vcs.DiffRequest{Path: "a.png"})
+	if err != nil || !d.Binary || d.Old != "" || d.New != "" || d.OldImage != b64("image/png", png1) || d.NewImage != b64("image/png", png2) {
+		t.Fatalf("working png %+v %v", d, err)
+	}
+	// SVG keeps its text (even with an svg mime-type) next to the image data URLs.
+	d, err = r.FileDiff(bg, vcs.DiffRequest{Path: "b.svg"})
+	if err != nil || d.Binary || d.Old != svg1 || d.OldImage != b64(vcs.MIMESVG, svg1) || d.NewImage == "" {
+		t.Fatalf("working svg %+v %v", d, err)
+	}
+	r.Stage(bg, []string{"a.png"})
+	if err := r.Commit(bg, "r4", false); err != nil {
+		t.Fatal(err)
+	}
+	d, err = r.FileDiff(bg, vcs.DiffRequest{Path: "a.png", Commit: "4"})
+	if err != nil || d.OldImage != b64("image/png", png1) || d.NewImage != b64("image/png", png2) {
+		t.Fatalf("commit png %+v %v", d, err)
+	}
+	// Size caps: 3 MB is fine for an image, 11 MB is TooLarge.
+	writeFile(t, f.wc, "a.png", "\x00"+strings.Repeat("x", 3<<20))
+	d, err = r.FileDiff(bg, vcs.DiffRequest{Path: "a.png"})
+	if err != nil || d.TooLarge || d.NewImage == "" {
+		t.Fatalf("3MB png tooLarge=%v err=%v", d.TooLarge, err)
+	}
+	writeFile(t, f.wc, "a.png", "\x00"+strings.Repeat("x", vcs.MaxImageBytes+1))
+	d, err = r.FileDiff(bg, vcs.DiffRequest{Path: "a.png"})
+	if err != nil || !d.TooLarge || d.NewImage != "" {
+		t.Fatalf("11MB png tooLarge=%v err=%v", d.TooLarge, err)
+	}
+}
+
+func TestImageDiffKnownKeySkipsPayload(t *testing.T) {
+	f := newFixture(t)
+	writeFile(t, f.wc, "a.png", "\x89PNG\x00one")
+	commitAll(t, f.wc, "png")
+	writeFile(t, f.wc, "a.png", "\x89PNG\x00two")
+	r := f.repo
+	first, err := r.FileDiff(bg, vcs.DiffRequest{Path: "a.png"})
+	if err != nil || first.ImageKey == "" || first.OldImage == "" {
+		t.Fatalf("first %+v %v", first, err)
+	}
+	same, err := r.FileDiff(bg, vcs.DiffRequest{Path: "a.png", KnownImageKey: first.ImageKey})
+	if err != nil || !same.ImageUnchanged || same.OldImage != "" || same.NewImage != "" {
+		t.Fatalf("unchanged %+v %v", same, err)
+	}
+	writeFile(t, f.wc, "a.png", "\x89PNG\x00three")
+	chg, err := r.FileDiff(bg, vcs.DiffRequest{Path: "a.png", KnownImageKey: first.ImageKey})
+	if err != nil || chg.ImageUnchanged || chg.NewImage == "" {
+		t.Fatalf("changed %+v %v", chg, err)
+	}
+}
+
+// A working copy of a folder created at revision N (not copied, so the path has no earlier
+// history): search windows below N fail with "path not found" and must end the scan instead.
+func TestLogSearchPathCreatedLater(t *testing.T) {
+	f := newFixture(t)
+	for i := 1; i <= 6; i++ {
+		writeFile(t, f.wc, "t.txt", strconv.Itoa(i))
+		commitAll(t, f.wc, "trunk noise "+strconv.Itoa(i))
+	}
+	sv(t, "", "mkdir", "-m", "needle: new folder", f.url+"/branches/late")
+	late := filepath.Join(f.dir, "late")
+	sv(t, "", "checkout", f.url+"/branches/late", late)
+	for i := 1; i <= 3; i++ {
+		writeFile(t, late, "b.txt", strconv.Itoa(i))
+		commitAll(t, late, "needle "+strconv.Itoa(i))
+	}
+	old := searchWindow
+	t.Cleanup(func() { searchWindow = old })
+	r := openTest(t, late)
+	// 2: a window lies wholly before the folder; 3: one straddles its first revision (8).
+	for _, w := range []int64{2, 3} {
+		searchWindow = w
+		got, err := r.Log(bg, vcs.LogQuery{Search: "needle", Limit: 50})
+		if err != nil {
+			t.Fatalf("window %d: search failed at an older window: %v", w, err)
+		}
+		if len(got) != 4 || got[3].Subject != "needle: new folder" {
+			t.Fatalf("window %d: got %d results: %+v", w, len(got), got)
+		}
+	}
+}
+
+// A path missing at the newest revision itself (first window) is an error, not "no matches".
+func TestLogSearchFirstWindowErrorSurfaces(t *testing.T) {
+	f := newFixture(t)
+	writeFile(t, f.wc, "a.txt", "1\n")
+	commitAll(t, f.wc, "needle one")
+	rec := &recorder{inner: f.repo.exec, fail: func(args []string) error {
+		for _, a := range args {
+			if strings.HasPrefix(a, "--search=") {
+				return &execx.CmdError{Stderr: "svn: E195012: Unable to find repository location for 'x' in revision 2"}
+			}
+		}
+		return nil
+	}}
+	f.repo.exec = rec
+	if _, err := f.repo.Log(bg, vcs.LogQuery{Search: "needle"}); err == nil {
+		t.Fatal("first-window path-missing error was swallowed")
 	}
 }

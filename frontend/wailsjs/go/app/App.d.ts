@@ -3,14 +3,31 @@
 import {vcs} from '../models';
 import {app} from '../models';
 import {settings} from '../models';
+import {github} from '../models';
+
+export function AbortOp(arg1:string):Promise<void>;
+
+export function AddFiles(arg1:string,arg2:Array<string>):Promise<void>;
+
+export function Blame(arg1:string,arg2:string,arg3:string):Promise<Array<vcs.BlameLine>>;
 
 export function Branches(arg1:string):Promise<Array<vcs.Branch>>;
 
 export function CancelCheckout():Promise<void>;
 
+export function CancelClone():Promise<void>;
+
 export function CancelOp(arg1:string):Promise<void>;
 
+export function ChangelistAdd(arg1:string,arg2:string,arg3:Array<string>):Promise<void>;
+
+export function ChangelistRemove(arg1:string,arg2:Array<string>):Promise<void>;
+
 export function Checkout(arg1:string,arg2:string,arg3:string,arg4:string):Promise<app.RepoInfo>;
+
+export function CheckoutBranch(arg1:string,arg2:string):Promise<void>;
+
+export function CherryPick(arg1:string,arg2:Array<string>):Promise<void>;
 
 export function Cleanup(arg1:string):Promise<void>;
 
@@ -20,17 +37,75 @@ export function Commit(arg1:string,arg2:string,arg3:boolean):Promise<void>;
 
 export function CommitFiles(arg1:string,arg2:string):Promise<Array<vcs.FileChange>>;
 
+export function ConflictSides(arg1:string,arg2:string):Promise<vcs.ConflictSides>;
+
+export function ContinueOp(arg1:string):Promise<void>;
+
+export function CreateBranch(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;
+
+export function CreateTag(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
+export function CredentialInfo(arg1:string):Promise<app.CredentialInfo>;
+
+export function DeleteBranch(arg1:string,arg2:string,arg3:boolean):Promise<void>;
+
+export function DeleteProperty(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function DeleteTag(arg1:string,arg2:string):Promise<void>;
+
 export function Discard(arg1:string,arg2:Array<vcs.FileChange>):Promise<void>;
+
+export function DiscardChecked(arg1:string,arg2:number,arg3:Array<vcs.FileChange>,arg4:Record<string, string>):Promise<void>;
+
+export function DiscardLines(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
 export function FileDiff(arg1:string,arg2:vcs.DiffRequest):Promise<vcs.FileDiff>;
 
+export function FileLog(arg1:string,arg2:string,arg3:vcs.LogQuery):Promise<Array<vcs.Commit>>;
+
+export function Fingerprints(arg1:string,arg2:Array<string>):Promise<Record<string, string>>;
+
+export function FingerprintsCancel(arg1:string):Promise<void>;
+
+export function FingerprintsCancelable(arg1:string,arg2:Array<string>,arg3:string):Promise<Record<string, string>>;
+
 export function GetSettings():Promise<settings.Settings>;
+
+export function GitHubCancelConnect():Promise<void>;
+
+export function GitHubConnect():Promise<github.Account>;
+
+export function GitHubDisconnect():Promise<void>;
+
+export function GitHubPATConnect(arg1:string):Promise<github.Account>;
+
+export function GitHubReconnect():Promise<app.GitHubState>;
+
+export function GitHubRepos(arg1:boolean):Promise<app.GitHubRepoList>;
+
+export function GitHubStatus():Promise<app.GitHubState>;
 
 export function GitInfo():Promise<app.GitInfo>;
 
 export function HeadMessage(arg1:string):Promise<string>;
 
+export function IgnoreFiles(arg1:string,arg2:Array<string>):Promise<void>;
+
+export function InitRepo(arg1:string):Promise<app.RepoInfo>;
+
+export function InteractiveRebase(arg1:string,arg2:string,arg3:Array<vcs.RebaseItem>):Promise<void>;
+
+export function LFSInfo(arg1:string):Promise<vcs.LFSInfo>;
+
+export function LFSTrack(arg1:string,arg2:string,arg3:boolean):Promise<void>;
+
+export function LockFiles(arg1:string,arg2:Array<string>,arg3:string,arg4:boolean):Promise<void>;
+
 export function Log(arg1:string,arg2:vcs.LogQuery):Promise<Array<vcs.Commit>>;
+
+export function Merge(arg1:string,arg2:string,arg3:vcs.MergeOptions):Promise<void>;
+
+export function MoveFile(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function OpenInExplorer(arg1:string):Promise<void>;
 
@@ -42,30 +117,120 @@ export function OpenRepoAs(arg1:string,arg2:vcs.Kind):Promise<app.RepoInfo>;
 
 export function PickFolder():Promise<string>;
 
+export function Properties(arg1:string,arg2:string):Promise<app.PropertyList>;
+
+export function PushTag(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;
+
+export function Rebase(arg1:string,arg2:string):Promise<void>;
+
+export function RebaseTodo(arg1:string,arg2:string):Promise<Array<vcs.RebaseItem>>;
+
 export function RecentRepos():Promise<Array<settings.RecentRepo>>;
+
+export function RemoteAdd(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function RemoteRemove(arg1:string,arg2:string):Promise<void>;
+
+export function RemoteRename(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function RemoteSetURL(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;
+
+export function Remotes(arg1:string):Promise<Array<vcs.Remote>>;
+
+export function RemoveFiles(arg1:string,arg2:Array<string>,arg3:boolean):Promise<void>;
+
+export function RenameBranch(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function Reset(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function Resolve(arg1:string,arg2:Array<string>):Promise<void>;
 
+export function ResolveConflict(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
+export function ResolveConflictSide(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
 export function RestoreTabs():Promise<Array<app.RepoInfo>>;
+
+export function Revert(arg1:string,arg2:Array<string>):Promise<void>;
+
+export function SVNBranchTag(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
+export function SVNBrowseCancel(arg1:string):Promise<void>;
+
+export function SVNCat(arg1:string,arg2:string,arg3:string,arg4:string):Promise<vcs.FileDiff>;
 
 export function SVNInfo():Promise<app.GitInfo>;
 
-export function SetCredentials(arg1:string,arg2:string,arg3:string):Promise<void>;
+export function SVNLayout(arg1:string):Promise<vcs.SVNLayout>;
+
+export function SVNList(arg1:string,arg2:string,arg3:string,arg4:string):Promise<Array<vcs.RemoteEntry>>;
+
+export function SVNMergePreview(arg1:string,arg2:string,arg3:string,arg4:string):Promise<Array<vcs.MergeEntry>>;
+
+export function SVNRevisionGraph(arg1:string,arg2:number,arg3:string):Promise<vcs.RevGraph>;
+
+export function SVNRevisionInfo(arg1:string,arg2:string,arg3:string,arg4:string):Promise<vcs.RevisionInfo>;
+
+export function SetCredentials(arg1:string,arg2:number,arg3:string,arg4:string):Promise<void>;
+
+export function SetGitHubSSH(arg1:boolean):Promise<void>;
 
 export function SetLanguage(arg1:string):Promise<void>;
 
+export function SetProperty(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
 export function SetTheme(arg1:string):Promise<void>;
+
+export function SetUpstream(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function SettingsNotice():Promise<app.SettingsNotice>;
+
+export function SkipOp(arg1:string):Promise<void>;
 
 export function Stage(arg1:string,arg2:Array<string>):Promise<void>;
 
+export function StageLines(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
+export function StartClone(arg1:string,arg2:string,arg3:boolean):Promise<string>;
+
 export function StartFetch(arg1:string):Promise<string>;
+
+export function StartLFSPull(arg1:string):Promise<string>;
 
 export function StartPull(arg1:string,arg2:boolean):Promise<string>;
 
 export function StartPush(arg1:string,arg2:boolean):Promise<string>;
 
+export function StartSVNMerge(arg1:string,arg2:string,arg3:string,arg4:string):Promise<string>;
+
+export function StartSubmoduleUpdate(arg1:string,arg2:Array<string>,arg3:boolean):Promise<string>;
+
+export function StartSwitch(arg1:string,arg2:string,arg3:string):Promise<string>;
+
+export function StartUpdate(arg1:string,arg2:string):Promise<string>;
+
+export function StashApply(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;
+
+export function StashDrop(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function StashFiles(arg1:string,arg2:string):Promise<Array<vcs.FileChange>>;
+
+export function StashList(arg1:string):Promise<Array<vcs.Stash>>;
+
+export function StashSave(arg1:string,arg2:string,arg3:boolean,arg4:boolean):Promise<void>;
+
 export function Status(arg1:string):Promise<vcs.Status>;
+
+export function Submodules(arg1:string):Promise<Array<vcs.Submodule>>;
+
+export function UnlockFiles(arg1:string,arg2:Array<string>,arg3:boolean):Promise<void>;
 
 export function Unstage(arg1:string,arg2:Array<string>):Promise<void>;
 
 export function WatchStatus(arg1:string):Promise<string>;
+
+export function WorktreeAdd(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;
+
+export function WorktreeRemove(arg1:string,arg2:string,arg3:boolean):Promise<void>;
+
+export function Worktrees(arg1:string):Promise<Array<vcs.Worktree>>;

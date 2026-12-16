@@ -385,3 +385,40 @@ func TestClassifySVNMetadata(t *testing.T) {
 		t.Error("wantDir(.svn/pristine) = true")
 	}
 }
+
+// Operation state: MERGE_HEAD & co. are top-level files; rebase-merge/ and
+// rebase-apply/ are directories whose appearance/removal must refresh too.
+func TestClassifyOperationState(t *testing.T) {
+	root := t.TempDir()
+	gd := filepath.Join(root, ".git")
+	for _, d := range []string{"rebase-merge", "rebase-apply", "objects"} {
+		if err := os.MkdirAll(filepath.Join(gd, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := &source{dir: root, gitDir: gd}
+	cases := []struct {
+		p              string
+		relevant, refs bool
+	}{
+		{filepath.Join(gd, "MERGE_HEAD"), true, true},
+		{filepath.Join(gd, "CHERRY_PICK_HEAD"), true, true},
+		{filepath.Join(gd, "REVERT_HEAD"), true, true},
+		{filepath.Join(gd, "rebase-merge"), true, true},     // created (exists as a dir)
+		{filepath.Join(gd, "rebase-apply"), true, true},     // created
+		{filepath.Join(gd, "rebase-missing"), true, false},  // a removed top-level entry
+		{filepath.Join(gd, "objects"), false, false},        // other dirs stay noise
+		{filepath.Join(gd, "rebase-merge", "msgnum"), true, false}, // rebase step moved
+		{filepath.Join(gd, "rebase-apply", "next"), true, false},
+		{filepath.Join(gd, "rebase-merge", "done"), false, false},
+	}
+	for _, c := range cases {
+		rel, refs := s.classify(c.p, false)
+		if rel != c.relevant || refs != c.refs {
+			t.Errorf("classify(%s) = %v,%v want %v,%v", c.p, rel, refs, c.relevant, c.refs)
+		}
+	}
+	if !s.wantDir(filepath.Join(gd, "rebase-merge")) {
+		t.Error("wantDir(.git/rebase-merge) = false")
+	}
+}

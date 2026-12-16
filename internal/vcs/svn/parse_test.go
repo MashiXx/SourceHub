@@ -354,6 +354,11 @@ func TestStdinPasswordOK(t *testing.T) {
 	if stdinPasswordOK("v19") || !stdinPasswordOK("v110") || stdinPasswordOK("broken") {
 		t.Fatal("version gate")
 	}
+	for v, want := range map[string]bool{"1.8.19": false, "1.9.7": false, "1.10.0": true, "1.14.2\n": true, "2.0": true, "x": false, "": false} {
+		if got := StdinPasswordSupported(v); got != want {
+			t.Errorf("StdinPasswordSupported(%q) = %v", v, got)
+		}
+	}
 }
 
 func TestCmdArgs(t *testing.T) {
@@ -379,27 +384,69 @@ func TestCmdArgs(t *testing.T) {
 
 func TestSelectionHelpers(t *testing.T) {
 	sel := map[string]bool{"dir": true, "stale.txt": true, "a.txt": true}
-	all := []vcs.FileChange{{Path: "a.txt"}, {Path: "dir/x"}, {Path: "dir/y/z"}, {Path: "dirx"}, {Path: "b"}}
+	all := []vcs.FileChange{{Path: "a.txt"}, {Path: "dir"}, {Path: "dir/x"}, {Path: "dir/y/z"}, {Path: "dirx"}, {Path: "b"}}
 	st, un := splitSelection(sel, all)
-	if len(st) != 3 || len(un) != 2 || !st[0].Staged {
+	// Exact rows: selecting "dir" does not select dir/x or dir/y/z.
+	if len(st) != 2 || len(un) != 4 || !st[0].Staged || st[0].Path != "a.txt" || st[1].Path != "dir" {
 		t.Fatalf("%+v %+v", st, un)
 	}
+	if !sel["stale.txt"] {
+		t.Fatal("splitSelection must not mutate the selection")
+	}
+	pruneSelection(sel, all)
 	if sel["stale.txt"] || !sel["dir"] || !sel["a.txt"] {
 		t.Fatalf("selection %v", sel)
 	}
 }
 
 func TestCommitTargets(t *testing.T) {
-	staged := []vcs.FileChange{{Path: "n1/n2/f.txt"}, {Path: "del"}, {Path: "new.txt", OldPath: "old.txt", Kind: vcs.Renamed}}
-	item := map[string]string{
-		"n1": "added", "n1/n2": "added", "n1/n2/f.txt": "added",
-		"del": "deleted", "del/c.txt": "deleted", "other": "added", "un": "unversioned",
-		"new.txt": "added", "old.txt": "deleted",
+	entries := []statusEntry{
+		{Path: "n1", Item: "added"}, {Path: "n1/n2", Item: "added"}, {Path: "n1/n2/f.txt", Item: "added"},
+		{Path: "del", Item: "deleted"}, {Path: "other", Item: "added"}, {Path: "un", Item: "unversioned"},
+		{Path: "new.txt", Item: "added", MovedFrom: "old.txt"}, {Path: "old.txt", Item: "deleted", MovedTo: "new.txt"},
+		{Path: "pd", Props: "modified", Item: "normal"}, {Path: "pd/child.txt", Item: "modified"},
+		{Path: "cp", Item: "added", MovedFrom: "src"}, {Path: "src", Item: "deleted", MovedTo: "cp"},
+		{Path: "cp/m.txt", Item: "modified"},
 	}
-	got := commitTargets(staged, item)
-	want := []string{"del", "del/c.txt", "n1", "n1/n2", "n1/n2/f.txt", "new.txt", "old.txt"}
+	staged := []vcs.FileChange{{Path: "n1/n2/f.txt"}, {Path: "del"}, {Path: "new.txt", OldPath: "old.txt", Kind: vcs.Renamed},
+		{Path: "pd"}, {Path: "cp/m.txt"}}
+	got, err := commitTargets(staged, entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// pd/child.txt is not selected: not a target. cp/m.txt needs its added
+	// (moved) parent cp, and cp needs its move source src.
+	want := []string{"cp", "cp/m.txt", "del", "n1", "n1/n2", "n1/n2/f.txt", "new.txt", "old.txt", "pd", "src"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatal(got)
+	}
+	// A deleted directory with its own unselected deletion rows is refused.
+	entries = append(entries, statusEntry{Path: "del/c.txt", Item: "deleted"}, statusEntry{Path: "del/d.txt", Item: "deleted"})
+	_, err = commitTargets(staged, entries)
+	var ae *apperr.Error
+	if !errors.As(err, &ae) || ae.Code != "svn_commit_needs_children" || ae.Params["path"] != "del" ||
+		!reflect.DeepEqual(ae.Params["children"], []string{"del/c.txt", "del/d.txt"}) || ae.Params["count"] != 2 {
+		t.Fatalf("needs children: %#v", err)
+	}
+	// ...but accepted when they are selected too.
+	staged = append(staged, vcs.FileChange{Path: "del/c.txt"}, vcs.FileChange{Path: "del/d.txt"})
+	if _, err := commitTargets(staged, entries); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestScopeError(t *testing.T) {
+	root := filepath.Join("C:"+string(filepath.Separator), "wc")
+	ce := &execx.CmdError{Args: []string{"commit"}, ExitCode: 1, Stderr: "svn: E200009: Commit failed (details follow):\nsvn: E200009: '" +
+		filepath.Join(root, "m4") + "' is not known to exist in the repository and is not part of the commit, yet its child '" +
+		filepath.Join(root, "m4", "y.txt") + "' is part of the commit\n"}
+	err := scopeError(ce, root, []string{"m4/y.txt"}, []statusEntry{{Path: "m4", Item: "added"}, {Path: "m4/y.txt", Item: "modified"}})
+	var ae *apperr.Error
+	if !errors.As(err, &ae) || ae.Code != "svn_commit_needs_children" || ae.Params["path"] != "m4" {
+		t.Fatalf("%#v", err)
+	}
+	if other := errors.New("x"); scopeError(other, root, nil, nil) != other {
+		t.Fatal("unrelated error changed")
 	}
 }
 

@@ -7,13 +7,21 @@ import { OpsTracker, type DoneEvent, type OpKind, type TrackedOp } from './ops-t
 import { Refresher } from './refresher'
 import { repoCaps, updateCheckSummary, vcsLabels } from './vcs-ui'
 import { authRequiredUrl } from './auth-retry'
-import { forgetSignIn, requestSignIn } from './auth.svelte'
+import { forgetSignIn, requestSignIn, setGenerationLookup } from './auth.svelte'
+import { MutationGate, type MutationKind } from './mutation'
 import { pullMode } from './pull-mode.svelte'
 import { PendingEvents } from './pending-events'
 import { forgetHistory } from './views/history-store.svelte'
 import { forgetSelection } from './views/changes-store'
+import { forgetStashes } from './stash.svelte'
+import { forgetExtras } from './git-extras.svelte'
+import { forgetMergeEditor } from './merge-editor.svelte'
+import { forgetFileViews } from './file-views.svelte'
+import { forgetBrowser } from './repo-browser.svelte'
+import { forgetGraph } from './rev-graph.svelte'
+import { operationOf } from './operation'
 
-export type View = 'changes' | 'history'
+export type View = 'changes' | 'history' | 'stash' | 'merge' | 'fileHistory' | 'blame' | 'repoBrowser' | 'revGraph'
 
 export type OpState = TrackedOp
 
@@ -26,12 +34,14 @@ export const ui = $state<{
   statusError: Record<string, string | undefined>
   /** True while the shown status may be outdated (reload pending/in flight, or it failed). */
   statusStale: Record<string, boolean | undefined>
-  /** Watcher failure per repo (auto-refresh unavailable). */
+  /** Watcher failure per repo: code watch_failed (auto-refresh off) or watch_degraded (limited). */
   watchError: Record<string, string | undefined>
+  /** The watcher health check itself failed (auto-refresh state unknown). */
+  watchUnknown: Record<string, string | undefined>
+  /** The repo's running local mutation (stage/unstage/discard/commit/…); see mutation.ts. */
+  mutation: Record<string, MutationKind | undefined>
   /** Remote operation per repo id (opId "" while Start* is still pending). */
   ops: Record<string, OpState | undefined>
-  /** True while a commit runs: mark/unmark (stage/unstage) is disabled meanwhile. */
-  committing: Record<string, boolean | undefined>
   /** Path of a "will commit" row the last commit failed on (must be unmarked); cleared on the next attempt. */
   commitProblem: Record<string, string | undefined>
   /** Bumped on every repo:changed / manual refresh. */
@@ -48,8 +58,9 @@ export const ui = $state<{
   statusError: {},
   statusStale: {},
   watchError: {},
+  watchUnknown: {},
+  mutation: {},
   ops: {},
-  committing: {},
   commitProblem: {},
   version: {},
   refsVersion: {},
@@ -62,6 +73,23 @@ export function activeRepo(): RepoInfo | undefined {
 }
 
 const isOpen = (id: string) => ui.tabs.some((t) => t.id === id)
+
+/**
+ * Backend generation of the open tab (RepoInfo.generation; changes on every reopen of the
+ * same id), or undefined when the tab is closed. Async flows capture it when they start
+ * and drop their completion when isCurrent() no longer holds.
+ */
+export function tabGeneration(id: string): number | undefined {
+  return ui.tabs.find((t) => t.id === id)?.generation
+}
+
+/** True while the tab is open and is still the instance with generation `gen`. */
+export function isCurrent(id: string, gen: number | undefined): boolean {
+  const g = tabGeneration(id)
+  return g !== undefined && g === gen
+}
+
+setGenerationLookup(tabGeneration)
 
 /** Open repo by id. */
 export function repoById(id: string): RepoInfo | undefined {
@@ -114,13 +142,19 @@ function bump(id: string, refs: boolean) {
 const earlyWatchErrors = new PendingEvents<string>()
 
 function setWatchError(id: string, error: string) {
-  ui.watchError[id] = error || 'watch failed'
+  const next = error || 'watch failed'
+  // A full failure is not downgraded to "limited" by a later degraded report.
+  if (errorCode(ui.watchError[id] ?? '') === 'watch_failed' && errorCode(next) === 'watch_degraded') return
+  ui.watchError[id] = next
+  ui.watchUnknown[id] = undefined
 }
 
 /** Register an opened repo (OpenRepo / Checkout result) as a tab and activate it. */
 export function addTab(info: RepoInfo) {
-  const isNew = !ui.tabs.some((t) => t.id === info.id)
+  const i = ui.tabs.findIndex((t) => t.id === info.id)
+  const isNew = i < 0
   if (isNew) ui.tabs.push(info)
+  else if (ui.tabs[i].generation !== info.generation) ui.tabs[i] = info
   ui.view[info.id] ??= 'changes'
   ui.version[info.id] ??= 0
   ui.refsVersion[info.id] ??= 0
@@ -136,12 +170,16 @@ export function addTab(info: RepoInfo) {
 function checkWatch(id: string) {
   const early = earlyWatchErrors.take(id)
   if (early !== undefined) setWatchError(id, early)
+  const gen = tabGeneration(id)
   api
     .watchStatus(id)
     .then((err) => {
-      if (err && isOpen(id)) setWatchError(id, err)
+      if (err && isCurrent(id, gen)) setWatchError(id, err)
     })
-    .catch(() => {})
+    .catch((e) => {
+      // Don't pretend auto-refresh works: show "status unknown" with manual-refresh guidance.
+      if (isCurrent(id, gen) && !ui.watchError[id]) ui.watchUnknown[id] = errText(e) || 'watch status failed'
+    })
 }
 
 /** Open a folder as a repo tab; asks which VCS when ambiguous. */
@@ -178,6 +216,25 @@ export async function openFolderDialog(): Promise<void> {
   }
 }
 
+/** File > Initialize Repository…: pick a folder, `git init` it and open it as a tab. */
+export async function initRepoDialog(): Promise<void> {
+  let dir = ''
+  try {
+    dir = await api.pickFolder()
+  } catch (e) {
+    toast('error', t('toast.pickFolderFailed'), errText(e))
+    return
+  }
+  if (!dir) return
+  try {
+    const info = await api.initRepo(dir)
+    addTab(info)
+    toast('success', t('init.done', { name: info.name }))
+  } catch (e) {
+    toast('error', t('init.failed'), errText(e))
+  }
+}
+
 export function closeTab(id: string) {
   const i = ui.tabs.findIndex((t) => t.id === id)
   if (i < 0) return
@@ -186,11 +243,19 @@ export function closeTab(id: string) {
   delete ui.statusError[id]
   delete ui.statusStale[id]
   delete ui.watchError[id]
-  delete ui.committing[id]
+  delete ui.watchUnknown[id]
+  mutations.forget(id)
+  delete ui.mutation[id]
   delete ui.commitProblem[id]
   earlyWatchErrors.drop(id)
   forgetHistory(id)
   forgetSelection(id)
+  forgetStashes(id)
+  forgetExtras(id)
+  forgetMergeEditor(id)
+  forgetFileViews(id)
+  forgetBrowser(id)
+  forgetGraph(id)
   statusLoader.forget(id)
   forgetSignIn(id)
   authRetried.delete(id)
@@ -217,6 +282,14 @@ export async function setLanguage(lang: Lang): Promise<void> {
   }
 }
 
+/** Background settings saves (open/close tab) that failed: said once per session (the log keeps it). */
+let settingsErrorShown = false
+function settingsSaveFailed(error: string) {
+  if (settingsErrorShown) return
+  settingsErrorShown = true
+  toast('error', t('settings.saveFailed'), error)
+}
+
 let started = false
 /** Call once from App.svelte onMount. */
 export async function startApp() {
@@ -232,8 +305,10 @@ export async function startApp() {
     if (isOpen(p.repoId)) setWatchError(p.repoId, p.error)
     else earlyWatchErrors.put(p.repoId, p.error)
   })
-  onEvent('op:progress', (p) => ops.progress(p))
-  onEvent('op:done', (p) => ops.done(p))
+  onEvent('settings:error', (p) => settingsSaveFailed(p.error))
+  // Repo-less ops (clone, repoId "") are handled by their own dialog, not the per-repo tracker.
+  onEvent('op:progress', (p) => p.repoId && ops.progress(p))
+  onEvent('op:done', (p) => p.repoId && ops.done(p as DoneEvent))
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
     if (ui.theme === 'system') applyTheme('system')
   })
@@ -245,6 +320,13 @@ export async function startApp() {
   } catch {
     applyTheme('system')
   }
+  api
+    .settingsNotice()
+    .then((n) => {
+      if (n?.backupPath) toast('error', t('settings.corrupt'), t('settings.corruptDetail', { path: n.backupPath }))
+      else if (n?.readOnly) toast('error', t('settings.readOnly'), n.readError || undefined)
+    })
+    .catch(() => {})
   ui.git = await api.gitInfo().catch(() => null)
   const tabs = await api.restoreTabs().catch(() => [])
   for (const t of tabs ?? []) addTab(t)
@@ -253,9 +335,18 @@ export async function startApp() {
 
 /** Display name of a remote operation ("Fetch", "Pull", "Push"; SVN: "Check for updates", "Update"). */
 export function opName(kind: string, repoId?: string): string {
+  if (kind === 'update') return t('ops.svn.updateRev')
+  if (kind === 'switch') return t('ops.svn.switch')
+  if (kind === 'merge') return t('ops.svn.merge')
+  if (kind === 'submodule') return t('ops.submodule')
+  if (kind === 'lfs') return t('ops.lfs')
   if (kind !== 'fetch' && kind !== 'pull' && kind !== 'push') return kind
   return t(vcsLabels(repoId ? repoById(repoId) : activeRepo())[kind])
 }
+
+/** Arguments of each repo's running update / switch / merge (a sign-in retry starts the same op again). */
+export interface OpArgs { rev?: string; url?: string; src?: string; mode?: 'range' | 'auto'; revs?: string; paths?: string[]; init?: boolean }
+const opArgs = new Map<string, OpArgs>()
 
 /** Repos whose current op is the one retry after an SVN sign-in (a second auth failure is just shown). */
 const authRetried = new Set<string>()
@@ -264,7 +355,7 @@ function opFinished(p: DoneEvent) {
   const name = opName(p.kind, p.repoId)
   const retried = authRetried.delete(p.repoId)
   const url = p.error ? authRequiredUrl(p.error) : null
-  if (url !== null && !retried && isOpen(p.repoId) && (p.kind === 'fetch' || p.kind === 'pull')) {
+  if (url !== null && !retried && isOpen(p.repoId) && (p.kind === 'fetch' || p.kind === 'pull' || p.kind === 'update' || p.kind === 'switch' || p.kind === 'merge')) {
     void retryAfterSignIn(p, url, name)
     return
   }
@@ -272,30 +363,114 @@ function opFinished(p: DoneEvent) {
   else if (p.error) toast('error', t('ops.failed', { name }), p.error)
   else if (repoById(p.repoId)?.kind === 'svn' && p.kind === 'fetch') {
     // SVN check for updates: say what was found once the status (out-of-date count) is reloaded.
+    // Nothing is said if the tab was closed (or closed and reopened) meanwhile.
     const id = p.repoId
+    const gen = tabGeneration(id)
     refresh(id).finally(() => {
-      const sum = isOpen(id) && !ui.statusError[id] ? updateCheckSummary(repoById(id), p.kind, ui.status[id]?.behind) : null
+      if (!isCurrent(id, gen)) return
+      const sum = !ui.statusError[id] ? updateCheckSummary(repoById(id), p.kind, ui.status[id]?.behind) : null
       toast('success', t('ops.done', { name }), sum ? tn(sum[0], sum[1]) : undefined)
+    })
+  } else if (p.kind === 'update' || p.kind === 'switch' || p.kind === 'merge') {
+    // Conflicts are postponed by the update / switch / merge: say how many files now need the merge editor.
+    const id = p.repoId
+    const gen = tabGeneration(id)
+    refresh(id).finally(() => {
+      if (!isCurrent(id, gen)) return
+      const n = ui.statusError[id] ? 0 : (ui.status[id]?.unstaged ?? []).filter((f) => f.kind === 'conflicted').length
+      toast('success', t('ops.done', { name }), n ? tn('ops.svn.updateConflicts', n) : undefined)
     })
   } else toast('success', t('ops.done', { name }))
 }
 
 /** An SVN op failed with svn_auth_required: ask for credentials, then start the same op once more. */
 async function retryAfterSignIn(p: DoneEvent, url: string, name: string) {
+  const gen = tabGeneration(p.repoId)
   const ok = await requestSignIn(p.repoId, url, { background: false })
-  if (!ok || !isOpen(p.repoId)) {
+  if (!isCurrent(p.repoId, gen)) return // tab closed or reopened: this op's news is stale
+  if (!ok) {
     toast('error', t('ops.failed', { name }), p.error)
     return
   }
   const kind = p.kind as OpKind
   authRetried.add(p.repoId)
   try {
-    const started = await startOp(p.repoId, kind, kind === 'pull' ? { rebase: pullMode.value === 'rebase' && repoCaps(repoById(p.repoId)).rebase } : {})
+    const started = await startOp(
+      p.repoId,
+      kind,
+      kind === 'pull' ? { rebase: pullMode.value === 'rebase' && repoCaps(repoById(p.repoId)).rebase } : kind === 'update' || kind === 'switch' || kind === 'merge' ? (opArgs.get(p.repoId) ?? {}) : {},
+    )
     if (!started) authRetried.delete(p.repoId)
   } catch (e) {
     authRetried.delete(p.repoId)
     toast('error', t('ops.failed', { name }), errText(e))
   }
+}
+
+/** Per-repo local mutation reservation (see mutation.ts); mirrored into ui.mutation. */
+const mutations = new MutationGate((id, kind) => {
+  if (kind || isOpen(id)) ui.mutation[id] = kind
+})
+
+/** The repo's running local mutation, if any. */
+export function mutationOf(id: string): MutationKind | undefined {
+  return mutations.get(id)
+}
+
+/** Status-bar text of a running mutation ("Staging…" / "Marking…" for SVN, …). */
+export function mutationLabel(id: string, kind: MutationKind): string {
+  const svn = repoById(id)?.kind === 'svn'
+  if (kind === 'staging') return t(svn ? 'mutation.marking' : 'mutation.staging')
+  if (kind === 'unstaging') return t(svn ? 'mutation.unmarking' : 'mutation.unstaging')
+  return t(`mutation.${kind}`)
+}
+
+/**
+ * Run a local mutation of a repo under its single reservation: refused (with a short
+ * notice, unless `quiet`) while another one runs; the reservation is held until the
+ * follow-up status refresh finished. Errors of `fn` propagate.
+ * Returns false when it did not run.
+ */
+export async function runMutation(
+  id: string,
+  kind: MutationKind,
+  fn: () => Promise<unknown>,
+  opts: { quiet?: boolean } = {},
+): Promise<boolean> {
+  const gen = tabGeneration(id)
+  const res = await mutations.run(id, kind, fn, () => (isCurrent(id, gen) ? refresh(id) : Promise.resolve()))
+  if (!res.ran && !opts.quiet) {
+    const cur = mutations.get(id)
+    toast('info', t('mutation.busy', { what: cur ? mutationLabel(id, cur) : '' }))
+  }
+  return res.ran
+}
+
+/** Reserve a repo for a mutation whose steps the caller drives (e.g. a dialog in between); null when busy. */
+export function reserveMutation(id: string, kind: MutationKind) {
+  return mutations.reserve(id, kind)
+}
+
+/** Release a reservation from reserveMutation (no-op when the tab was closed meanwhile). */
+export function releaseMutation(r: NonNullable<ReturnType<typeof reserveMutation>>) {
+  mutations.release(r)
+}
+
+/** The repo's stopped merge / rebase / cherry-pick / revert ('' when none). */
+export function repoOperation(id: string) {
+  return operationOf(ui.status[id])
+}
+
+/**
+ * While an operation is stopped, pull / merge / rebase / cherry-pick / revert / reset /
+ * stash / checkout are refused with a short notice (the banner offers Continue/Skip/Abort).
+ * Returns true when refused.
+ */
+export function refuseDuringOperation(id: string): boolean {
+  const op = repoOperation(id)
+  if (!op) return false
+  toast('info', t('op.blocked', { op: t(`op.name.${op}`) }))
+  return true
 }
 
 /** Remote-op bookkeeping (see ops-tracker.ts); mirrors its state into ui.ops. */
@@ -315,7 +490,8 @@ function alreadyRunning(kind: string, repoId: string) {
  * so repeated calls before Start* returns are refused. Returns false when nothing started.
  * Throws when Start* itself fails.
  */
-export async function startOp(id: string, kind: OpKind, opts: { rebase?: boolean; force?: boolean } = {}): Promise<boolean> {
+export async function startOp(id: string, kind: OpKind, opts: { rebase?: boolean; force?: boolean } & OpArgs = {}): Promise<boolean> {
+  if ((kind === 'pull' || kind === 'update') && refuseDuringOperation(id)) return false
   const r = ops.reserve(id, kind)
   if (!r) {
     alreadyRunning(ops.get(id)?.kind ?? kind, id)
@@ -323,8 +499,23 @@ export async function startOp(id: string, kind: OpKind, opts: { rebase?: boolean
   }
   let opId: string
   try {
+    if (kind === 'update' || kind === 'switch' || kind === 'merge') opArgs.set(id, { rev: opts.rev, url: opts.url, src: opts.src, mode: opts.mode, revs: opts.revs })
     opId =
-      kind === 'fetch' ? await api.startFetch(id) : kind === 'pull' ? await api.startPull(id, !!opts.rebase) : await api.startPush(id, !!opts.force)
+      kind === 'fetch'
+        ? await api.startFetch(id)
+        : kind === 'pull'
+          ? await api.startPull(id, !!opts.rebase)
+          : kind === 'update'
+            ? await api.startUpdate(id, opts.rev ?? '')
+            : kind === 'switch'
+              ? await api.startSwitch(id, opts.url ?? '', opts.rev ?? '')
+              : kind === 'merge'
+                ? await api.startSvnMerge(id, opts.src ?? '', opts.mode ?? 'auto', opts.revs ?? '')
+                : kind === 'submodule'
+                  ? await api.startSubmoduleUpdate(id, opts.paths ?? [], !!opts.init)
+                  : kind === 'lfs'
+                    ? await api.startLFSPull(id)
+                    : await api.startPush(id, !!opts.force)
   } catch (e) {
     ops.fail(r)
     throw e

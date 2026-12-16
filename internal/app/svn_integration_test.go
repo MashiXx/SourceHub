@@ -34,7 +34,7 @@ func TestSVNEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Checkout: %v", err)
 	}
-	if info.Kind != vcs.KindSVN || !info.Capabilities.VirtualStaging || info.Capabilities.Push {
+	if info.Kind != vcs.KindSVN || !info.Capabilities.VirtualStaging || info.Capabilities.Push || info.Capabilities.LineStaging {
 		t.Fatalf("info = %+v", info)
 	}
 	if err := os.WriteFile(filepath.Join(wc, "tệp.txt"), []byte("xin chào\n"), 0o644); err != nil {

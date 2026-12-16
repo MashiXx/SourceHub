@@ -2,10 +2,13 @@
 // unmounted, see App.svelte) is cheap: loaded rows, paging position and selection survive.
 import { errText } from '../api'
 import { appendPage, mergeFirstPage, type HasHash } from './history-logic'
+import { extendGraph, type GraphCache, type GraphCommit } from './graph-layout'
 
-export type PageFetcher<T> = (skip: number, limit: number) => Promise<T[] | null | undefined>
+export type SearchKind = 'all' | 'message' | 'author' | 'hash'
+export interface HistoryQuery { search: string; kind: SearchKind }
+export type PageFetcher<T> = (skip: number, limit: number, q: HistoryQuery) => Promise<T[] | null | undefined>
 
-export class HistoryPager<T extends HasHash> {
+export class HistoryPager<T extends HasHash & { parents?: string[] }> {
   commits = $state<T[]>([])
   loading = $state(false)
   /** A first page has been attempted (successfully or not). */
@@ -23,6 +26,16 @@ export class HistoryPager<T extends HasHash> {
   /** refsVersion the rows were last requested for (-1: never). */
   refsVersion = -1
 
+  /** Active search ("" = the full graph). */
+  query = $state<HistoryQuery>({ search: '', kind: 'all' })
+  private graphCache: GraphCache | null = null
+
+  /** Lane layout of the loaded rows (extended per page; recomputed when the head of the list changed). */
+  get graph(): GraphCache {
+    const list: GraphCommit[] = this.commits.map((c) => ({ hash: c.hash, parents: c.parents ?? [] }))
+    return (this.graphCache = extendGraph(this.graphCache, list))
+  }
+
   /** Bumped on every refresh so late responses from an older load are dropped. */
   private gen = 0
 
@@ -36,7 +49,7 @@ export class HistoryPager<T extends HasHash> {
     const g = ++this.gen
     this.loading = true
     try {
-      const page = (await this.fetchPage(0, this.pageSize)) ?? []
+      const page = (await this.fetchPage(0, this.pageSize, this.query)) ?? []
       if (g !== this.gen) return
       this.now = Date.now() / 1000
       const merged = mergeFirstPage(this.commits, page, this.pageSize)
@@ -60,13 +73,28 @@ export class HistoryPager<T extends HasHash> {
     }
   }
 
+  /** Applies a search (or clears it with an empty term): the list is replaced by the matching commits. */
+  async setQuery(q: HistoryQuery): Promise<void> {
+    const search = q.search.trim()
+    if (search === this.query.search && q.kind === this.query.kind) return
+    this.query = { search, kind: q.kind }
+    this.gen++ // drop responses of the previous query
+    this.commits = []
+    this.done = false
+    this.error = ''
+    this.moreError = ''
+    this.selectedHash = null
+    this.loading = false
+    await this.reload()
+  }
+
   /** Fetch the next page (no-op while loading, finished, or paused by a page error). */
   async loadMore(): Promise<void> {
     if (this.loading || this.done || !this.loaded || this.moreError || !this.commits.length) return
     const g = this.gen
     this.loading = true
     try {
-      const page = (await this.fetchPage(this.commits.length, this.pageSize)) ?? []
+      const page = (await this.fetchPage(this.commits.length, this.pageSize, this.query)) ?? []
       if (g !== this.gen) return
       this.commits = appendPage(this.commits, page)
       this.done = page.length < this.pageSize
@@ -88,7 +116,7 @@ export class HistoryPager<T extends HasHash> {
 const pagers = new Map<string, HistoryPager<any>>()
 
 /** The repo's history state (created on first use). */
-export function historyPager<T extends HasHash>(repoId: string, fetchPage: PageFetcher<T>): HistoryPager<T> {
+export function historyPager<T extends HasHash & { parents?: string[] }>(repoId: string, fetchPage: PageFetcher<T>): HistoryPager<T> {
   let p = pagers.get(repoId)
   if (!p) {
     p = new HistoryPager<T>(fetchPage)

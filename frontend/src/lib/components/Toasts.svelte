@@ -4,6 +4,7 @@
   import { flipOpts, toastT } from '../motion'
   import { toasts, dismiss, type Toast } from '../toast.svelte'
   import * as i18nNs from '../i18n/index.svelte'
+  import { host } from '../commands'
 
   const { t: tr, translateError } = i18nNs
 
@@ -53,7 +54,7 @@
 {#snippet item(x: Toast)}
   {@const v = view(x)}
   <div
-    class="pointer-events-auto rounded-lg border bg-surface-1 p-3 shadow-pop {x.kind === 'error'
+    class="pointer-events-auto rounded-lg border bg-raised p-3 shadow-pop {x.kind === 'error'
       ? 'border-deleted/60'
       : x.kind === 'success'
         ? 'border-added/60'
@@ -90,7 +91,7 @@
             </button>
           </div>
           {#if open[x.id] && v.extra}
-            <pre class="mt-1.5 max-h-48 overflow-auto rounded bg-surface-2 p-2 font-mono text-[11px] whitespace-pre-wrap select-text">{v.extra}</pre>
+            <pre class="mt-1.5 max-h-48 overflow-auto rounded bg-surface-2 p-2 font-mono text-[12px] whitespace-pre-wrap select-text">{v.extra}</pre>
           {/if}
         {/if}
       </div>
@@ -110,6 +111,14 @@
   <div role="alert" aria-live="assertive" class="flex flex-col gap-2">
     {#each errors as x (x.id)}<div animate:flip={flipOpts()} in:toastT out:toastT>{@render item(x)}</div>{/each}
   </div>
+  {#if toasts.overflow > 0}
+    <button
+      type="button"
+      class="pointer-events-auto self-end rounded-md border border-line bg-raised px-2.5 py-1 text-[12px] text-muted shadow-pop hover:bg-hover hover:text-fg"
+      title={tr('activity.open')}
+      onclick={() => host.showActivity()}>{tr('activity.more', { n: toasts.overflow })}</button
+    >
+  {/if}
   <div role="status" aria-live="polite" class="flex flex-col gap-2">
     {#each others as x (x.id)}<div animate:flip={flipOpts()} in:toastT out:toastT>{@render item(x)}</div>{/each}
   </div>

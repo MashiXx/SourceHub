@@ -125,29 +125,44 @@ export interface DiffResult {
   changes: FlatChanges
   /** True when the budget was exceeded and the result is one coarse changed block. */
   coarse: boolean
+  /** Lines added (new side) and deleted (old side) in the changed regions. */
+  added: number
+  deleted: number
+}
+
+/** Number of lines in s[from, to) (a trailing line without "\n" counts). */
+export function countLines(s: string, from: number, to: number): number {
+  if (to <= from) return 0
+  let n = 0
+  for (let i = s.indexOf('\n', from); i >= 0 && i < to; i = s.indexOf('\n', i + 1)) n++
+  return s.charCodeAt(to - 1) === 10 ? n : n + 1
 }
 
 /**
  * Coarse fallback: everything between the common leading and trailing lines is one
- * changed block. Linear time and memory.
+ * changed block. Linear time, no allocation proportional to the input (it compares
+ * characters in place), so it is cheap enough for the UI thread even near the 2 MB limit.
  */
 export function coarseDiff(a: string, b: string): DiffResult {
-  if (a === b) return { changes: [], coarse: true }
-  const la = splitLines(a)
-  const lb = splitLines(b)
-  let pre = 0
-  while (pre < la.lines.length && pre < lb.lines.length && la.lines[pre] === lb.lines[pre]) pre++
-  let suf = 0
-  while (
-    suf < la.lines.length - pre &&
-    suf < lb.lines.length - pre &&
-    la.lines[la.lines.length - 1 - suf] === lb.lines[lb.lines.length - 1 - suf]
-  )
-    suf++
-  return {
-    changes: [la.starts[pre], la.starts[la.lines.length - suf], lb.starts[pre], lb.starts[lb.lines.length - suf]],
-    coarse: true,
+  if (a === b) return { changes: [], coarse: true, added: 0, deleted: 0 }
+  const min = Math.min(a.length, b.length)
+  let p = 0
+  while (p < min && a.charCodeAt(p) === b.charCodeAt(p)) p++
+  // Back up to the start of the line holding the first difference.
+  const pre = p === 0 ? 0 : a.lastIndexOf('\n', p - 1) + 1
+  let s = 0
+  const maxS = min - pre
+  while (s < maxS && a.charCodeAt(a.length - 1 - s) === b.charCodeAt(b.length - 1 - s)) s++
+  let endA = a.length - s
+  const delta = b.length - a.length
+  // Move the end forward (inside the common suffix) to a position that starts a line on both sides.
+  const boundary = (x: string, e: number) => e === 0 || e === x.length || x.charCodeAt(e - 1) === 10
+  if (!boundary(a, endA) || !boundary(b, endA + delta)) {
+    const nl = a.indexOf('\n', endA)
+    endA = nl < 0 ? a.length : nl + 1
   }
+  const endB = endA + delta
+  return { changes: [pre, endA, pre, endB], coarse: true, added: countLines(b, pre, endB), deleted: countLines(a, pre, endA) }
 }
 
 /**
@@ -168,7 +183,11 @@ export function computeDiff(a: string, b: string, budget: DiffBudget = {}): Diff
   const regions = lineRegions(la.lines.map(intern), lb.lines.map(intern), { ...budget, now })
   if (!regions) return coarseDiff(a, b)
   const out: FlatChanges = []
+  let added = 0
+  let deleted = 0
   for (const [fa, ta, fb, tb] of regions) {
+    added += tb - fb
+    deleted += ta - fa
     const fromA = la.starts[fa]
     const toA = la.starts[ta]
     const fromB = lb.starts[fb]
@@ -178,10 +197,12 @@ export function computeDiff(a: string, b: string, budget: DiffBudget = {}): Diff
       out.push(fromA, toA, fromB, toB)
       continue
     }
-    for (const c of charDiff(a.slice(fromA, toA), b.slice(fromB, toB), { scanLimit: 2000, timeout: 50 }))
+    // The character diff's own timeout never runs past the overall deadline.
+    const timeout = budget.deadline === undefined ? 50 : Math.max(1, Math.min(50, budget.deadline - now()))
+    for (const c of charDiff(a.slice(fromA, toA), b.slice(fromB, toB), { scanLimit: 2000, timeout }))
       out.push(c.fromA + fromA, c.toA + fromA, c.fromB + fromB, c.toB + fromB)
   }
-  return { changes: out, coarse: false }
+  return { changes: out, coarse: false, added, deleted }
 }
 
 export function toChanges(flat: FlatChanges): Change[] {
@@ -190,8 +211,33 @@ export function toChanges(flat: FlatChanges): Change[] {
   return out
 }
 
-/** Synchronous budget for diffs computed on the UI thread. */
+/** Budget of fastDiff (tests and tools; the UI thread uses boundedSyncDiff instead). */
 export const SYNC_BUDGET_MS = 300
+
+/** Inputs at most this size (lines and characters, a + b) may be diffed precisely on the UI thread. */
+export const UI_SYNC_MAX_LINES = 200
+export const UI_SYNC_MAX_CHARS = 20_000
+/** Time budget for a precise diff on the UI thread. */
+export const UI_SYNC_BUDGET_MS = 50
+
+/** True when a + b is small enough to diff precisely on the UI thread (stops counting early). */
+export function isTrivialDiff(a: string, b: string): boolean {
+  if (a.length + b.length > UI_SYNC_MAX_CHARS) return false
+  let lines = 0
+  for (const s of [a, b]) {
+    for (let i = s.indexOf('\n'); i >= 0; i = s.indexOf('\n', i + 1)) if (++lines > UI_SYNC_MAX_LINES) return false
+  }
+  return true
+}
+
+/**
+ * The only diff the UI thread runs synchronously: precise (≤ UI_SYNC_BUDGET_MS) for trivial
+ * inputs, otherwise the linear coarse block. Bounded for any input up to the 2 MB limit.
+ */
+export function boundedSyncDiff(a: string, b: string): DiffResult {
+  if (!isTrivialDiff(a, b)) return coarseDiff(a, b)
+  return computeDiff(a, b, { deadline: performance.now() + UI_SYNC_BUDGET_MS })
+}
 
 /** Drop-in `diffConfig.override` for @codemirror/merge (synchronous, time-budgeted). */
 export function fastDiff(a: string, b: string): readonly Change[] {

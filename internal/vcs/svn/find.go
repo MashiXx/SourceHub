@@ -38,6 +38,9 @@ var versionOf = func(path string) (string, error) {
 // FindSVN, or lazily by stdinPasswordOK).
 var knownVersions sync.Map
 
+// macSVNDirs: Homebrew (Apple silicon, Intel) and MacPorts install folders.
+var macSVNDirs = []string{"/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"}
+
 // svnCandidates lists where svn is looked for, in order: PATH, then the
 // usual Windows install folders (TortoiseSVN with command line tools,
 // SlikSVN, CollabNet/plain Subversion) under %ProgramFiles% and
@@ -62,6 +65,15 @@ func svnCandidates() []string {
 	exe := "svn"
 	if runtime.GOOS == "windows" {
 		exe = "svn.exe"
+	}
+	if runtime.GOOS == "darwin" {
+		// A Finder-launched app gets a minimal PATH (/usr/bin:/bin:...), without Homebrew/MacPorts.
+		for _, dir := range macSVNDirs {
+			p := filepath.Join(dir, exe)
+			if fi, err := statFile(p); err == nil && fi.Mode().IsRegular() {
+				add(p)
+			}
+		}
 	}
 	for _, env := range []string{"ProgramFiles", "ProgramFiles(x86)"} {
 		base := getenv(env)
@@ -125,6 +137,22 @@ func checkSVN(path string) (string, error) {
 	return version, nil
 }
 
+// StdinPasswordMinMajor/StdinPasswordMinMinor is the first svn version with
+// --password-from-stdin (1.10). Older clients (1.8/1.9) get a password only
+// as a --password argument, which other local processes can read from the
+// process list: the UI should warn before using a password with them.
+const (
+	StdinPasswordMinMajor = 1
+	StdinPasswordMinMinor = 10
+)
+
+// StdinPasswordSupported reports whether an svn of version "x.y[.z]" accepts
+// --password-from-stdin. Unparsable versions report false.
+func StdinPasswordSupported(version string) bool {
+	major, minor, ok := parseVersion(strings.TrimSpace(version))
+	return ok && (major > StdinPasswordMinMajor || (major == StdinPasswordMinMajor && minor >= StdinPasswordMinMinor))
+}
+
 // stdinPasswordOK reports whether the svn at bin supports
 // --password-from-stdin (svn ≥ 1.10). Unknown versions report false, so a
 // password is then passed with --password (what svn 1.8/1.9 accept).
@@ -138,6 +166,5 @@ func stdinPasswordOK(bin string) bool {
 		v = strings.TrimSpace(out)
 		knownVersions.Store(bin, v)
 	}
-	major, minor, ok := parseVersion(v.(string))
-	return ok && (major > 1 || (major == 1 && minor >= 10))
+	return StdinPasswordSupported(v.(string))
 }

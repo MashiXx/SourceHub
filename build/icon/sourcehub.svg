@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- SourceHub mark (master, used >= 32 px).
+       An "S" drawn as a commit graph: two arcs are the history line, the end dots are
+       commits, the ringed centre node is the hub where Git and SVN meet. -->
+  <defs>
+    <linearGradient id="bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5B8CFF"/>
+      <stop offset="1" stop-color="#2A47C9"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="32" y1="2" x2="32" y2="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)"/>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#sheen)"/>
+  <rect x="2.5" y="2.5" width="59" height="59" rx="13.5" fill="none" stroke="#fff" stroke-opacity=".14"/>
+  <path d="M39.66 15.57A10 10 0 1 0 32 32A10 10 0 1 1 24.34 48.43" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round"/>
+  <circle cx="39.66" cy="15.57" r="5" fill="#fff"/>
+  <circle cx="24.34" cy="48.43" r="5" fill="#fff"/>
+  <circle cx="32" cy="32" r="7.5" fill="#fff"/>
+  <circle cx="32" cy="32" r="3.25" fill="#2F52D8"/>
+</svg>

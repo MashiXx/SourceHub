@@ -1,0 +1,71 @@
+# Unsigned macOS build of SourceHub (universal: arm64 + x86_64) as a .dmg artifact.
+# No secrets are needed. To sign/notarize later, see the comment at the bottom.
+name: macos
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod # go.mod pins the Go version (1.26+), keep a single source of truth
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Wails CLI (same version as go.mod)
+        run: |
+          WAILS_VERSION="$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v2)"
+          echo "Wails $WAILS_VERSION"
+          go install "github.com/wailsapp/wails/v2/cmd/wails@${WAILS_VERSION}"
+
+      - name: Frontend dependencies
+        run: npm ci
+        working-directory: frontend
+
+      - name: Build (universal, unsigned)
+        run: wails build -platform darwin/universal -clean -trimpath
+
+      - name: Ad-hoc sign (required for arm64 to launch; not a Developer ID signature)
+        run: codesign --force --deep --sign - build/bin/SourceHub.app
+
+      - name: Create .dmg
+        run: |
+          mkdir -p dist
+          hdiutil create -volname SourceHub -srcfolder build/bin/SourceHub.app -ov -format UDZO dist/SourceHub-macos-universal.dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SourceHub-macos-universal
+          path: dist/SourceHub-macos-universal.dmg
+          if-no-files-found: error
+
+      # Informational: the Go test suite on macOS (needs git, which the runner has, and svn).
+      - name: Install svn for the integration tests
+        continue-on-error: true
+        run: brew install subversion
+
+      - name: Go tests (informational, does not block the .dmg)
+        continue-on-error: true
+        run: go test ./...
+
+# Signing + notarization (later, needs an Apple Developer account): store the Developer ID
+# certificate (.p12, base64) and an App Store Connect API key / app-specific password as
+# repository secrets, import the certificate into a temporary keychain, replace the ad-hoc
+# `codesign` step with `codesign --force --deep --options runtime --timestamp --sign "Developer ID Application: ..."`,
+# then `xcrun notarytool submit SourceHub-macos-universal.dmg --wait ...` and `xcrun stapler staple`.

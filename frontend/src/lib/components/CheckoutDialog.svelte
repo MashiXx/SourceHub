@@ -2,7 +2,7 @@
   import { dialogT, fadeT } from '../motion'
   // File › Checkout SVN… : URL + target folder (+ optional credentials). The backend checks
   // out synchronously and opens the repo; we then register it as a tab like OpenRepo results.
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import { FolderOpen, LoaderCircle, TriangleAlert } from '@lucide/svelte'
   import { api, errText, type GitInfo } from '../api'
   import { addTab } from '../state.svelte'
@@ -10,11 +10,12 @@
   import { focusTrap } from '../a11y/focus-trap'
   import { errorCode, errorDetail, t, translateError } from '../i18n/index.svelte'
   import { checkoutTarget } from '../vcs-ui'
+  import { svnStdinPassword } from '../auth-retry'
 
-  let { onclose }: { onclose: () => void } = $props()
+  let { onclose, initialUrl = '' }: { onclose: () => void; initialUrl?: string } = $props()
 
   let svn = $state<GitInfo | null>(null)
-  let url = $state('')
+  let url = $state(untrack(() => initialUrl))
   let dir = $state('')
   let user = $state('')
   let pass = $state('')
@@ -23,6 +24,8 @@
   let error = $state('')
   let userEl = $state<HTMLInputElement>()
 
+  /** svn < 1.10 receives the password on its command line: say so before it is used. */
+  const passwordInArgs = $derived(!!svn?.ok && !svnStdinPassword(svn.version))
   const canSubmit = $derived(!busy && url.trim() !== '' && dir.trim() !== '')
 
   onMount(() => {
@@ -94,9 +97,9 @@
   }
 </script>
 
-<div class="fixed inset-0 z-50 grid place-items-center bg-[rgb(12_16_22/0.36)]" in:fadeT|global>
+<div class="fixed inset-0 z-50 grid place-items-center bg-scrim" in:fadeT|global>
   <div in:dialogT|global
-    class="w-[520px] max-w-[92vw] rounded-xl border border-line bg-surface-1 p-5 shadow-dialog"
+    class="w-[520px] max-w-[92vw] rounded-xl border border-line bg-raised p-5 shadow-dialog"
     role="dialog"
     tabindex="-1"
     aria-modal="true"
@@ -166,7 +169,7 @@
               <FolderOpen size={14} aria-hidden="true" />{t('checkout.browse')}
             </button>
           </div>
-          <span id="sh-checkout-dir-hint" class="text-[11px] text-muted">{t('checkout.dirHint')}</span>
+          <span id="sh-checkout-dir-hint" class="text-[12px] text-muted">{t('checkout.dirHint')}</span>
         </div>
 
         <fieldset class="mt-1 flex flex-col gap-2 rounded-md border border-line px-3 pt-1 pb-3">
@@ -181,6 +184,11 @@
               <input class="field" type="password" autocomplete="off" disabled={busy} bind:value={pass} />
             </label>
           </div>
+          {#if passwordInArgs}
+            <p class="flex items-start gap-1.5 text-[12px] leading-snug text-modified" data-password-argv-warning>
+              <TriangleAlert size={13} class="mt-px shrink-0" aria-hidden="true" />{t('checkout.argvWarning', { version: svn?.version ?? '' })}
+            </p>
+          {/if}
         </fieldset>
 
         {#if error}
@@ -189,7 +197,7 @@
             <div class="font-medium text-fg">{t('checkout.failed')}</div>
             <div class="mt-0.5 break-words text-muted">{translateError(error)}</div>
             {#if detail}
-              <pre class="mt-1.5 max-h-24 overflow-auto font-mono text-[11px] whitespace-pre-wrap text-muted">{detail}</pre>
+              <pre class="mt-1.5 max-h-24 overflow-auto font-mono text-[12px] whitespace-pre-wrap text-muted">{detail}</pre>
             {/if}
           </div>
         {/if}

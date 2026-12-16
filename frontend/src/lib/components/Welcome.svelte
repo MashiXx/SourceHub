@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { CloudDownload, Download, FolderGit2, FolderOpen, TriangleAlert } from '@lucide/svelte'
-  import { host } from '../commands'
+  import { CloudDownload, Download, FolderGit2, FolderOpen, Cloud, FolderPlus, GitFork, TriangleAlert } from '@lucide/svelte'
+  import { command, host, shortcutText } from '../commands'
   import AppLogo from './AppLogo.svelte'
   import { api, type RecentRepo } from '../api'
-  import { openFolderDialog, openPath, ui } from '../state.svelte'
+  import { initRepoDialog, openFolderDialog, openPath, ui } from '../state.svelte'
   import { relativeTime } from '../format'
   import { t, translateError } from '../i18n/index.svelte'
 
@@ -21,7 +21,7 @@
 </script>
 
 <div class="fade-in grid h-full place-items-center overflow-auto bg-surface-0 p-6">
-  <div class="w-[560px] max-w-full -translate-y-[4vh]">
+  <div class="w-[860px] max-w-full -translate-y-[4vh]">
     {#if ui.git && !ui.git.ok}
       <div class="mb-4 flex items-start gap-3 rounded-lg border border-modified/40 bg-modified/10 p-3">
         <TriangleAlert size={18} class="mt-0.5 shrink-0 text-modified" />
@@ -38,7 +38,7 @@
       </div>
     {/if}
 
-    <div class="overflow-hidden rounded-[12px] border border-line bg-surface-1 shadow-[0_1px_2px_rgb(16_24_40/0.05),0_8px_24px_-12px_rgb(16_24_40/0.12)]">
+    <div class="overflow-hidden rounded-[12px] border border-line bg-surface-1 shadow-card">
       <div class="flex items-center gap-3.5 px-6 pt-6 pb-5">
         <AppLogo size={44} />
         <div>
@@ -54,7 +54,28 @@
         >
           <FolderOpen size={16} />
           {t('welcome.openFolder')}
-          <kbd class="ml-1 rounded bg-white/20 px-1 font-sans text-[11px] text-on-primary">Ctrl+O</kbd>
+          <kbd class="ml-1 rounded bg-white/20 px-1 font-sans text-[12px] text-on-primary">{shortcutText(command('file.open').shortcut)}</kbd>
+        </button>
+        <button
+          class="flex h-8 items-center gap-2 rounded-md border border-line bg-surface-1 px-3 font-medium hover:bg-hover"
+          onclick={() => host.showClone()}
+        >
+          <GitFork size={16} class="text-muted" />
+          {t('welcome.clone')}
+        </button>
+        <button
+          class="flex h-8 items-center gap-2 rounded-md border border-line bg-surface-1 px-3 font-medium hover:bg-hover"
+          onclick={() => host.showClone('github')}
+        >
+          <Cloud size={16} class="text-muted" />
+          {t('welcome.cloneGithub')}
+        </button>
+        <button
+          class="flex h-8 items-center gap-2 rounded-md border border-line bg-surface-1 px-3 font-medium hover:bg-hover"
+          onclick={() => void initRepoDialog()}
+        >
+          <FolderPlus size={16} class="text-muted" />
+          {t('welcome.init')}
         </button>
         <button
           class="flex h-8 items-center gap-2 rounded-md border border-line bg-surface-1 px-3 font-medium hover:bg-hover"
@@ -77,7 +98,7 @@
               title={r.path}
               onclick={() => openPath(r.path)}
             >
-              <span class="grid size-8 shrink-0 place-items-center rounded-md bg-surface-0 text-muted group-hover:bg-surface-1 group-hover:text-accent"><FolderGit2 size={16} /></span>
+              <span class="grid size-8 shrink-0 place-items-center rounded-md border border-chip-line bg-chip text-muted group-hover:text-accent"><FolderGit2 size={16} /></span>
               <div class="min-w-0 flex-1">
                 <div class="truncate font-medium">{r.name}</div>
                 <div class="truncate text-[12px] text-muted">{r.path}</div>

@@ -9,7 +9,7 @@
 // - closing a tab drops the repo's op state; late events and late Start* results from the
 //   closed instance are ignored, even when the same repo id is opened again.
 
-export type OpKind = 'fetch' | 'pull' | 'push'
+export type OpKind = 'fetch' | 'pull' | 'push' | 'update' | 'switch' | 'merge' | 'submodule' | 'lfs'
 
 export interface TrackedOp {
   /** "" while Start* has not returned yet (pending). */

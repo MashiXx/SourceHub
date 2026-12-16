@@ -19,7 +19,9 @@ test.describe('workspace', () => {
     await page.getByRole('listbox', { name: 'Unstaged files' }).getByRole('option', { name: /app\.go/ }).click()
     await expect(page.getByRole('main').getByText('internal/app/app.go', { exact: true })).toBeVisible()
     await expect(page.locator('.cm-editor').first()).toBeVisible()
-    await expect(page.getByText('line 21 changed').first()).toBeVisible()
+    // The mock's app.go diff: an import added on the new side, the old logger import changed on the old side.
+    await expect(page.locator('.cm-merge-b .cm-changedLine').filter({ hasText: '"sourcehub/internal/watch"' })).toBeVisible()
+    await expect(page.locator('.cm-merge-a .cm-changedLine').filter({ hasText: '"log"' })).toBeVisible()
   })
 
   test('stage / unstage from the keyboard (Space / Enter on the listbox)', async ({ page }) => {
@@ -31,6 +33,8 @@ test.describe('workspace', () => {
     await expect(unstaged.getByRole('option').first()).toHaveAttribute('aria-selected', 'true')
     await page.keyboard.press('Space')
     expect((await waitCalls(page, 'Stage'))[0]).toEqual(['d:/mashicode/sourcehub', ['internal/app/app.go']])
+    // One local mutation per repo: the next action waits until the stage (and its refresh) finished.
+    await expect(page.locator('[data-mutation]')).toHaveCount(0)
 
     const staged = page.getByRole('listbox', { name: 'Staged files', exact: true })
     await staged.focus()
@@ -214,7 +218,7 @@ test.describe('svn', () => {
     await dialog.getByRole('button', { name: /Sign in/i }).click()
     await expect(dialog).toBeHidden()
     const creds = await waitCalls(page, 'SetCredentials')
-    expect(creds[0][1]).toBe('alice')
+    expect(creds[0][2]).toBe('alice') // (id, generation, user, pass)
     await waitCalls(page, 'StartPull', 2) // the retry
     // Retry succeeded: the "2 updates" count on the Update button is gone.
     await expect(page.getByRole('button', { name: /^2 Update/ })).toHaveCount(0, { timeout: 5000 })

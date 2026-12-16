@@ -27,12 +27,21 @@ func (r *Repo) Fetch(ctx context.Context, progress func(string)) error {
 			return err
 		}
 		n := 0
+		locks := map[string]string{}
 		for _, e := range entries {
 			if e.ReposChanged {
 				n++
 			}
+			if e.ReposLockOwner != "" && e.LockOwner == "" {
+				p := e.Path
+				if p == "" {
+					p = "."
+				}
+				locks[p] = e.ReposLockOwner
+			}
 		}
 		r.mu.Lock()
+		r.remoteLocks = locks
 		r.behind = n
 		r.mu.Unlock()
 		return nil

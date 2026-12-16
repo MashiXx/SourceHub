@@ -4,7 +4,8 @@
   // password lives only in this component's state and dies with it.
   import { KeyRound } from '@lucide/svelte'
   import { errText } from '../api'
-  import { cancelSignIn, submitSignIn, type SignInRequest } from '../auth.svelte'
+  import { cancelSignIn, passwordViaStdin, submitSignIn, type SignInRequest } from '../auth.svelte'
+  import { TriangleAlert } from '@lucide/svelte'
   import { focusTrap } from '../a11y/focus-trap'
   import { t, translateError } from '../i18n/index.svelte'
   import { repoById } from '../state.svelte'
@@ -17,6 +18,18 @@
   let pass = $state('')
   let busy = $state(false)
   let error = $state('')
+  /** svn < 1.10: the password goes on the svn command line; warn before it is typed. */
+  let argvWarning = $state(false)
+  $effect(() => {
+    const id = request.repoId
+    let live = true
+    passwordViaStdin(id).then((ok) => {
+      if (live) argvWarning = !ok
+    })
+    return () => {
+      live = false
+    }
+  })
 
   async function submit(e: SubmitEvent) {
     e.preventDefault()
@@ -43,14 +56,14 @@
   }
 </script>
 
-<div class="fixed inset-0 z-50 grid place-items-center bg-[rgb(12_16_22/0.36)]" in:fadeT|global>
+<div class="fixed inset-0 z-50 grid place-items-center bg-scrim" in:fadeT|global>
   <div in:dialogT|global
-    class="w-[420px] max-w-[90vw] rounded-xl border border-line bg-surface-1 p-5 shadow-dialog"
+    class="w-[420px] max-w-[90vw] rounded-xl border border-line bg-raised p-5 shadow-dialog"
     role="dialog"
     tabindex="-1"
     aria-modal="true"
     aria-labelledby="sh-signin-title"
-    aria-describedby="sh-signin-desc sh-signin-note"
+    aria-describedby="sh-signin-desc sh-signin-note sh-signin-argv"
     onkeydown={key}
     use:focusTrap
   >
@@ -62,6 +75,11 @@
       {#if repoName}<span class="font-medium text-fg">{t('signin.repo', { name: repoName })}</span>{' '}{/if}{t('signin.message')}
     </p>
     <p id="sh-signin-note" class="mt-1.5 text-[12px] text-muted leading-relaxed">{t('signin.sessionNote')}</p>
+    {#if argvWarning}
+      <p id="sh-signin-argv" class="mt-1.5 flex items-start gap-1.5 text-[12px] leading-relaxed text-modified" role="note" data-password-argv-warning>
+        <TriangleAlert size={13} class="mt-0.5 shrink-0" aria-hidden="true" />{t('signin.argvWarning')}
+      </p>
+    {/if}
 
     <form class="mt-4 flex flex-col gap-3" autocomplete="off" onsubmit={submit}>
       <label class="flex flex-col gap-1">

@@ -16,4 +16,9 @@ type Settings struct {
 	KindChoice map[string]vcs.Kind `json:"kindChoice"`
 	Theme      string              `json:"theme"`    // "system" | "dark" | "light"
 	Language   string              `json:"language"` // "vi" | "en"
+	// GitHubLogin is the account shown as "connected as …" (never a token: the
+	// token lives in the user's git credential helper). GitHubSSH remembers the
+	// HTTPS/SSH choice of the clone list.
+	GitHubLogin string `json:"githubLogin"`
+	GitHubSSH   bool   `json:"githubSSH"`
 }

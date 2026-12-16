@@ -8,9 +8,12 @@
 // - initial focus: the checked item (menuitemradio/checkbox) or else the first enabled item;
 // - ArrowDown/ArrowUp (wrapping), Home/End move focus; disabled items are skipped;
 // - Enter/Space activate the focused item;
-// - Escape closes and returns focus to the trigger; Tab closes (focus moves on naturally);
+// - Escape closes and returns focus to the trigger; Tab / Shift+Tab close and move focus explicitly to
+//   the tabbable control after / before the trigger (the focused item is being removed, so the
+//   browser's own Tab movement from it is unreliable);
 // - when the menu closes while focus is inside it (item activated), focus returns to the trigger.
 import { menuKeyIndex } from './roving'
+import { tabbables } from './focus-trap'
 
 export interface MenuItemState {
   checked?: boolean
@@ -41,6 +44,48 @@ export function menuKeyAction(key: string, count: number, cur: number, enabled?:
     default:
       return null
   }
+}
+
+// Node.compareDocumentPosition bits (literal so this module also loads outside a browser).
+const PRECEDING = 2
+const FOLLOWING = 4
+const CONTAINED_BY = 16
+
+/**
+ * The element Tab (or Shift+Tab when `backward`) reaches from `anchor` in document order, among
+ * `list` (tabbable elements in DOM order). Elements inside `anchor` are skipped when moving
+ * forward, so a container anchor (menu bar, list) is left as a whole. Null when there is none.
+ */
+export function adjacentTabbable<T extends Pick<Node, 'compareDocumentPosition'>>(
+  list: readonly T[],
+  anchor: Pick<Node, 'compareDocumentPosition'>,
+  backward: boolean,
+): T | null {
+  if (backward) {
+    for (let i = list.length - 1; i >= 0; i--) {
+      const pos = anchor.compareDocumentPosition(list[i] as unknown as Node)
+      if (pos & PRECEDING) return list[i]
+    }
+    return null
+  }
+  for (const el of list) {
+    const pos = anchor.compareDocumentPosition(el as unknown as Node)
+    if (pos & FOLLOWING && !(pos & CONTAINED_BY)) return el
+  }
+  return null
+}
+
+/**
+ * Moves focus to the control after (`backward`: before) `anchor` in the page's tab order,
+ * ignoring everything inside `exclude` (the closing menu). Returns false when nothing was found.
+ */
+export function focusAdjacent(anchor: HTMLElement, backward: boolean, exclude?: HTMLElement | null): boolean {
+  const scope = (anchor.closest('[aria-modal="true"]') as HTMLElement | null) ?? document.body
+  const list = tabbables(scope).filter((el) => el !== anchor && !(exclude && exclude.contains(el)))
+  const el = adjacentTabbable(list, anchor, backward)
+  if (!el) return false
+  el.focus()
+  return true
 }
 
 export interface PopupMenuOptions {
@@ -75,7 +120,13 @@ export function popupMenu(node: HTMLElement, options: PopupMenuOptions) {
     const a = menuKeyAction(e.key, list.length, cur, (i) => !isDisabled(list[i]))
     if (!a) return
     if (a.type === 'close' && !a.refocus) {
-      opts.onclose() // Tab: let the browser move focus on
+      // Tab / Shift+Tab: leave the menu as if the key had been pressed on the trigger.
+      e.preventDefault()
+      e.stopPropagation()
+      const trigger = opts.trigger
+      const moved = trigger?.isConnected ? focusAdjacent(trigger, e.shiftKey, node) : false
+      if (!moved) trigger?.focus()
+      opts.onclose()
       return
     }
     // A focused <button> activates natively on Enter/Space (handling it here too would double-click).

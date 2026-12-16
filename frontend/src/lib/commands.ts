@@ -2,14 +2,28 @@
 // Keyboard Shortcuts dialog. Labels are i18n keys (see i18n/menu-messages.ts).
 import { tick } from 'svelte'
 import * as Runtime from '../../wailsjs/runtime/runtime'
+import { isMac, platform, type OS } from './platform'
 import { api, errText } from './api'
 import { dialog } from './dialogs.svelte'
 import { diffMode, setDiffMode } from './diff-mode.svelte'
 import { i18n, t, type Lang } from './i18n/index.svelte'
-import { activeRepo, applyTheme, closeTab, opName, openFolderDialog, refresh, refreshAll, setLanguage, startOp, ui } from './state.svelte'
+import { activeRepo, applyTheme, closeTab, isCurrent, opName, initRepoDialog, openFolderDialog, refreshAll, runMutation, setLanguage, startOp, tabGeneration, ui } from './state.svelte'
 import { pullMode } from './pull-mode.svelte'
 import { toast } from './toast.svelte'
 import { hasPullModes, repoCaps, vcsLabels } from './vcs-ui'
+import { openRefDialog } from './ref-actions.svelte'
+import { applyStash, openStashDialog, stashState } from './stash.svelte'
+import { extras, lfsAvailable, lfsPull, openExtrasDialog, updateSubmodules } from './git-extras.svelte'
+import { lineTargets } from './line-selection.svelte'
+import { copyText } from './clipboard'
+import { abortOp, continueOp, historySelection, openInteractiveRebase, opLabel, skipOp } from './history-edit.svelte'
+import { operationBanner } from './operation'
+import { conflictedFiles, openConflict } from './merge-editor.svelte'
+import { activeFocus, canBlameKind, openBlame, openFileHistory } from './file-views.svelte'
+import { mergeTargets } from './merge-targets.svelte'
+import { openUpdateDialog } from './file-ops.svelte'
+import { openSvnDialog, type SvnDialogMode } from './svn-ops.svelte'
+import type { LineAction } from './components/line-select'
 
 export type MenuId = 'file' | 'edit' | 'view' | 'repo' | 'window' | 'help'
 
@@ -28,6 +42,11 @@ export interface Command {
   run: () => void | Promise<void>
   enabled?: () => boolean
   checked?: () => boolean
+  /**
+   * Shortcut only active inside that region (e.g. plain "S" in the Local Changes diff); the
+   * global handler ignores it, the region calls handleScopedShortcut.
+   */
+  scope?: 'diff'
 }
 
 // ---------------------------------------------------------------- host hooks
@@ -36,7 +55,13 @@ export interface Command {
 export const host = {
   showShortcuts: () => {},
   showAbout: () => {},
-  showCheckout: () => {},
+  /** Opens the SVN checkout dialog, optionally with the URL filled in. */
+  showCheckout: (_url?: string) => {},
+  showClone: (_source?: string) => {},
+  showGitHubAccount: () => {},
+  showActivity: () => {},
+  /** Opens the command palette: the command list, or the "Go to branch" list. */
+  showPalette: (_mode: 'commands' | 'branches' = 'commands') => {},
   /** True while one of the app's own modal dialogs (shortcuts/about) is open. */
   modalOpen: () => false,
   maximised: false,
@@ -74,14 +99,6 @@ export const windowCtl = {
   },
 }
 
-async function copyText(s: string): Promise<void> {
-  try {
-    if ((window as any).runtime?.ClipboardSetText && (await Runtime.ClipboardSetText(s))) return
-  } catch {
-    /* fall through */
-  }
-  await navigator.clipboard.writeText(s)
-}
 
 async function readText(): Promise<string> {
   try {
@@ -131,17 +148,52 @@ const idle = () => {
   const id = repoId()
   return !!id && !ui.ops[id]
 }
-/** Mark/unmark (stage/unstage) waits while a commit of the repo runs. */
-const notCommitting = () => !ui.committing[repoId() ?? '']
+/** Local mutations (stage/unstage/commit/discard/cleanup/…) run one at a time per repo. */
+const noMutation = () => !ui.mutation[repoId() ?? '']
+/** No merge/rebase/cherry-pick/revert is stopped in the active repo. */
+const noOperation = () => !ui.status[repoId() ?? '']?.operation
+/** Banner state of the active repo's stopped operation (null when none). */
+const opState = () => {
+  const id = repoId()
+  return id && idle() ? operationBanner(ui.status[id], !!ui.mutation[id]) : null
+}
+/** Menu label of a Continue/Skip/Abort command, naming the operation when one is stopped. */
+const opCmdLabel = (key: string) => () => {
+  const b = opState() ?? operationBanner(ui.status[repoId() ?? ''])
+  return b ? t(`${key}Named`, { op: opLabel(b.op) }) : t(key)
+}
+const withRepo = (fn: (r: NonNullable<ReturnType<typeof activeRepo>>) => unknown) => () => {
+  const r = activeRepo()
+  if (r) void fn(r)
+}
 /** Capabilities of the active repo (git defaults when none is open). */
 const caps = () => repoCaps(activeRepo())
 const labels = () => vcsLabels(activeRepo())
+/** The active repo's Local Changes diff line selection, while that view is shown. */
+const lineTarget = () => {
+  const id = repoId()
+  return id && (ui.view[id] ?? 'changes') === 'changes' ? lineTargets[id] : undefined
+}
+/** The active repo's merge editor navigation, while that view is shown. */
+const mergeTarget = () => {
+  const id = repoId()
+  return id && ui.view[id] === 'merge' ? mergeTargets[id] : undefined
+}
+const canLines = (a: LineAction) => {
+  const l = lineTarget()
+  return idle() && noMutation() && !!l && l.count > 0 && l.actions.includes(a) && !l.disabled.includes(a)
+}
 
 function cycleTab(step: number) {
   const n = ui.tabs.length
   if (n < 2) return
   const i = ui.tabs.findIndex((t) => t.id === ui.activeId)
   ui.activeId = ui.tabs[(i + step + n) % n].id
+}
+
+function svnDialogFor(mode: SvnDialogMode) {
+  const id = repoId()
+  if (id) openSvnDialog({ repoId: id, mode, target: '' })
 }
 
 async function op(kind: 'fetch' | 'pull' | 'push') {
@@ -158,17 +210,19 @@ async function op(kind: 'fetch' | 'pull' | 'push') {
 async function stageAll(stage: boolean) {
   const id = repoId()
   const s = id ? ui.status[id] : undefined
-  if (!id || !s || ui.committing[id]) return
+  if (!id || !s) return
   const paths = (stage ? s.unstaged : s.staged)?.map((f) => f.path) ?? []
   if (!paths.length) return
-  try {
-    await (stage ? api.stage(id, paths) : api.unstage(id, paths))
-  } catch (e) {
-    const l = labels()
-    toast('error', t(stage ? l.stageFailed : l.unstageFailed), errText(e))
-  } finally {
-    await refresh(id)
-  }
+  const gen = tabGeneration(id)
+  const l = labels()
+  // Shares the repo's one mutation slot with the view's buttons/rows (repeats are refused).
+  await runMutation(id, stage ? 'staging' : 'unstaging', async () => {
+    try {
+      await (stage ? api.stage(id, paths) : api.unstage(id, paths))
+    } catch (e) {
+      if (isCurrent(id, gen)) toast('error', t(stage ? l.stageFailed : l.unstageFailed), errText(e))
+    }
+  })
 }
 
 async function focusCommit() {
@@ -185,14 +239,17 @@ async function focusCommit() {
 async function cleanup() {
   const id = repoId()
   if (!id) return
-  try {
-    await api.cleanup(id)
-    toast('success', t('menu.toast.cleanedUp'))
-  } catch (e) {
-    toast('error', t('menu.err.cleanup'), errText(e))
-  } finally {
-    await refreshAll(id)
-  }
+  const gen = tabGeneration(id)
+  await runMutation(id, 'cleanup', async () => {
+    try {
+      await api.cleanup(id)
+      if (isCurrent(id, gen)) toast('success', t('menu.toast.cleanedUp'))
+    } catch (e) {
+      if (isCurrent(id, gen)) toast('error', t('menu.err.cleanup'), errText(e))
+    } finally {
+      if (isCurrent(id, gen)) refreshAll(id) // runMutation awaits the status refresh itself
+    }
+  })
 }
 
 function isEditable(el: Element | null): el is HTMLElement {
@@ -244,7 +301,7 @@ async function repoAction(kind: 'explorer' | 'terminal' | 'copy') {
 
 function setThemeCmd(th: 'system' | 'dark' | 'light') {
   applyTheme(th)
-  api.setTheme(th).catch((e) => console.warn('setTheme failed', errText(e)))
+  api.setTheme(th).catch((e) => toast('error', t('theme.saveFailed'), errText(e)))
 }
 
 // ---------------------------------------------------------------- registry
@@ -252,6 +309,10 @@ function setThemeCmd(th: 'system' | 'dark' | 'light') {
 export const commands: Command[] = [
   // File
   { id: 'file.open', group: 'file', labelKey: 'cmd.file.open', shortcut: 'Ctrl+O', run: openFolderDialog },
+  { id: 'file.clone', group: 'file', labelKey: 'cmd.file.clone', run: () => host.showClone() },
+  { id: 'file.cloneGithub', group: 'file', labelKey: 'cmd.file.cloneGithub', run: () => host.showClone('github') },
+  { id: 'file.githubAccount', group: 'file', labelKey: 'cmd.file.githubAccount', run: () => host.showGitHubAccount() },
+  { id: 'file.init', group: 'file', labelKey: 'cmd.file.init', run: () => void initRepoDialog() },
   { id: 'file.checkoutSvn', group: 'file', labelKey: 'cmd.file.checkoutSvn', run: () => host.showCheckout() },
   { id: 'file.closeTab', group: 'file', labelKey: 'cmd.file.closeTab', shortcut: 'Ctrl+W', enabled: hasRepo, run: () => { const id = repoId(); if (id) closeTab(id) } },
   { id: 'file.exit', group: 'file', labelKey: 'cmd.file.exit', shortcut: 'Alt+F4', run: windowCtl.close },
@@ -266,6 +327,8 @@ export const commands: Command[] = [
 
   // View
   { id: 'view.changes', group: 'view', labelKey: 'cmd.view.changes', shortcut: 'Ctrl+1', radio: true, enabled: hasRepo, checked: () => !!repoId() && (ui.view[repoId()!] ?? 'changes') === 'changes', run: () => { const id = repoId(); if (id) ui.view[id] = 'changes' } },
+  { id: 'view.repoBrowser', group: 'view', labelKey: 'cmd.view.repoBrowser', radio: true, enabled: () => hasRepo() && caps().repoBrowser, checked: () => !!repoId() && ui.view[repoId()!] === 'repoBrowser', run: () => { const id = repoId(); if (id) ui.view[id] = 'repoBrowser' } },
+  { id: 'view.revGraph', group: 'view', labelKey: 'cmd.view.revGraph', radio: true, enabled: () => hasRepo() && caps().repoBrowser, checked: () => !!repoId() && ui.view[repoId()!] === 'revGraph', run: () => { const id = repoId(); if (id) ui.view[id] = 'revGraph' } },
   { id: 'view.history', group: 'view', labelKey: 'cmd.view.history', shortcut: 'Ctrl+2', radio: true, enabled: hasRepo, checked: () => !!repoId() && ui.view[repoId()!] === 'history', run: () => { const id = repoId(); if (id) ui.view[id] = 'history' } },
   ...(['system', 'dark', 'light'] as const).map((th): Command => ({
     id: `view.theme.${th}`, group: 'view', labelKey: `cmd.view.theme.${th}`, radio: true, checked: () => ui.theme === th, run: () => setThemeCmd(th),
@@ -280,22 +343,64 @@ export const commands: Command[] = [
   { id: 'view.zoomOut', group: 'view', labelKey: 'cmd.view.zoomOut', shortcut: 'Ctrl+-', run: () => stepZoom(-1) },
   { id: 'view.zoomReset', group: 'view', labelKey: 'cmd.view.zoomReset', shortcut: 'Ctrl+0', run: () => setZoom(1) },
   { id: 'view.fullscreen', group: 'view', labelKey: 'cmd.view.fullscreen', shortcut: 'F11', run: windowCtl.toggleFullscreen },
+  { id: 'palette.open', group: 'view', labelKey: 'cmd.palette.open', shortcut: 'Ctrl+Shift+P', run: () => host.showPalette('commands') },
   { id: 'view.refresh', group: 'view', labelKey: 'cmd.view.refresh', shortcut: 'F5', enabled: hasRepo, run: () => { const id = repoId(); if (id) refreshAll(id) } },
 
   // Repository
   { id: 'repo.fetch', group: 'repo', labelKey: 'cmd.repo.fetch', label: () => t(labels().cmdFetch), shortcut: 'Ctrl+Shift+F', enabled: () => idle() && caps().fetch, run: () => op('fetch') },
   {
-    id: 'repo.pull', group: 'repo', labelKey: 'cmd.repo.pull', shortcut: 'Ctrl+Shift+L', enabled: idle, run: () => op('pull'),
+    id: 'repo.pull', group: 'repo', labelKey: 'cmd.repo.pull', shortcut: 'Ctrl+Shift+L', enabled: () => idle() && noOperation(), run: () => op('pull'),
     label: () => (hasPullModes(activeRepo()) ? `${t(labels().cmdPull)} (${pullMode.value})` : t(labels().cmdPull)),
   },
+  { id: 'repo.updateToRev', group: 'repo', labelKey: 'cmd.repo.updateToRev', enabled: () => idle() && noMutation() && noOperation() && caps().updateToRev, run: withRepo((r) => openUpdateDialog(r)) },
   { id: 'repo.push', group: 'repo', labelKey: 'cmd.repo.push', shortcut: 'Ctrl+Shift+K', enabled: () => idle() && caps().push, run: () => op('push') },
-  { id: 'repo.stageAll', group: 'repo', labelKey: 'cmd.repo.stageAll', label: () => t(labels().cmdStageAll), shortcut: 'Ctrl+Shift+S', enabled: () => idle() && notCommitting() && caps().staging && !!ui.status[repoId()!]?.unstaged?.length, run: () => stageAll(true) },
-  { id: 'repo.unstageAll', group: 'repo', labelKey: 'cmd.repo.unstageAll', label: () => t(labels().cmdUnstageAll), shortcut: 'Ctrl+Shift+U', enabled: () => idle() && notCommitting() && caps().staging && !!ui.status[repoId()!]?.staged?.length, run: () => stageAll(false) },
+  { id: 'repo.stageAll', group: 'repo', labelKey: 'cmd.repo.stageAll', label: () => t(labels().cmdStageAll), shortcut: 'Ctrl+Shift+S', enabled: () => idle() && noMutation() && caps().staging && !!ui.status[repoId()!]?.unstaged?.length, run: () => stageAll(true) },
+  { id: 'repo.unstageAll', group: 'repo', labelKey: 'cmd.repo.unstageAll', label: () => t(labels().cmdUnstageAll), shortcut: 'Ctrl+Shift+U', enabled: () => idle() && noMutation() && caps().staging && !!ui.status[repoId()!]?.staged?.length, run: () => stageAll(false) },
   { id: 'repo.commit', group: 'repo', labelKey: 'cmd.repo.commit', shortcut: 'Ctrl+Shift+C', enabled: idle, run: focusCommit },
-  { id: 'repo.explorer', group: 'repo', labelKey: 'cmd.repo.explorer', shortcut: 'Ctrl+Shift+E', enabled: hasRepo, run: () => repoAction('explorer') },
+  // Local Changes diff: selected lines / hunks (Git). Plain-key shortcuts, scoped to the diff.
+  { id: 'diff.stageSelection', group: 'repo', labelKey: 'cmd.diff.stageSelection', shortcut: 'S', scope: 'diff', enabled: () => canLines('stage'), run: () => lineTarget()?.run('stage') },
+  { id: 'diff.unstageSelection', group: 'repo', labelKey: 'cmd.diff.unstageSelection', shortcut: 'U', scope: 'diff', enabled: () => canLines('unstage'), run: () => lineTarget()?.run('unstage') },
+  { id: 'diff.discardSelection', group: 'repo', labelKey: 'cmd.diff.discardSelection', shortcut: 'Delete', scope: 'diff', enabled: () => canLines('discard'), run: () => lineTarget()?.run('discard') },
+  { id: 'diff.nextHunk', group: 'repo', labelKey: 'cmd.diff.nextHunk', shortcut: ']', scope: 'diff', enabled: () => !!lineTarget()?.hunks, run: () => lineTarget()?.step(1) },
+  { id: 'diff.prevHunk', group: 'repo', labelKey: 'cmd.diff.prevHunk', shortcut: '[', scope: 'diff', enabled: () => !!lineTarget()?.hunks, run: () => lineTarget()?.step(-1) },
+  { id: 'repo.newBranch', group: 'repo', labelKey: 'cmd.repo.newBranch', enabled: () => hasRepo() && noMutation() && caps().branchOps, run: () => { const id = repoId(); if (id) openRefDialog({ repoId: id, mode: 'branch', target: '' }) } },
+  { id: 'palette.gotoBranch', group: 'repo', labelKey: 'cmd.palette.gotoBranch', shortcut: 'Ctrl+P', enabled: () => hasRepo() && noMutation() && noOperation() && caps().branches && caps().branchOps, run: () => host.showPalette('branches') },
+  { id: 'repo.newTag', group: 'repo', labelKey: 'cmd.repo.newTag', enabled: () => hasRepo() && noMutation() && caps().tags, run: () => { const id = repoId(); if (id) openRefDialog({ repoId: id, mode: 'tag', target: '' }) } },
+  // SVN: branch / tag from the working copy, switch, merge, properties (dialogs; switch and merge run as ops).
+  { id: 'repo.svnBranch', group: 'repo', labelKey: 'cmd.repo.svnBranch', enabled: () => idle() && noMutation() && noOperation() && caps().svnBranch, run: () => svnDialogFor('branch') },
+  { id: 'repo.svnTag', group: 'repo', labelKey: 'cmd.repo.svnTag', enabled: () => idle() && noMutation() && noOperation() && caps().svnBranch, run: () => svnDialogFor('tag') },
+  { id: 'repo.svnSwitch', group: 'repo', labelKey: 'cmd.repo.svnSwitch', enabled: () => idle() && noMutation() && noOperation() && caps().svnBranch, run: () => svnDialogFor('switch') },
+  { id: 'repo.svnMerge', group: 'repo', labelKey: 'cmd.repo.svnMerge', enabled: () => idle() && noMutation() && noOperation() && caps().svnMerge, run: () => svnDialogFor('merge') },
+  { id: 'repo.svnProps', group: 'repo', labelKey: 'cmd.repo.svnProps', enabled: () => hasRepo() && noMutation() && caps().properties, run: () => svnDialogFor('props') },
+  { id: 'repo.stash', group: 'repo', labelKey: 'cmd.repo.stash', enabled: () => hasRepo() && noMutation() && noOperation() && caps().stash, run: () => { const id = repoId(); if (id) openStashDialog(id) } },
+  {
+    id: 'repo.stashPop', group: 'repo', labelKey: 'cmd.repo.stashPop', enabled: () => hasRepo() && noMutation() && noOperation() && caps().stash && !!stashState.list[repoId()!]?.length,
+    run: () => { const r = activeRepo(); const s = r && stashState.list[r.id]?.[0]; if (r && s) void applyStash(r, s, true) },
+  },
+  // Git extras: submodules, worktrees, remotes, LFS (the sidebar lists have their own context menus).
+  { id: 'repo.submoduleUpdate', group: 'repo', labelKey: 'cmd.repo.submoduleUpdate', enabled: () => idle() && noMutation() && noOperation() && caps().submodules && !!extras.submodules[repoId()!]?.length, run: withRepo((r) => updateSubmodules(r, [], true)) },
+  { id: 'repo.worktreeAdd', group: 'repo', labelKey: 'cmd.repo.worktreeAdd', enabled: () => hasRepo() && noMutation() && caps().worktrees, run: withRepo((r) => openExtrasDialog({ repoId: r.id, mode: 'worktreeAdd' })) },
+  { id: 'repo.remoteAdd', group: 'repo', labelKey: 'cmd.repo.remoteAdd', enabled: () => hasRepo() && noMutation() && caps().remotes, run: withRepo((r) => openExtrasDialog({ repoId: r.id, mode: 'remoteAdd' })) },
+  { id: 'repo.lfsTrack', group: 'repo', labelKey: 'cmd.repo.lfsTrack', enabled: () => hasRepo() && noMutation() && caps().lfs && lfsAvailable(repoId()!), run: withRepo((r) => openExtrasDialog({ repoId: r.id, mode: 'lfsTrack' })) },
+  { id: 'repo.lfsPull', group: 'repo', labelKey: 'cmd.repo.lfsPull', enabled: () => idle() && noMutation() && noOperation() && caps().lfs && lfsAvailable(repoId()!), run: withRepo((r) => lfsPull(r)) },
+  {
+    id: 'repo.interactiveRebase', group: 'repo', labelKey: 'cmd.repo.interactiveRebase',
+    enabled: () => { const id = repoId(); const c = id ? historySelection[id] : null; return hasRepo() && idle() && noMutation() && noOperation() && caps().interactiveRebase && !!c && c.parents.length > 0 },
+    run: withRepo((r) => { const c = historySelection[r.id]; if (c) void openInteractiveRebase(r, c) }),
+  },
+  // A stopped merge / rebase / cherry-pick / revert (also offered by the banner).
+  { id: 'repo.continueOp', group: 'repo', labelKey: 'cmd.repo.continueOp', label: opCmdLabel('cmd.repo.continueOp'), enabled: () => !!opState()?.canContinue, run: withRepo(continueOp) },
+  { id: 'repo.skipOp', group: 'repo', labelKey: 'cmd.repo.skipOp', label: opCmdLabel('cmd.repo.skipOp'), enabled: () => !!opState()?.canSkip, run: withRepo(skipOp) },
+  { id: 'repo.abortOp', group: 'repo', labelKey: 'cmd.repo.abortOp', label: opCmdLabel('cmd.repo.abortOp'), enabled: () => !!opState()?.canAbort, run: withRepo(abortOp) },
+  { id: 'conflict.open', group: 'repo', labelKey: 'cmd.conflict.open', enabled: () => hasRepo() && caps().conflicts3 && conflictedFiles(repoId()!).length > 0, run: withRepo((r) => openConflict(r)) },
+  { id: 'merge.nextConflict', group: 'repo', labelKey: 'cmd.merge.nextConflict', shortcut: 'F7', enabled: () => !!mergeTarget()?.count, run: () => mergeTarget()?.step(1) },
+  { id: 'merge.prevConflict', group: 'repo', labelKey: 'cmd.merge.prevConflict', shortcut: 'Shift+F7', enabled: () => !!mergeTarget()?.count, run: () => mergeTarget()?.step(-1) },
+  { id: 'file.history', group: 'repo', labelKey: 'cmd.file.history', enabled: () => hasRepo() && caps().fileHistory && !!activeFocus(repoId()!), run: withRepo((r) => { const f = activeFocus(r.id); if (f) openFileHistory(r, f.path) }) },
+  { id: 'file.blame', group: 'repo', labelKey: 'cmd.file.blame', enabled: () => hasRepo() && caps().blame && !!activeFocus(repoId()!) && canBlameKind(activeFocus(repoId()!)!.kind) && activeFocus(repoId()!)!.blame, run: withRepo((r) => { const f = activeFocus(r.id); if (f && f.blame && canBlameKind(f.kind)) openBlame(r, f.path, f.rev) }) },
+  { id: 'repo.explorer', group: 'repo', labelKey: 'cmd.repo.explorer', label: () => t(isMac() ? 'cmd.repo.finder' : 'cmd.repo.explorer'), shortcut: 'Ctrl+Shift+E', enabled: hasRepo, run: () => repoAction('explorer') },
   { id: 'repo.terminal', group: 'repo', labelKey: 'cmd.repo.terminal', shortcut: 'Ctrl+`', enabled: hasRepo, run: () => repoAction('terminal') },
   { id: 'repo.copyPath', group: 'repo', labelKey: 'cmd.repo.copyPath', enabled: hasRepo, run: () => repoAction('copy') },
-  { id: 'repo.cleanup', group: 'repo', labelKey: 'cmd.repo.cleanup', enabled: () => idle() && caps().cleanup, run: cleanup },
+  { id: 'repo.cleanup', group: 'repo', labelKey: 'cmd.repo.cleanup', enabled: () => idle() && noMutation() && caps().cleanup, run: cleanup },
 
   // Window
   { id: 'window.nextTab', group: 'window', labelKey: 'cmd.window.nextTab', shortcut: 'Ctrl+Tab', enabled: () => ui.tabs.length > 1, run: () => cycleTab(1) },
@@ -306,6 +411,7 @@ export const commands: Command[] = [
   // Help
   { id: 'help.shortcuts', group: 'help', labelKey: 'cmd.help.shortcuts', shortcut: 'Ctrl+/', run: () => host.showShortcuts() },
   { id: 'help.docs', group: 'help', labelKey: 'cmd.help.docs', run: () => api.openURL('https://git-scm.com/doc') },
+  { id: 'help.activity', group: 'help', labelKey: 'cmd.help.activity', run: () => host.showActivity() },
   { id: 'help.about', group: 'help', labelKey: 'cmd.help.about', run: () => host.showAbout() },
 ]
 
@@ -314,6 +420,50 @@ export function command(id: string): Command {
   const c = byId.get(id)
   if (!c) throw new Error(`unknown command ${id}`)
   return c
+}
+
+/**
+ * Registry shortcuts are written with Windows/Linux names where "Ctrl" means "the platform's command
+ * key" (Mod semantics). On macOS that becomes Command (metaKey, shown as ⌘). Exceptions are explicit:
+ * MAC_LITERAL_CTRL keeps a real Control (Cmd+Tab / Cmd+` belong to the OS), MAC_OVERRIDE swaps the
+ * whole chord for the Mac convention (Quit is ⌘Q, Redo is ⇧⌘Z).
+ */
+const MAC_LITERAL_CTRL = new Set(['Tab', '`'])
+const MAC_OVERRIDE: Record<string, string> = { 'Alt+F4': 'Ctrl+Q', 'Ctrl+Y': 'Ctrl+Shift+Z' }
+
+/** The chord actually bound on `os` ("Ctrl+W" → "Meta+W" on macOS; unchanged elsewhere). */
+export function effectiveShortcut(shortcut: string, os: OS = platform.os): string {
+  if (!isMac(os)) return shortcut
+  const s = MAC_OVERRIDE[shortcut] ?? shortcut
+  const parts = s.split('+')
+  const last = parts[parts.length - 1] === '' ? '+' : parts[parts.length - 1]
+  if (MAC_LITERAL_CTRL.has(last)) return s
+  return parts.map((p) => (p === 'Ctrl' ? 'Meta' : p)).join('+')
+}
+
+const MAC_GLYPH: Record<string, string> = { Ctrl: '⌃', Alt: '⌥', Shift: '⇧', Meta: '⌘' }
+const MAC_ORDER = ['Ctrl', 'Alt', 'Shift', 'Meta']
+
+/**
+ * Display keys of a shortcut ("Ctrl+Shift+P" → ["Ctrl", "Shift", "P"]; on macOS ["⇧", "⌘", "P"]); the one
+ * place that turns the registry's shortcut text into what the UI shows (menus, the shortcuts dialog, the palette).
+ */
+export function shortcutKeys(shortcut: string | undefined, os: OS = platform.os): string[] {
+  if (!shortcut) return []
+  const eff = effectiveShortcut(shortcut, os)
+  const parts = eff.split('+')
+  // "Ctrl++" splits into ["Ctrl", "", ""]: the last key is "+".
+  const keys = parts.flatMap((p, i) => (p === '' ? (i === parts.length - 1 ? ['+'] : []) : [p]))
+  if (!isMac(os)) return keys
+  const mods = keys.slice(0, -1)
+  const key = keys[keys.length - 1]
+  return [...MAC_ORDER.filter((m) => mods.includes(m)).map((m) => MAC_GLYPH[m]), key]
+}
+
+/** One-line text of a shortcut: "Ctrl+Shift+P", or "⇧⌘P" on macOS. */
+export function shortcutText(shortcut: string | undefined, os: OS = platform.os): string {
+  const keys = shortcutKeys(shortcut, os)
+  return isMac(os) ? keys.join('') : keys.join('+')
 }
 
 export function commandLabel(c: Command): string {
@@ -352,7 +502,7 @@ export const menus: MenuDef[] = [
   {
     id: 'file', labelKey: 'menu.file', accessKey: 'f',
     items: () => [
-      c('file.open'), c('file.checkoutSvn'),
+      c('file.open'), c('file.clone'), c('file.cloneGithub'), c('file.init'), c('file.githubAccount'), c('file.checkoutSvn'),
       {
         kind: 'sub', labelKey: 'menu.file.recent',
         items: (ctx) => ctx.recent.length
@@ -369,18 +519,25 @@ export const menus: MenuDef[] = [
   {
     id: 'view', labelKey: 'menu.view', accessKey: 'v',
     items: () => [
-      c('view.changes'), c('view.history'), sep,
+      c('view.changes'), c('view.history'), c('view.repoBrowser'), c('view.revGraph'), sep,
       { kind: 'sub', labelKey: 'menu.view.theme', items: () => [c('view.theme.system'), c('view.theme.dark'), c('view.theme.light')] },
       { kind: 'sub', labelKey: 'menu.view.language', items: () => [c('view.lang.vi'), c('view.lang.en')] },
       { kind: 'sub', labelKey: 'menu.view.diff', items: () => [c('view.diff.split'), c('view.diff.unified')] },
-      sep, c('view.zoomIn'), c('view.zoomOut'), c('view.zoomReset'), sep, c('view.fullscreen'), sep, c('view.refresh'),
+      sep, c('view.zoomIn'), c('view.zoomOut'), c('view.zoomReset'), sep, c('view.fullscreen'), sep, c('view.refresh'), sep, c('palette.open'),
     ],
   },
   {
     id: 'repo', labelKey: 'menu.repo', accessKey: 'r',
     items: () => [
-      c('repo.fetch'), c('repo.pull'), c('repo.push'), sep,
+      c('repo.fetch'), c('repo.pull'), c('repo.updateToRev'), c('repo.push'), sep,
       c('repo.stageAll'), c('repo.unstageAll'), c('repo.commit'), sep,
+      c('diff.stageSelection'), c('diff.unstageSelection'), c('diff.discardSelection'), c('diff.nextHunk'), c('diff.prevHunk'), sep,
+      c('repo.newBranch'), c('palette.gotoBranch'), c('repo.newTag'), c('repo.stash'), c('repo.stashPop'), c('repo.interactiveRebase'), sep,
+      c('repo.svnBranch'), c('repo.svnTag'), c('repo.svnSwitch'), c('repo.svnMerge'), c('repo.svnProps'), sep,
+      c('repo.remoteAdd'), c('repo.worktreeAdd'), c('repo.submoduleUpdate'), c('repo.lfsTrack'), c('repo.lfsPull'), sep,
+      c('conflict.open'), c('merge.nextConflict'), c('merge.prevConflict'), sep,
+      c('file.history'), c('file.blame'), sep,
+      c('repo.continueOp'), c('repo.skipOp'), c('repo.abortOp'), sep,
       c('repo.cleanup'), sep,
       c('repo.explorer'), c('repo.terminal'), c('repo.copyPath'),
     ],
@@ -397,7 +554,7 @@ export const menus: MenuDef[] = [
   },
   {
     id: 'help', labelKey: 'menu.help', accessKey: 'h',
-    items: () => [c('help.shortcuts'), c('help.docs'), sep, c('help.about')],
+    items: () => [c('help.shortcuts'), c('help.docs'), c('help.activity'), sep, c('help.about')],
   },
 ]
 
@@ -421,7 +578,7 @@ export function resolve(items: MenuItem[], ctx: MenuContext): ResolvedItem[] {
     return {
       type: 'item',
       label: commandLabel(cmd),
-      shortcut: cmd.shortcut,
+      shortcut: cmd.shortcut && isMac() ? shortcutText(cmd.shortcut) : cmd.shortcut,
       enabled: cmd.enabled ? cmd.enabled() : true,
       checked: cmd.checked?.(),
       radio: cmd.radio,
@@ -445,8 +602,8 @@ const KEY_ALIASES: Record<string, { keys: string[]; codes: string[] }> = {
  * case-insensitively and by physical key too (non-US layouts, Vietnamese IMEs).
  * "Ctrl+=" also accepts Shift ("Ctrl++") and the numpad plus, like browsers and VS Code.
  */
-export function matchShortcut(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey'>, shortcut: string): boolean {
-  const parts = shortcut.split('+')
+export function matchShortcut(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey'>, shortcut: string, os: OS = platform.os): boolean {
+  const parts = effectiveShortcut(shortcut, os).split('+')
   // "Ctrl++" would split into ["Ctrl", "", ""]; we write "Ctrl+=" instead, but be lenient.
   let key = parts.pop() ?? ''
   if (key === '' && parts[parts.length - 1] === '') {
@@ -471,7 +628,19 @@ export function matchShortcut(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' 
 /** Global keydown handler: runs the matching command. Returns true when handled. */
 export function handleShortcut(e: KeyboardEvent): boolean {
   for (const cmd of commands) {
-    if (!cmd.shortcut || cmd.native || !matchShortcut(e, cmd.shortcut)) continue
+    if (!cmd.shortcut || cmd.native || cmd.scope || !matchShortcut(e, cmd.shortcut)) continue
+    e.preventDefault()
+    if (dialog.current || host.modalOpen()) return true
+    if (!cmd.enabled || cmd.enabled()) void cmd.run()
+    return true
+  }
+  return false
+}
+
+/** Keydown inside a scoped region (e.g. the diff): runs its matching scoped command. Returns true when handled. */
+export function handleScopedShortcut(e: KeyboardEvent, scope: NonNullable<Command['scope']>): boolean {
+  for (const cmd of commands) {
+    if (cmd.scope !== scope || !cmd.shortcut || !matchShortcut(e, cmd.shortcut)) continue
     e.preventDefault()
     if (dialog.current || host.modalOpen()) return true
     if (!cmd.enabled || cmd.enabled()) void cmd.run()

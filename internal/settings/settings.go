@@ -7,7 +7,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
+	"sourcehub/internal/fsx"
+	"strconv"
 	"strings"
+	"time"
 
 	"sourcehub/internal/vcs"
 )
@@ -48,32 +52,105 @@ func (s *Settings) normalize() {
 	}
 }
 
-// Load reads settings from path. A missing file yields defaults. A corrupt
-// file is renamed to path+".bak" and defaults are returned with a nil error;
-// if that rename fails, an error is returned (and the file is left in place).
-// Any other read error (e.g. the file is locked by antivirus or OneDrive) is
-// returned as is: callers must not save defaults over a file they could not read.
+// MaxCorruptBackups is how many corrupt-settings backups Load keeps.
+const MaxCorruptBackups = 5
+
+// Load reads settings from path (see LoadReport).
 func Load(path string) (*Settings, error) {
+	s, _, err := LoadReport(path)
+	return s, err
+}
+
+// LoadReport reads settings from path. A missing file yields defaults. A
+// corrupt file is moved to a new, unique backup
+// (path+".corrupt-<UTC timestamp>.bak", see backupName) — an earlier backup
+// is never replaced — and defaults are returned with the backup's path and a
+// nil error; only the newest MaxCorruptBackups such backups are kept (a
+// legacy path+".bak" is left alone). If the file can't be moved aside, an
+// error is returned and the file is left in place. Any other read error
+// (e.g. the file is locked by antivirus or OneDrive) is returned as is:
+// callers must not save defaults over a file they could not read.
+func LoadReport(path string) (s *Settings, backup string, err error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return defaults(), nil
+		return defaults(), "", nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	var s Settings
-	if err := json.Unmarshal(b, &s); err != nil {
+	var st Settings
+	if jerr := json.Unmarshal(b, &st); jerr != nil {
 		// Keep the broken file for the user. If it can't be moved aside, fail:
 		// the caller then runs read-only instead of overwriting the only copy.
-		bak := path + ".bak"
-		_ = os.Remove(bak)
-		if rerr := os.Rename(path, bak); rerr != nil {
-			return nil, fmt.Errorf("settings file is corrupt (%v) and could not be backed up: %w", err, rerr)
+		bak, rerr := moveAside(path, now())
+		if rerr != nil {
+			return nil, "", fmt.Errorf("settings file is corrupt (%v) and could not be backed up: %w", jerr, rerr)
 		}
-		return defaults(), nil
+		pruneBackups(path, MaxCorruptBackups)
+		return defaults(), bak, nil
 	}
-	s.normalize()
-	return &s, nil
+	st.normalize()
+	return &st, "", nil
+}
+
+// Test hooks.
+var (
+	now    = time.Now
+	rename = os.Rename
+)
+
+const corruptInfix, corruptSuffix = ".corrupt-", ".bak"
+
+// backupName is path+".corrupt-<UTC timestamp>[-n].bak"; timestamps sort
+// lexicographically in time order.
+func backupName(path string, t time.Time, n int) string {
+	name := path + corruptInfix + t.UTC().Format("20060102T150405.000000000Z")
+	if n > 0 {
+		name += "-" + strconv.Itoa(n)
+	}
+	return name + corruptSuffix
+}
+
+// moveAside renames path to a backup name that doesn't exist yet (os.Rename
+// would replace an existing file on Windows).
+func moveAside(path string, t time.Time) (string, error) {
+	for n := 0; n < 100; n++ {
+		bak := backupName(path, t, n)
+		if _, err := os.Lstat(bak); err == nil {
+			continue
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		if err := rename(path, bak); err != nil {
+			return "", err
+		}
+		return bak, nil
+	}
+	return "", fmt.Errorf("no free backup name for %s", path)
+}
+
+// pruneBackups deletes all but the newest keep corrupt backups of path
+// (best effort).
+func pruneBackups(path string, keep int) {
+	dir, base := filepath.Dir(path), filepath.Base(path)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	var baks []string
+	for _, e := range entries {
+		n := e.Name()
+		if !e.IsDir() && strings.HasPrefix(n, base+corruptInfix) && strings.HasSuffix(n, corruptSuffix) {
+			baks = append(baks, n)
+		}
+	}
+	if len(baks) <= keep {
+		return
+	}
+	sort.Strings(baks)
+	for _, n := range baks[:len(baks)-keep] {
+		_ = os.Remove(filepath.Join(dir, n))
+	}
 }
 
 // Save writes settings atomically: indented JSON to a temp file in the same
@@ -109,7 +186,7 @@ func (s *Settings) Save(path string) error {
 }
 
 func samePath(a, b string) bool {
-	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+	return fsx.SamePath(a, b)
 }
 
 // Touch moves r to the front of Recent, removing any entry with the same path

@@ -23,9 +23,9 @@
   {@const focusAt = initialFocusIndex(d.options)}
   {@const list = d.items?.length ? cappedItems(d.items) : null}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="fixed inset-0 z-50 grid place-items-center bg-[rgb(12_16_22/0.36)]" in:fadeT onclick={() => closeDialog(null)}>
+  <div class="fixed inset-0 z-50 grid place-items-center bg-scrim" in:fadeT onclick={() => closeDialog(null)}>
     <div in:dialogT
-      class="w-[460px] max-w-[90vw] rounded-xl border border-line bg-surface-1 p-5 shadow-dialog"
+      class="w-[460px] max-w-[90vw] rounded-xl border border-line bg-raised p-5 shadow-dialog"
       onclick={(e) => e.stopPropagation()}
       role={d.options.some((o) => o.danger) ? 'alertdialog' : 'dialog'}
       tabindex="-1"

@@ -30,12 +30,26 @@ var (
 	ErrBadXML            = apperr.New("svn_bad_output")
 	ErrInvalidRevision   = apperr.New("svn_invalid_revision")
 	ErrInvalidURL        = apperr.New("svn_invalid_url")
+	// Repository browser.
+	ErrNotFile      = apperr.New("svn_not_file")       // Cat of a folder
+	ErrPathNotFound = apperr.New("svn_path_not_found") // params {url}
+	// SVN phase 3 (branch/tag, merge, locks, changelists, properties).
+	ErrDestExists        = apperr.New("svn_dest_exists")         // params {url}
+	ErrInvalidMergeRange = apperr.New("svn_invalid_merge_range") // params {revs}
+	ErrMergeMixedRev     = apperr.New("svn_merge_mixed_revision")
+	ErrInvalidProperty   = apperr.New("svn_invalid_property")   // params {name}
+	ErrInvalidChangelist = apperr.New("svn_invalid_changelist") // params {name}
+	ErrAlreadyLocked     = apperr.New("svn_already_locked")
 	// A selected unversioned directory that is or holds a symlink/junction or
 	// a nested .svn/.git (params {path}).
 	ErrCommitUnsafeDir = apperr.New("svn_commit_unsafe_dir")
 	// A selected unversioned directory with more files than Status lists one
 	// by one (params {path, limit}).
 	ErrCommitDirTooLarge = apperr.New("svn_commit_dir_too_large")
+	// Committing exactly the selected rows would (or svn says it must) also
+	// commit other rows: params {path, children} — the selected directory or
+	// move, and every extra path the commit would need. Nothing is committed.
+	ErrCommitNeedsChildren = apperr.New("svn_commit_needs_children")
 )
 
 func pathErr(base *apperr.Error, path string) *apperr.Error {

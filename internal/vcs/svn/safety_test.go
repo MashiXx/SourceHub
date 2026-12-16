@@ -88,9 +88,10 @@ func TestCommitRefusesNestedRepoDirs(t *testing.T) {
 			t.Fatalf("params %+v", ae.Params)
 		}
 	}
-	// Selecting a versioned parent covers the unsafe directory inside it too.
+	// An unsafe directory under a versioned one is refused too, and nothing
+	// selected alongside it is committed.
 	writeFile(t, f.wc, "d/c.txt", "c2\n")
-	expectRefused(t, f, "svn_commit_unsafe_dir", []string{"d"}, "d/inside")
+	expectRefused(t, f, "svn_commit_unsafe_dir", []string{"d/inside", "d/c.txt"}, "d/inside")
 	if got := strings.TrimSpace(sv(t, f.wc, "diff", "d/c.txt")); got == "" {
 		t.Fatal("d/c.txt should still be uncommitted")
 	}
@@ -433,11 +434,11 @@ func TestLogConcurrent(t *testing.T) {
 	}
 }
 
-func TestUnstageCarveOutAndScale(t *testing.T) {
+func TestUnstageExactAndScale(t *testing.T) {
 	r := &Repo{selected: map[string]uint64{}, selLock: make(chan struct{}, 1)}
-	r.lastKeys = []string{"d/a", "d/b", "d/c", "d/e/f", "x"}
-	r.Stage(bg, []string{"d", "x"})
-	if err := r.Unstage(bg, []string{"d/a", "d/e"}); err != nil {
+	r.Stage(bg, []string{"d", "d/a", "d/b", "x"})
+	// Unstaging a directory row leaves its descendants' own selection alone.
+	if err := r.Unstage(bg, []string{"d/a", "d"}); err != nil {
 		t.Fatal(err)
 	}
 	var keys []string
@@ -445,7 +446,7 @@ func TestUnstageCarveOutAndScale(t *testing.T) {
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
-	if !slices.Equal(keys, []string{"d/b", "d/c", "x"}) {
+	if !slices.Equal(keys, []string{"d/b", "x"}) {
 		t.Fatalf("selection %v", keys)
 	}
 	// 20k marked then unmarked paths: linear, not quadratic.
@@ -453,7 +454,6 @@ func TestUnstageCarveOutAndScale(t *testing.T) {
 	for i := range 20000 {
 		paths = append(paths, "dir"+strconv.Itoa(i%50)+"/f"+strconv.Itoa(i)+".txt")
 	}
-	r.lastKeys = paths
 	start := time.Now()
 	r.Stage(bg, paths)
 	var all []vcs.FileChange
@@ -462,6 +462,7 @@ func TestUnstageCarveOutAndScale(t *testing.T) {
 	}
 	r.mu.Lock()
 	st, _ := splitSelection(r.selected, all)
+	pruneSelection(r.selected, all)
 	r.mu.Unlock()
 	if len(st) != 20000 {
 		t.Fatal(len(st))

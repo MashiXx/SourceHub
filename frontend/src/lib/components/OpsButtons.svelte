@@ -9,6 +9,7 @@
   import { hasPullModes, repoCaps, vcsLabels } from '../vcs-ui'
   import { fadeT, popT } from '../motion'
   import { popupMenu } from '../a11y/menu'
+  import { operationOf } from '../operation'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -24,6 +25,8 @@
 
   const op = $derived(ui.ops[repo.id])
   const busy = $derived(!!op)
+  /** A merge/rebase/cherry-pick/revert is stopped: pulling waits until it is continued or aborted. */
+  const stopped = $derived(operationOf(ui.status[repo.id]))
   const ahead = $derived(ui.status[repo.id]?.ahead ?? 0)
   const behind = $derived(ui.status[repo.id]?.behind ?? 0)
 
@@ -115,8 +118,8 @@
   <div class="relative flex" data-ops-menu>
     <button
       class="op-btn {modes ? 'rounded-r-none' : ''}"
-      disabled={busy}
-      title={modes ? (pullMode === 'rebase' ? t('ops.pullRebaseTip') : t('ops.pullMergeTip')) : t(labels.pullTip)}
+      disabled={busy || !!stopped}
+      title={stopped ? t('op.blocked', { op: t(`op.name.${stopped}`) }) : modes ? (pullMode === 'rebase' ? t('ops.pullRebaseTip') : t('ops.pullMergeTip')) : t(labels.pullTip)}
       onclick={() => run('pull', { rebase: modes && pullMode === 'rebase' })}
     >
       <span class="relative">
@@ -128,7 +131,7 @@
     {#if modes}
       <button
         class="op-chev"
-        disabled={busy}
+        disabled={busy || !!stopped}
         title={t('ops.pullOptions')}
         aria-label={t('ops.pullOptions')}
         aria-haspopup="menu"

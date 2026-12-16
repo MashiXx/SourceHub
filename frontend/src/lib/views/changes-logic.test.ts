@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { commitProblemPath, firstLineLength, nextSelection, rangeSelect } from './changes-logic'
+import { commitProblemPath, discardPaths, firstLineLength, nextSelection, pathSummary, rangeSelect, revalidateDiscard } from './changes-logic'
 import type { FileChange } from '../api'
 
 const fc = (path: string) => ({ path, oldPath: '', kind: 'modified', staged: false }) as FileChange
@@ -65,5 +65,23 @@ describe('commitProblemPath', () => {
     expect(commitProblemPath(undefined, {}, files)).toBeNull()
     expect(commitProblemPath('svn_commit_unsafe_dir', {}, files)).toBeNull()
     expect(commitProblemPath('svn_commit_unsafe_dir', { path: 'gone' }, files)).toBeNull()
+  })
+})
+
+describe('discard revalidation', () => {
+  const f = (path: string, kind: string, oldPath = '') => ({ path, oldPath, kind, staged: false }) as any
+  it('keeps changes still listed with the same kind and rename source', () => {
+    const sel = [f('a', 'modified'), f('b', 'untracked'), f('n', 'renamed', 'o'), f('gone', 'modified')]
+    const fresh = [f('a', 'modified'), f('b', 'added'), f('n', 'renamed', 'other'), f('z', 'modified')]
+    const v = revalidateDiscard(sel, fresh)
+    expect(v.changes.map((c) => c.path)).toEqual(['a'])
+    expect(v.gone).toEqual(['b', 'n', 'gone'])
+  })
+  it('pins each path and its rename source once', () => {
+    expect(discardPaths([f('n', 'renamed', 'o'), f('a', 'modified'), f('a', 'modified')])).toEqual(['n', 'o', 'a'])
+  })
+  it('summarises long path lists', () => {
+    expect(pathSummary(['a', 'b'])).toBe('a, b')
+    expect(pathSummary(['a', 'b', 'c', 'd', 'e'])).toBe('a, b, c (+2)')
   })
 })

@@ -94,6 +94,8 @@ export class PromptGate {
 export interface QueuedPrompt {
   repoId: string
   url: string
+  /** Backend generation of the repo instance the prompt was raised for (see RepoInfo.generation). */
+  generation?: number
   /** Settles the prompt: true after credentials were stored, false on cancel. */
   resolve: (ok: boolean) => void
 }
@@ -107,7 +109,11 @@ export interface QueuedPrompt {
 export class PromptQueue {
   private items: QueuedPrompt[] = []
 
-  constructor(private onChange: (current: QueuedPrompt | null) => void = () => {}) {}
+  constructor(
+    private onChange: (current: QueuedPrompt | null) => void = () => {},
+    /** Generation of the open repo instance, recorded on each prompt when it is raised. */
+    private generationOf: (repoId: string) => number | undefined = () => undefined,
+  ) {}
 
   /** The prompt currently shown. */
   get current(): QueuedPrompt | null {
@@ -121,7 +127,7 @@ export class PromptQueue {
 
   ask = (repoId: string, url: string): Promise<boolean> =>
     new Promise<boolean>((resolve) => {
-      this.items.push({ repoId, url, resolve })
+      this.items.push({ repoId, url, generation: this.generationOf(repoId), resolve })
       if (this.items.length === 1) this.onChange(this.current)
     })
 
@@ -138,4 +144,16 @@ export class PromptQueue {
   dropRepo(repoId: string) {
     for (const it of this.items.filter((x) => x.repoId === repoId)) this.settle(it, false)
   }
+}
+
+/**
+ * True when an svn client of this version reads passwords from stdin (≥ 1.10). Older
+ * clients get the password as a --password argument, visible to other local processes.
+ * Unknown versions count as false (the backend treats them the same way).
+ */
+export function svnStdinPassword(version: string): boolean {
+  const m = /^(\d+)\.(\d+)/.exec(version.trim())
+  if (!m) return false
+  const [major, minor] = [Number(m[1]), Number(m[2])]
+  return major > 1 || (major === 1 && minor >= 10)
 }

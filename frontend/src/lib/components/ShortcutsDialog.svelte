@@ -2,7 +2,7 @@
   import { dialogT, fadeT } from '../motion'
   // Keyboard Shortcuts: every command from the registry, grouped by menu, with a filter.
   import { Search, X } from '@lucide/svelte'
-  import { commandLabel, commands, menus } from '../commands'
+  import { commandLabel, commands, menus, shortcutKeys } from '../commands'
   import { t } from '../i18n/index.svelte'
   import { focusTrap } from '../a11y/focus-trap'
 
@@ -19,7 +19,7 @@
         title: t(m.labelKey),
         rows: listed
           .filter((c) => c.group === m.id)
-          .map((c) => ({ id: c.id, label: commandLabel(c), keys: c.shortcut?.split('+') ?? [] }))
+          .map((c) => ({ id: c.id, label: commandLabel(c), keys: shortcutKeys(c.shortcut) }))
           .filter((r) => !needle || r.label.toLowerCase().includes(needle) || r.keys.join('+').toLowerCase().includes(needle)),
       }))
       .filter((g) => g.rows.length)
@@ -37,9 +37,9 @@
 <svelte:window onkeydown={key} />
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="fixed inset-0 z-50 flex justify-center bg-[rgb(12_16_22/0.36)] pt-[12vh]" in:fadeT|global onclick={onclose}>
+<div class="fixed inset-0 z-50 flex justify-center bg-scrim pt-[12vh]" in:fadeT|global onclick={onclose}>
   <div in:dialogT|global
-    class="flex h-fit max-h-[min(600px,76vh)] w-[560px] max-w-[92vw] flex-col overflow-hidden rounded-xl border border-line bg-surface-1 shadow-dialog"
+    class="flex h-fit max-h-[min(600px,76vh)] w-[560px] max-w-[92vw] flex-col overflow-hidden rounded-xl border border-line bg-raised shadow-dialog"
     onclick={(e) => e.stopPropagation()}
     role="dialog"
     tabindex="-1"
@@ -104,7 +104,7 @@
     border-bottom-width: 2px;
     background: var(--surface-2);
     font-family: var(--font-sans);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 500;
     color: var(--text);
     line-height: 1;

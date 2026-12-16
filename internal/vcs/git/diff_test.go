@@ -1,6 +1,7 @@
 package git
 
 import (
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -187,5 +188,94 @@ func TestFileDiffAutocrlfNoSpuriousChange(t *testing.T) {
 	}
 	if d.Old != d.New {
 		t.Fatalf("spurious diff: old %q new %q", d.Old, d.New)
+	}
+}
+
+func TestImageDiffReturnsDataURLs(t *testing.T) {
+	dir, run := newTestRepo(t)
+	png1 := "\x89PNG\r\n\x1a\n\x00\x00one"
+	png2 := "\x89PNG\r\n\x1a\n\x00\x00two"
+	svg1 := "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>\n"
+	writeFile(t, dir, "a.png", png1)
+	writeFile(t, dir, "b.svg", svg1)
+	run("add", "-A")
+	run("commit", "-q", "-m", "one")
+	writeFile(t, dir, "a.png", png2)
+	writeFile(t, dir, "b.svg", svg1+"<!-- x -->\n")
+	r := openTest(t, dir)
+	b64 := func(mime, s string) string { return ImageDataURLForTest(mime, s) }
+
+	d, err := r.FileDiff(bg, vcs.DiffRequest{Path: "a.png"})
+	if err != nil || !d.Binary || d.Old != "" || d.New != "" || d.OldImage != b64("image/png", png1) || d.NewImage != b64("image/png", png2) {
+		t.Fatalf("working png = %#v, %v", d, err)
+	}
+	run("add", "-A")
+	d, err = r.FileDiff(bg, vcs.DiffRequest{Path: "a.png", Staged: true})
+	if err != nil || d.OldImage != b64("image/png", png1) || d.NewImage != b64("image/png", png2) {
+		t.Fatalf("staged png = %#v, %v", d, err)
+	}
+	run("commit", "-q", "-m", "two")
+	log, _ := r.Log(bg, logQuery(0, 1))
+	d, err = r.FileDiff(bg, vcs.DiffRequest{Path: "a.png", Commit: log[0].Hash})
+	if err != nil || d.OldImage != b64("image/png", png1) || d.NewImage != b64("image/png", png2) {
+		t.Fatalf("commit png = %#v, %v", d, err)
+	}
+	// SVG: image data URLs AND the text (it is text), never Binary.
+	d, err = r.FileDiff(bg, vcs.DiffRequest{Path: "b.svg", Commit: log[0].Hash})
+	if err != nil || d.Binary || d.Old != svg1 || d.OldImage != b64(vcs.MIMESVG, svg1) || d.NewImage == "" {
+		t.Fatalf("svg = %#v, %v", d, err)
+	}
+	// Added image: absent old side has no image.
+	writeFile(t, dir, "c.gif", "GIF89a\x00\x01")
+	d, err = r.FileDiff(bg, vcs.DiffRequest{Path: "c.gif"})
+	if err != nil || d.OldImage != "" || d.NewImage != b64("image/gif", "GIF89a\x00\x01") {
+		t.Fatalf("added gif = %#v, %v", d, err)
+	}
+}
+
+func TestImageDiffSizeCaps(t *testing.T) {
+	dir, run := newTestRepo(t)
+	writeFile(t, dir, "big.png", "\x00small")
+	run("add", "-A")
+	run("commit", "-q", "-m", "one")
+	// 3 MB: over the 2 MB text cap but within the 10 MB image cap.
+	writeFile(t, dir, "big.png", "\x00"+strings.Repeat("x", 3<<20))
+	r := openTest(t, dir)
+	d, err := r.FileDiff(bg, vcs.DiffRequest{Path: "big.png"})
+	if err != nil || d.TooLarge || d.NewImage == "" || d.OldImage == "" {
+		t.Fatalf("3MB png: tooLarge=%v new=%d err=%v", d.TooLarge, len(d.NewImage), err)
+	}
+	writeFile(t, dir, "big.png", "\x00"+strings.Repeat("x", vcs.MaxImageBytes+1))
+	d, err = r.FileDiff(bg, vcs.DiffRequest{Path: "big.png"})
+	if err != nil || !d.TooLarge || d.NewImage != "" || d.OldImage != "" {
+		t.Fatalf("11MB png: tooLarge=%v err=%v", d.TooLarge, err)
+	}
+}
+
+// ImageDataURLForTest builds the expected data URL independently of vcs.ImageDataURL.
+func ImageDataURLForTest(mime, s string) string {
+	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString([]byte(s))
+}
+
+func TestImageDiffKnownKeySkipsPayload(t *testing.T) {
+	dir, run := newTestRepo(t)
+	writeFile(t, dir, "a.png", "\x89PNG\x00one")
+	run("add", "-A")
+	run("commit", "-q", "-m", "one")
+	writeFile(t, dir, "a.png", "\x89PNG\x00two")
+	r := openTest(t, dir)
+	first, err := r.FileDiff(bg, vcs.DiffRequest{Path: "a.png"})
+	if err != nil || first.ImageKey == "" || first.OldImage == "" || first.ImageUnchanged {
+		t.Fatalf("first = %#v, %v", first, err)
+	}
+	same, err := r.FileDiff(bg, vcs.DiffRequest{Path: "a.png", KnownImageKey: first.ImageKey})
+	if err != nil || !same.ImageUnchanged || same.OldImage != "" || same.NewImage != "" || same.ImageKey != first.ImageKey {
+		t.Fatalf("unchanged = %#v, %v", same, err)
+	}
+	// Same path, new content: the key differs, so the images are sent again.
+	writeFile(t, dir, "a.png", "\x89PNG\x00three")
+	chg, err := r.FileDiff(bg, vcs.DiffRequest{Path: "a.png", KnownImageKey: first.ImageKey})
+	if err != nil || chg.ImageUnchanged || chg.NewImage == "" || chg.ImageKey == first.ImageKey {
+		t.Fatalf("changed = %#v, %v", chg, err)
 	}
 }

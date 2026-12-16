@@ -136,10 +136,35 @@ How to read these:
   array and re-derives the rows. Holding 10,000 commits costs about 55 MB of heap.
 - Diff opens stay around 110 ms for 5,000 lines, or about 60 ms when switching files. About
   55–60 ms of each open is a main-thread task (the CodeMirror merge view build). The line diff
-  itself runs in the worker. A bigger file near the 2 MB backend limit will scale that main-thread
-  part, and was not measured.
+  itself runs in the worker. Near-limit (2 MB) files were measured in round 3: see "Diff work on the
+  UI thread" below.
 - Hidden tabs and views stay mounted, but visiting every tab/view adds only 5 MB and 160 DOM
   elements with this mock data.
+
+## Diff work on the UI thread (round 3)
+
+Since round 3, the UI thread diffs only trivial inputs: at most 200 lines **and** 20,000 characters across both sides, with a 50 ms budget (`isTrivialDiff` / `boundedSyncDiff` in `line-diff.ts`). Everything else goes to the worker. The worker's result changes nothing in `computeDiff`: it still uses a 1.5 s budget and falls back to one coarse block. If CodeMirror asks `cachedOverride` to diff other text, it gets the same bounded diff. That replaces the old synchronous `fastDiff`, which had a 300 ms budget. The coarse fallback now runs in place and in linear time. Its result is disclosed in the diff header as *Simplified diff — file too large or too different for a precise comparison*. Files over 1 MB in total (old + new) are shown without syntax highlighting. On those files, CodeMirror's parser adds about 20 ms per editor when it starts and then runs in idle slices of up to 100 ms.
+
+**Near-limit inputs, unit benchmark** (`src/lib/components/line-diff-bounds.test.ts`, Node/V8 in vitest, best of 3). Each input is about 2 MB in total. "Repetitive" means identical lines with every 97th line edited. "Wholly different" means no line is shared.
+
+| Main-thread entry point | 2 MB repetitive | 2 MB wholly different |
+|---|---|---|
+| `diffAsync()` synchronous part (hand-off to the worker) | 0.01–0.02 ms | 0.01 ms |
+| `cachedOverride` fallback (`boundedSyncDiff` → coarse) | 1.2–1.8 ms | 1.2–1.8 ms |
+| Worker `computeDiff`, for reference (off the UI thread) | 64 ms, precise (+415 / −554 lines) | 120 ms, coarse (edit distance > 2000) |
+
+The test asserts that the hand-off takes under 50 ms and that the fallback stays inside the 50 ms UI budget.
+
+**Browser, longest main-thread task** (`e2e/diff-perf.spec.ts`, run with `npm run e2e:perf`; dev mock, headless Chromium, vite dev server). The spec reads a Chromium trace and takes every top-level task (`RunTask`) on the renderer main thread from the click until the diff is shown. These are the same tasks the Long Tasks API reports, but with their real durations even when they are under 50 ms. CodeMirror's idle-time parser slices are reported separately. They stop as soon as input is pending (`isInputPending`), so they do not delay clicks or keys.
+
+| Measurement | Result (2 runs) |
+|---|---|
+| 5,000-line diff (`?bigrepo`), warm, split view: longest task per open (5 opens) | median **26–31 ms**, max 33 ms (asserted < 50 ms). Before round 3 the max was 59–64 ms. |
+| Same opens: longest idle-time syntax parse slice (not input-blocking) | 93 ms |
+| 2 MB repetitive (≈ 40,000 lines per side), first diff in the page | longest task 67–70 ms, 3 tasks > 50 ms. These are CodeMirror building and measuring two 40,000-line editors plus the merge-view spacer alignment. The diff itself runs in the worker. |
+| 2 MB wholly different → coarse, notice shown | longest task 43–44 ms, none > 50 ms |
+
+The near-limit case is bounded (asserted < 150 ms) but not under 50 ms. The rest of that cost is CodeMirror's own editor construction and first measurement, which this harness cannot split. Packaged WebView2 has not been measured (see below).
 
 ## Not measured here
 

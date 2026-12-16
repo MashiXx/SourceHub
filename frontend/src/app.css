@@ -4,38 +4,43 @@
 @import "@fontsource/jetbrains-mono/600.css";
 
 /*
- * Design tokens. Two themes built as a pair from one cool slate scale.
+ * Design tokens. Two themes built as a pair on one idea: a quiet frame around one raised workspace.
  *
- *   chrome     title bar + tab strip (window frame, the quietest blue-gray band)
- *   surface-0  toolbar, sidebar, commit footer, welcome backdrop (navigation frame)
- *   surface-1  content: lists, diff, cards, dialogs, inputs (the "paper" surface)
- *   surface-2  panel header strips over content (one `border` below), dialog code wells
- *   surface-3  pressed / pills / secondary buttons / segmented-control tracks
+ *   chrome     title bar + tab strip (window frame; dark: the darkest plane, light: a soft stone band)
+ *   surface-0  toolbar, sidebar, commit footer, welcome backdrop (navigation frame, one step off chrome)
+ *   surface-1  content: lists, diff, cards, inputs (the "paper" workspace card, the highest-value plane)
+ *   surface-2  compact header strips over content (one `border` below), dialog code wells
+ *   surface-3  pressed / pills / secondary fills / segmented-control tracks
+ *   surface-raised  dialogs, menus, popovers (above the workspace)
  *   hover      neutral wash for pointer hover on any surface
  *   selection  the one place the accent shows up as a fill (selected rows, active nav)
  *   *-bg       semantic badge fills behind the matching status letter (added-bg, ...)
+ *
+ * Light is a near-neutral "paper" (hue ~60deg, chroma ~1%): no beige, no blue-gray. The frame sits
+ * only ~1.06:1 below the workspace, so the card edge (hairline + soft shadow) carries the hierarchy
+ * instead of a heavy colored band. Dark is graphite: chrome < frame < workspace in ~1.1:1 steps.
  *
  * Borders: `border` separates panels; `border-strong` (>= 3:1) outlines controls that must be
  * identifiable (text inputs, unchecked checkboxes).
  *
  * One accent (slate blue). `--accent` is for text/icons/indicators; `--button-primary` is the fill
  * behind white labels (in dark mode those two must differ to keep both >= 4.5:1).
- * Every text token is >= 4.5:1 on every surface/hover/selection it is used on — verify with
- * scratchpad contrast2.mjs (WCAG 2.x) after any change.
+ * Every text token is >= 4.5:1 on every surface/hover/selection it is used on — verified by
+ * e2e/contrast.spec.ts (both themes) after any change.
  */
 :root, [data-theme="dark"] {
   color-scheme: dark;
-  --chrome: #0f1216;
-  --surface-0: #15191e;
-  --surface-1: #1b1f25;
-  --surface-2: #20252c;
-  --surface-3: #2a3039;
-  --border: #2e353f;
+  --chrome: #14171c;
+  --surface-0: #171a1f;
+  --surface-1: #1e2228;
+  --surface-2: #22272e;
+  --surface-3: #2b313a;
+  --border: #2f363f;
   --border-strong: #687486;
   --text: #e4e8ee;
   --text-muted: #9ba5b4;
   --accent: #7ba6f7;
-  --accent-soft: #233656;
+  --accent-soft: #243a5e;
   --added: #6cc987;
   --deleted: #f58b86;
   --modified: #dcb25b;
@@ -46,15 +51,27 @@
   --deleted-bg: #3a2228;
   --modified-bg: #352c18;
   --renamed-bg: #2e2643;
-  --untracked-bg: #272c34;
+  --untracked-bg: #2a3038;
   --conflict-bg: #3a2228;
+  /* Commit-graph lanes (cycled; each >= 3:1 on surfaces, hover and selection; e2e/contrast.spec.ts) */
+  --graph-0: #7ba6f7;
+  --graph-1: #6cc987;
+  --graph-2: #dcb25b;
+  --graph-3: #b99cf5;
+  --graph-4: #f58b86;
+  --graph-5: #4fd1c5;
+  --graph-6: #f08fc0;
+  --graph-7: #f0a05a;
   --shadow-pop: 0 0 0 1px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.36);
   --shadow-dialog: 0 0 0 1px rgb(0 0 0 / 0.3), 0 16px 40px rgb(0 0 0 / 0.4);
+  --shadow-card: 0 1px 3px rgb(0 0 0 / 0.35);
+  --surface-raised: #252a31;
+  --scrim: rgb(4 6 9 / 0.55);
 
-  --hover: #252b33;
-  --selection: #233656;
+  --hover: #262c34;
+  --selection: #243a5e;
   --selection-text: #eef2f8;
-  --row-alt: #1e2229;
+  --row-alt: #20242a;
   --focus-ring: #7ba6f7;
   --button-primary: #3366d6;
   --button-primary-hover: #3d70e0;
@@ -63,13 +80,13 @@
   --button-primary-text: #ffffff;
   --badge-bg: #3366d6;
   --badge-text: #ffffff;
-  --chip-bg: #232830;
+  --chip-bg: #252a32;
   --chip-border: #3a424e;
   --scrollbar: #3d4655;
 
-  --diff-gutter: #181c21;
-  --diff-add-line: #19291f;
-  --diff-del-line: #2e1d23;
+  --diff-gutter: #1b1f24;
+  --diff-add-line: #1a2c22;
+  --diff-del-line: #301f25;
   --diff-add-text: #274a31;
   --diff-del-text: #502a33;
 
@@ -87,36 +104,48 @@
 
 [data-theme="light"] {
   color-scheme: light;
-  --chrome: #dfe4eb;
-  --surface-0: #edf0f4;
-  --surface-1: #ffffff;
-  --surface-2: #f3f5f8;
-  --surface-3: #e3e8ee;
-  --border: #d2d9e2;
-  --border-strong: #7d899a;
-  --text: #1a2230;
-  --text-muted: #566275;
+  --chrome: #ececea;
+  --surface-0: #f4f4f2;
+  --surface-1: #fdfdfc;
+  --surface-2: #f8f8f6;
+  --surface-3: #e7e7e4;
+  --border: #e2e1dd;
+  --border-strong: #7d7b75;
+  --text: #1c1e22;
+  --text-muted: #5c5b56;
   --accent: #2b5bd0;
-  --accent-soft: #e0e9fb;
+  --accent-soft: #e2eafb;
   --added: #17703a;
   --deleted: #b42a35;
   --modified: #8a5d00;
   --renamed: #7442c8;
-  --untracked: #566275;
+  --untracked: #5c5b56;
   --conflict: #b4262f;
   --added-bg: #e1f2e6;
   --deleted-bg: #fbe4e6;
   --modified-bg: #f7ecd2;
   --renamed-bg: #efe6fb;
-  --untracked-bg: #eceff3;
+  --untracked-bg: #ededea;
   --conflict-bg: #fbe4e6;
-  --shadow-pop: 0 0 0 1px rgb(26 34 48 / 0.04), 0 6px 20px rgb(26 34 48 / 0.12);
-  --shadow-dialog: 0 0 0 1px rgb(26 34 48 / 0.04), 0 12px 32px rgb(26 34 48 / 0.16);
+  /* Commit-graph lanes (cycled; each >= 3:1 on surfaces, hover and selection; e2e/contrast.spec.ts) */
+  --graph-0: #2b5bd0;
+  --graph-1: #17703a;
+  --graph-2: #8a5d00;
+  --graph-3: #7442c8;
+  --graph-4: #b42a35;
+  --graph-5: #0b7285;
+  --graph-6: #b02a78;
+  --graph-7: #b4510f;
+  --shadow-pop: 0 0 0 1px rgb(24 24 20 / 0.06), 0 6px 20px rgb(24 24 20 / 0.10);
+  --shadow-dialog: 0 0 0 1px rgb(24 24 20 / 0.06), 0 14px 36px rgb(24 24 20 / 0.16);
+  --shadow-card: 0 0 0 1px rgb(24 24 20 / 0.02), 0 1px 3px rgb(24 24 20 / 0.06);
+  --scrim: rgb(24 24 22 / 0.28);
+  --surface-raised: #ffffff;
 
-  --hover: #e7ecf2;
-  --selection: #dce7fb;
-  --selection-text: #1a2230;
-  --row-alt: #f8f9fb;
+  --hover: #e9e9e6;
+  --selection: #e2eafb;
+  --selection-text: #1c1e22;
+  --row-alt: #f9f9f7;
   --focus-ring: #2b5bd0;
   --button-primary: #2b5bd0;
   --button-primary-hover: #244fbb;
@@ -125,11 +154,11 @@
   --button-primary-text: #ffffff;
   --badge-bg: #2b5bd0;
   --badge-text: #ffffff;
-  --chip-bg: #f1f4f7;
-  --chip-border: #cfd6df;
-  --scrollbar: #bcc5d1;
+  --chip-bg: #f2f2f0;
+  --chip-border: #d9d8d3;
+  --scrollbar: #cbcac5;
 
-  --diff-gutter: #f5f7f9;
+  --diff-gutter: #f8f8f6;
   --diff-add-line: #e6f4ea;
   --diff-del-line: #fdeced;
   --diff-add-text: #bfe5c9;
@@ -138,13 +167,13 @@
   --syn-keyword: #8030b8;
   --syn-string: #0f6a35;
   --syn-number: #9c4500;
-  --syn-comment: #535e6f;
+  --syn-comment: #5c5b56;
   --syn-function: #1f55b8;
   --syn-type: #864500;
   --syn-tag: #ae2330;
   --syn-property: #0b5f7c;
-  --syn-variable: #1a2230;
-  --syn-punct: #4a5566;
+  --syn-variable: #1c1e22;
+  --syn-punct: #4d4c47;
 }
 
 @theme {
@@ -183,17 +212,21 @@
   --color-chip-line: var(--chip-border);
   --shadow-pop: var(--shadow-pop);
   --shadow-dialog: var(--shadow-dialog);
+  --shadow-card: var(--shadow-card);
+  --color-scrim: var(--scrim);
+  --color-raised: var(--surface-raised);
 }
 
 /* Type scale (13px UI base, Windows-native density):
- *   11px  sidebar group labels (uppercase), tiny badges
- *   12px  metadata, panel captions, secondary text in rows
+ *   10-11px  tiny badges only (counts, VCS kind)
+ *   12px  metadata, panel captions, sidebar group labels, row actions, hints
  *   13px  body / rows / menus
  *   14px  emphasized titles (commit subject)
  *   20px  welcome title
  */
 :root {
-  --fs-label: 11px;
+  --fs-label: 12px;
+  --fs-badge: 11px;
   --fs-meta: 12px;
   --fs-body: 13px;
   --fs-title: 14px;
@@ -268,28 +301,98 @@ textarea:focus-visible, input:not([type="checkbox"], [type="radio"]):focus-visib
     font-weight: 600;
     color: var(--text-muted);
   }
-  /* Small uppercase group label, used only for the sidebar's collapsible sections. */
+  /* Group label for the sidebar's collapsible sections (sentence case, quieter than rows). */
   .section-label {
     font-size: var(--fs-label);
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
     color: var(--text-muted);
   }
 
-  /* Panel header strip: surface-2 over content, one border below, 30px. */
+  /* Segmented control (diff mode, image compare, ...): 30px surface-3 track, 26px segments; the
+   * active segment is a raised surface-1 chip. One definition for every view. */
+  .seg-track {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    height: 30px;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--surface-3);
+  }
+  .seg {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 6px;
+    font-size: var(--fs-meta);
+    font-weight: 500;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .seg:hover:not(:disabled) {
+    color: var(--text);
+  }
+  .seg:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .seg.on {
+    background: var(--surface-1);
+    color: var(--text);
+    box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgb(16 24 40 / 0.08);
+  }
+  .seg:focus-visible {
+    outline-offset: -2px;
+  }
+
+  /* Dialog buttons (32px). Dialogs that still carry scoped copies match these values. */
+  .btn-secondary {
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface-2);
+    font-weight: 500;
+  }
+  .btn-secondary:hover:not(:disabled) {
+    background: var(--hover);
+  }
+  .btn-secondary:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+  .btn-primary {
+    height: 32px;
+    padding: 0 16px;
+    border-radius: 6px;
+    background: var(--button-primary);
+    color: var(--button-primary-text);
+    font-weight: 500;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: var(--button-primary-hover);
+  }
+  .btn-primary:disabled {
+    cursor: not-allowed;
+    background: var(--surface-3);
+    color: var(--text-muted);
+  }
+
   /* Short opacity-only entrance. Restarts whenever an element leaves display:none, so it also
    * crossfades tab and view switches (which toggle `hidden`). */
   .fade-in {
     animation: sh-fade-in var(--dur-fast) var(--ease-out);
   }
 
+  /* Panel header strip: surface-2 over content, one border below, 36px (room for a 30px control). */
   .panel-head {
     display: flex;
     flex-shrink: 0;
     align-items: center;
     gap: 8px;
-    height: 30px;
+    height: 36px;
     border-bottom: 1px solid var(--border);
     background: var(--surface-2);
   }

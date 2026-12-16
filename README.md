@@ -1,14 +1,53 @@
 # SourceHub
 
-Ứng dụng desktop quản lý mã nguồn (Git, sau này thêm SVN), bố cục theo kiểu Fork. Go + Wails v2 + Svelte 5 + Tailwind v4.
+Ứng dụng desktop quản lý mã nguồn cho **Git** và **SVN**, bố cục kiểu Fork. Chạy trên **Windows** và **macOS**. Go + Wails v2 + Svelte 5 + Tailwind v4.
 
-Mốc hiện tại (milestone 1): mở nhiều repo theo tab, thay đổi cục bộ (stage/unstage/hủy theo tệp), commit + amend, lịch sử dạng danh sách (tải theo trang), xem diff hai bên / một cột, fetch / pull (merge hoặc rebase) / push (kèm force-with-lease có xác nhận) với tiến độ và nút hủy, tự làm mới khi tệp thay đổi, theme tối/sáng.
+## Tính năng
+
+**Chung (Git + SVN)**
+- Mở nhiều repo theo tab, tự làm mới khi tệp thay đổi, theme tối/sáng, giao diện tiếng Việt / English
+- Thay đổi cục bộ: chọn/bỏ chọn, hủy thay đổi (có kiểm tra tệp không bị đổi giữa chừng), thêm / xóa / đổi tên tệp
+- Commit (Git: amend), xem lại trước khi commit (danh sách tệp + diff + message)
+- Lịch sử dạng đồ thị, tải theo trang, tìm theo message / tác giả / hash (SVN: số revision)
+- Diff hai bên / một cột, diff ảnh (cạnh nhau, swipe, onion)
+- Trình gộp xung đột ba chiều (ours | kết quả | theirs), F7 / Shift+F7 để chuyển xung đột
+- Lịch sử một tệp và blame
+- Bảng lệnh (Ctrl+Shift+P), nhảy tới nhánh (Ctrl+P)
+
+**Git**
+- Fetch / pull (merge hoặc rebase) / push (force-with-lease có xác nhận), có tiến độ và nút hủy
+- Stage / unstage / hủy theo hunk hoặc từng dòng
+- Nhánh và tag: tạo, checkout, đổi tên, xóa, đặt upstream, push / xóa tag trên remote
+- Stash: lưu, apply, pop, xóa, xem tệp
+- Merge, rebase, cherry-pick, revert, reset (soft/mixed/hard); thanh trạng thái khi đang dở thao tác với Continue / Skip / Abort
+- Rebase tương tác (pick, reword, squash, fixup, drop, edit; kéo thả hoặc Alt+↑/↓)
+- Submodule, worktree, Git LFS, quản lý remote
+- Clone / init; **clone từ tài khoản GitHub** (danh sách repo của bạn; đăng nhập qua Git Credential Manager hoặc Personal Access Token — app không lưu token)
+
+**SVN**
+- Checkout, update (tới HEAD hoặc revision bất kỳ), commit theo changelist
+- Branch / tag (svn copy), switch, merge (theo dải revision hoặc tự động, có chạy thử)
+- Lock / unlock, changelist, thuộc tính (svn:ignore, svn:externals, svn:eol-style, svn:mime-type, svn:needs-lock…)
+- Trình duyệt repository (cây thư mục + xem tệp) và đồ thị revision
+- Hỗ trợ http(s)://, svn://, svn+ssh:// (qua SSH của hệ thống)
 
 ## Yêu cầu
 
-- Windows 10/11 có WebView2 (có sẵn trên Windows 11)
-- Git ≥ 2.30 trong PATH — https://git-scm.com/download/win
+- **Windows** 10/11 có WebView2 (có sẵn trên Windows 11), hoặc **macOS** 11 trở lên
+- Git ≥ 2.30 trong PATH — https://git-scm.com/downloads (macOS: `xcode-select --install` hoặc Homebrew)
+- SVN ≥ 1.8 nếu dùng repo SVN — Windows: TortoiseSVN (chọn cài "command line client tools") hoặc SlikSVN; macOS: `brew install subversion`
+- Git LFS (tùy chọn) — https://git-lfs.com
 - Để build: Go ≥ 1.26, Node ≥ 20, Wails CLI: `go install github.com/wailsapp/wails/v2/cmd/wails@latest`
+
+## Cài trên macOS
+
+Bản `.dmg` được build bởi GitHub Actions (workflow **macos**, artifact `SourceHub-macos-universal`, chạy được trên cả Apple Silicon và Intel). Bản này **chưa được ký số** bởi Apple, nên lần đầu mở:
+
+1. Kéo `SourceHub.app` vào thư mục Applications.
+2. Chuột phải vào app → **Open** → **Open** (chỉ cần làm một lần).
+   Hoặc chạy trong Terminal: `xattr -dr com.apple.quarantine /Applications/SourceHub.app`
+
+Muốn bỏ hẳn cảnh báo này cần tài khoản Apple Developer để ký và notarize (xem ghi chú trong `.github/workflows/macos.yml`).
 
 ## Chạy khi phát triển
 
@@ -16,16 +55,20 @@ Mốc hiện tại (milestone 1): mở nhiều repo theo tab, thay đổi cục 
 wails dev
 ```
 
-Chỉ giao diện (dữ liệu giả, không cần backend): `cd frontend && npx vite` rồi mở http://localhost:5173 (`?welcome`, `?nogit`, `?theme=light`).
+Chỉ giao diện (dữ liệu giả, không cần backend): `cd frontend && npx vite` rồi mở http://localhost:5173 (`?welcome`, `?nogit`, `?theme=light`, `?os=darwin`).
 
 ## Kiểm thử
 
 ```bash
-go test ./...
-cd frontend && npm test && npm run check
+go build ./... && go vet ./... && go test ./...
+GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go vet ./...    # kiểm tra biên dịch cho macOS từ Windows
+cd frontend && npm run check && npm test
+npx playwright test -c e2e/playwright.config.ts --grep-invert perf
 ```
 
 ## Build bản phát hành
+
+Windows:
 
 ```bash
 wails build -clean -trimpath -ldflags "-s -w"
@@ -33,7 +76,11 @@ wails build -clean -trimpath -ldflags "-s -w"
 
 Kết quả: `build/bin/SourceHub.exe` (một tệp, không cần cài).
 
+macOS: Wails không build chéo từ Windows được; dùng GitHub Actions (`.github/workflows/macos.yml`) hoặc trên máy Mac chạy `wails build -platform darwin/universal -clean -trimpath`.
+
 ## Phím tắt
+
+Trên macOS, `Ctrl` đổi thành `⌘` (trừ Ctrl+Tab và Ctrl+\`). Xem toàn bộ trong app: **Ctrl+/**.
 
 | Phím | Tác dụng |
 |---|---|
@@ -41,16 +88,30 @@ Kết quả: `build/bin/SourceHub.exe` (một tệp, không cần cài).
 | Ctrl+W | Đóng tab |
 | Ctrl+Tab / Ctrl+Shift+Tab | Chuyển tab |
 | Ctrl+1 / Ctrl+2 | Thay đổi cục bộ / Lịch sử |
+| Ctrl+Shift+P | Bảng lệnh |
+| Ctrl+P | Nhảy tới nhánh |
 | F5 | Làm mới |
-| Space / Enter | Stage / bỏ stage tệp đang chọn |
+| Ctrl+Shift+F / Ctrl+Shift+L / Ctrl+Shift+K | Fetch / Pull / Push |
+| Ctrl+Shift+S / Ctrl+Shift+U | Stage tất cả / bỏ stage tất cả |
+| Ctrl+Shift+C | Tới ô commit |
 | Ctrl+Enter | Commit |
+| Space / Enter | Stage / bỏ stage tệp đang chọn |
+| S / U / Delete (trong diff) | Stage / bỏ stage / hủy dòng đang chọn |
+| ] / [ (trong diff) | Hunk tiếp / trước |
+| F7 / Shift+F7 | Xung đột tiếp / trước |
+| Ctrl+Shift+E | Mở trong File Explorer / Finder |
+| Ctrl+\` | Mở terminal |
+| Ctrl+= / Ctrl+- / Ctrl+0 | Phóng to / thu nhỏ / về mặc định |
+| F11 | Toàn màn hình |
+| Ctrl+/ | Danh sách phím tắt |
 
 ## Cấu trúc
 
-- `internal/execx` — chạy tiến trình (Job Object để hủy cả cây tiến trình), hàng đợi ghi theo repo
-- `internal/vcs` — kiểu dữ liệu chung; `internal/vcs/git` — cài đặt bằng git CLI
-- `internal/detect` — nhận loại repo; `internal/watch` — theo dõi thay đổi tệp; `internal/settings` — `%APPDATA%\SourceHub\settings.json`
+- `internal/execx` — chạy tiến trình (Windows: Job Object để hủy cả cây tiến trình), hàng đợi ghi theo repo
+- `internal/vcs` — kiểu dữ liệu chung và các interface mở rộng (`ext.go`); `internal/vcs/git`, `internal/vcs/svn` — cài đặt bằng CLI
+- `internal/github` — gọi GitHub API (chỉ tới https://api.github.com)
+- `internal/detect` — nhận loại repo; `internal/watch` — theo dõi thay đổi tệp; `internal/settings` — `%APPDATA%\SourceHub\settings.json` (macOS: `~/Library/Application Support/SourceHub`)
 - `internal/app` — service được Wails bind cho frontend
 - `frontend/src` — giao diện Svelte
 
-Thiết kế: `docs/superpowers/specs/`, kế hoạch: `docs/superpowers/plans/`.
+Thiết kế: `docs/superpowers/specs/`, kế hoạch: `docs/superpowers/plans/`, nhật ký thay đổi và quyết định: `docs/nhat-ky-thay-doi.md`, đánh giá: `docs/reviews/`.

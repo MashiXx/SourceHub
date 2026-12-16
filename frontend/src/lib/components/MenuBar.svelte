@@ -7,8 +7,10 @@
   import { api } from '../api'
   import { editTarget, menus, rememberFocus, resolve, host, type MenuContext, type ResolvedItem } from '../commands'
   import { rovingStep } from '../a11y/roving'
+  import { focusAdjacent } from '../a11y/menu'
   import { dialog } from '../dialogs.svelte'
   import { t } from '../i18n/index.svelte'
+  import { isMac } from '../platform'
   import { openPath } from '../state.svelte'
   import MenuDropdown from './MenuDropdown.svelte'
 
@@ -173,9 +175,13 @@
         if (D > 0) path = path.slice(0, D)
         else backToBar()
         break
-      case 'Tab':
-        close()
+      case 'Tab': {
+        // Leave the bar as if Tab / Shift+Tab had been pressed on it: the next / previous control
+        // in the window, not the element that had focus before the menu (that is Escape's job).
+        const moved = root ? focusAdjacent(root, e.shiftKey) : false
+        close(!moved)
         break
+      }
     }
   }
 
@@ -209,7 +215,8 @@
 
   function onKeyDown(e: KeyboardEvent) {
     if (e.key === 'Alt') {
-      altArmed = !e.ctrlKey && !e.shiftKey && !e.metaKey && !e.repeat
+      // macOS: Option types characters; there are no Alt access keys (menus are mouse / Tab driven).
+      altArmed = !isMac() && !e.ctrlKey && !e.shiftKey && !e.metaKey && !e.repeat
       return
     }
     altArmed = false
@@ -230,7 +237,7 @@
       return
     }
     // Alt+F/E/V/R/W/H (by physical key so it works with any layout/IME).
-    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+    if (!isMac() && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
       const i = menus.findIndex((m) => e.code === `Key${m.accessKey.toUpperCase()}`)
       if (i >= 0) {
         e.preventDefault()
@@ -329,7 +336,7 @@
         role="menuitem"
         aria-haspopup="menu"
         aria-expanded={openIdx === i}
-        aria-keyshortcuts="Alt+{m.accessKey.toUpperCase()}"
+        aria-keyshortcuts={isMac() ? undefined : `Alt+${m.accessKey.toUpperCase()}`}
         tabindex={roving === i ? 0 : -1}
         onfocus={(e) => onTopFocus(e, i)}
         onmousedown={(e) => {

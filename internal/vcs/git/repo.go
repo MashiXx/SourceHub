@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"sourcehub/internal/execx"
@@ -20,6 +21,9 @@ type Repo struct {
 	root   string
 	runner execx.Runner
 	queue  *execx.Queue
+
+	opMu        sync.Mutex
+	opPathCache map[string]string // see opPaths
 }
 
 var _ vcs.Repository = (*Repo)(nil)
@@ -53,7 +57,10 @@ func (r *Repo) Kind() vcs.Kind { return vcs.KindGit }
 func (r *Repo) Root() string   { return r.root }
 func (r *Repo) Capabilities() vcs.Capabilities {
 	return vcs.Capabilities{Staging: true, Stash: true, Rebase: true,
-		Amend: true, Push: true, Fetch: true, Branches: true}
+		Amend: true, Push: true, Fetch: true, Branches: true, BranchOps: true, Tags: true, LineStaging: true,
+		HistoryEdit: true, InteractiveRebase: true, Conflicts3: true, Blame: true, FileHistory: true,
+		FileOps: true, Ignore: true,
+		Submodules: true, Worktrees: true, LFS: true, Remotes: true}
 }
 
 // Close releases the write queue; later writes fail with execx.ErrQueueClosed.

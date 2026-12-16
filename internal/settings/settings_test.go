@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sourcehub/internal/fsx"
+	"strconv"
 	"testing"
+	"time"
 
 	"sourcehub/internal/vcs"
 )
@@ -94,9 +97,77 @@ func TestCorruptFileGivesDefaultsAndBackup(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("original should be moved, stat err = %v", err)
 	}
-	b, err := os.ReadFile(path + ".bak")
+	baks, _ := filepath.Glob(path + ".corrupt-*.bak")
+	if len(baks) != 1 {
+		t.Fatalf("backups %v", baks)
+	}
+	b, err := os.ReadFile(baks[0])
 	if err != nil || string(b) != "{not json" {
 		t.Fatalf("backup: %q %v", b, err)
+	}
+}
+
+// Review round 3 item 13: recovery never deletes an earlier backup (the
+// legacy .bak or an earlier corrupt-*.bak) and keeps the newest 5.
+func TestCorruptBackupsAreUniqueAndCapped(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	if err := os.WriteFile(path+".bak", []byte("legacy"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldNow := now
+	t.Cleanup(func() { now = oldNow })
+	base := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	same := base
+	now = func() time.Time { return same } // same instant twice: names must still differ
+	var made []string
+	for i := range 8 {
+		if i >= 2 {
+			same = base.Add(time.Duration(i) * time.Second)
+		}
+		if err := os.WriteFile(path, []byte("{broken "+strconv.Itoa(i)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s, bak, err := LoadReport(path)
+		if err != nil || s == nil || bak == "" {
+			t.Fatalf("LoadReport %d = %v %q %v", i, s, bak, err)
+		}
+		if b, _ := os.ReadFile(bak); string(b) != "{broken "+strconv.Itoa(i) {
+			t.Fatalf("backup %d holds %q", i, b)
+		}
+		made = append(made, bak)
+	}
+	if b, _ := os.ReadFile(path + ".bak"); string(b) != "legacy" {
+		t.Fatalf("legacy backup changed: %q", b)
+	}
+	baks, _ := filepath.Glob(path + ".corrupt-*.bak")
+	if len(baks) != MaxCorruptBackups {
+		t.Fatalf("backups kept: %v", baks)
+	}
+	for _, want := range made[len(made)-MaxCorruptBackups:] {
+		if _, err := os.Stat(want); err != nil {
+			t.Fatalf("newest backup %s removed", want)
+		}
+	}
+}
+
+// Save reports failures (the app surfaces them as settings_save_failed).
+func TestSaveFailureIsError(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	if err := os.MkdirAll(filepath.Join(path, "x"), 0o755); err != nil { // a non-empty dir in the way
+		t.Fatal(err)
+	}
+	if err := defaults().Save(path); err == nil {
+		t.Fatal("Save over a directory returned nil")
+	}
+	if tmps, _ := filepath.Glob(filepath.Join(dir, "settings.json.tmp*")); len(tmps) != 0 {
+		t.Fatalf("temp files left: %v", tmps)
+	}
+	blocker := filepath.Join(dir, "file")
+	os.WriteFile(blocker, nil, 0o644)
+	if err := defaults().Save(filepath.Join(blocker, "settings.json")); err == nil {
+		t.Fatal("Save under a file returned nil")
 	}
 }
 
@@ -136,15 +207,31 @@ func TestCorruptFileBackupFailureIsError(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{broken"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// A non-empty directory at the backup path makes both Remove and Rename fail.
-	if err := os.MkdirAll(filepath.Join(path+".bak", "x"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	oldRename := rename
+	t.Cleanup(func() { rename = oldRename })
+	rename = func(string, string) error { return os.ErrPermission }
 	s, err := Load(path)
 	if err == nil || s != nil {
 		t.Fatalf("Load = %+v, %v; want error", s, err)
 	}
 	if b, _ := os.ReadFile(path); string(b) != "{broken" {
 		t.Fatalf("original changed: %q", b)
+	}
+}
+
+func TestTouchKeepsCaseDistinctPathsOnCaseSensitiveVolume(t *testing.T) {
+	old := fsx.CaseInsensitive
+	t.Cleanup(func() { fsx.CaseInsensitive = old })
+	fsx.CaseInsensitive = func(string) bool { return false }
+	s := &Settings{}
+	s.Touch(RecentRepo{Path: "/r/Foo", Name: "Foo"})
+	s.Touch(RecentRepo{Path: "/r/foo", Name: "foo"})
+	if len(s.Recent) != 2 {
+		t.Fatalf("recent = %+v", s.Recent)
+	}
+	fsx.CaseInsensitive = func(string) bool { return true }
+	s.Touch(RecentRepo{Path: "/r/FOO", Name: "FOO"})
+	if len(s.Recent) != 1 || s.Recent[0].Name != "FOO" {
+		t.Fatalf("recent = %+v", s.Recent)
 	}
 }

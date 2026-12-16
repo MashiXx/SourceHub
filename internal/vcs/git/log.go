@@ -3,19 +3,24 @@ package git
 import (
 	"bytes"
 	"context"
+	"errors"
+	"sort"
 	"strconv"
 	"strings"
 
 	"sourcehub/internal/vcs"
 
 	"sourcehub/internal/apperr"
+	"sourcehub/internal/execx"
 )
 
 const defaultLogLimit = 500
 
 const logFormat = "--format=%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s%x1f%b"
 
-// Log returns one page of history from HEAD, newest first. A repo with no commits yields an empty slice.
+// Log returns one page of history, newest first: from HEAD, or from every branch, tag and remote
+// when q.All (topologically ordered so children precede parents, which the graph relies on).
+// q.Search filters it (see searchLog). A repo with no commits yields an empty slice.
 func (r *Repo) Log(ctx context.Context, q vcs.LogQuery) ([]vcs.Commit, error) {
 	ok, err := r.headCommitExists(ctx)
 	if err != nil {
@@ -24,20 +29,105 @@ func (r *Repo) Log(ctx context.Context, q vcs.LogQuery) ([]vcs.Commit, error) {
 	if !ok {
 		return []vcs.Commit{}, nil
 	}
-	limit := q.Limit
-	if limit <= 0 {
-		limit = defaultLogLimit
+	if q.Limit <= 0 {
+		q.Limit = defaultLogLimit
 	}
-	skip := q.Skip
-	if skip < 0 {
-		skip = 0
+	q.Skip = max(q.Skip, 0)
+	if strings.TrimSpace(q.Search) == "" {
+		return r.logPage(ctx, q, nil)
 	}
-	out, err := r.read(ctx, "log", "-z", logFormat,
-		"--skip="+strconv.Itoa(skip), "-n", strconv.Itoa(limit), "HEAD", "--")
+	return r.searchLog(ctx, q)
+}
+
+// logPage runs one `git log` page; extra holds the filter arguments.
+func (r *Repo) logPage(ctx context.Context, q vcs.LogQuery, extra []string) ([]vcs.Commit, error) {
+	args := []string{"log", "-z", logFormat, "--skip=" + strconv.Itoa(q.Skip), "-n", strconv.Itoa(q.Limit)}
+	if q.All {
+		args = append(args, "--topo-order")
+	}
+	args = append(args, extra...)
+	if len(extra) > 0 && extra[0] == "--no-walk" {
+		out, err := r.read(ctx, append(args, "--")...)
+		if err != nil {
+			return nil, err
+		}
+		return parseLog(out)
+	}
+	args = append(args, "HEAD")
+	if q.All {
+		args = append(args, "--branches", "--tags", "--remotes")
+	}
+	out, err := r.read(ctx, append(args, "--")...)
 	if err != nil {
 		return nil, err
 	}
 	return parseLog(out)
+}
+
+// searchLog filters the history. "message" (subject and body) and "author" (name or email) are
+// case-insensitive literal matches done by git; "hash" resolves a prefix to its commit;
+// "all" (the default) is the union of the three, merged newest first.
+func (r *Repo) searchLog(ctx context.Context, q vcs.LogQuery) ([]vcs.Commit, error) {
+	term := strings.TrimSpace(q.Search)
+	filters := map[string][]string{
+		"message": {"--grep=" + term, "-i", "--fixed-strings"},
+		"author":  {"--author=" + term, "-i", "--fixed-strings"},
+	}
+	switch q.SearchKind {
+	case "message", "author":
+		return r.logPage(ctx, q, filters[q.SearchKind])
+	case "hash":
+		return r.logByHash(ctx, term)
+	}
+	// Union: each source supplies its first Skip+Limit matches, the merge is cut afterwards.
+	n := q.Skip + q.Limit
+	sub := vcs.LogQuery{Limit: n, All: q.All}
+	var all []vcs.Commit
+	seen := map[string]bool{}
+	add := func(cs []vcs.Commit) {
+		for _, c := range cs {
+			if !seen[c.Hash] {
+				seen[c.Hash] = true
+				all = append(all, c)
+			}
+		}
+	}
+	for _, k := range []string{"message", "author"} {
+		cs, err := r.logPage(ctx, sub, filters[k])
+		if err != nil {
+			return nil, err
+		}
+		add(cs)
+	}
+	cs, err := r.logByHash(ctx, term)
+	if err != nil {
+		return nil, err
+	}
+	add(cs)
+	sort.SliceStable(all, func(i, j int) bool { return all[i].Time > all[j].Time })
+	if q.Skip >= len(all) {
+		return []vcs.Commit{}, nil
+	}
+	return all[q.Skip:min(len(all), n)], nil
+}
+
+// logByHash returns the commit a hash prefix names, or nothing when it is unknown or ambiguous.
+func (r *Repo) logByHash(ctx context.Context, prefix string) ([]vcs.Commit, error) {
+	if len(prefix) < 4 || len(prefix) > 40 || strings.Trim(prefix, "0123456789abcdefABCDEF") != "" {
+		return []vcs.Commit{}, nil
+	}
+	out, err := r.read(ctx, "rev-parse", "--verify", "-q", strings.ToLower(prefix)+"^{commit}")
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		var ce *execx.CmdError
+		if errors.As(err, &ce) {
+			return []vcs.Commit{}, nil
+		}
+		return nil, err
+	}
+	return r.logPage(ctx, vcs.LogQuery{Limit: 1}, []string{"--no-walk", strings.TrimSpace(string(out))})
 }
 
 // parseLog parses `log -z` output in logFormat: NUL-terminated records, \x1f-separated fields.

@@ -2,6 +2,9 @@ package execx
 
 import (
 	"context"
+	"fmt"
+	"log"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 
@@ -73,7 +76,20 @@ func (q *Queue) run(j *job) {
 	if !j.state.CompareAndSwap(jobPending, jobStarted) {
 		return // caller gave up (ctx done) before its turn
 	}
-	j.done <- j.fn()
+	j.done <- runJob(j.fn)
+}
+
+// runJob runs fn and turns a panic into an "internal" error, so one buggy job
+// can neither kill the queue worker (leaving every later caller blocked) nor
+// crash the process from this goroutine.
+func runJob(fn func() error) (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			log.Printf("panic in queued job: %v\n%s", v, debug.Stack())
+			err = apperr.New("internal").WithDetail(fmt.Sprint(v))
+		}
+	}()
+	return fn()
 }
 
 // Do enqueues fn and blocks until it has run, returning its error.

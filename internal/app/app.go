@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -14,11 +13,12 @@ import (
 
 	"sourcehub/internal/apperr"
 	"sourcehub/internal/detect"
+	"sourcehub/internal/fsx"
+	"sourcehub/internal/github"
 	"sourcehub/internal/settings"
 	"sourcehub/internal/vcs"
 	"sourcehub/internal/vcs/git"
 	"sourcehub/internal/vcs/svn"
-	"sourcehub/internal/watch"
 )
 
 // Signatures of exported methods are the frontend contract: do not change them.
@@ -31,6 +31,9 @@ var (
 	errNoWailsCtx      = apperr.New("app_not_ready")
 	errInvalidTheme    = apperr.New("invalid_theme")
 	errInvalidLanguage = apperr.New("invalid_language")
+	// errStaleRepo: the call was made on behalf of an older instance of the
+	// repo (the tab was closed, or closed and reopened, meanwhile).
+	errStaleRepo = apperr.New("stale_repo")
 )
 
 const (
@@ -45,6 +48,11 @@ type RepoInfo struct {
 	Root         string           `json:"root"`
 	Kind         vcs.Kind         `json:"kind"`
 	Capabilities vcs.Capabilities `json:"capabilities"`
+	// Generation identifies this open instance of the repo: it increases on
+	// every open across the app's lifetime, so a close + reopen of the same ID
+	// gets a new value. Calls made for an async UI flow pass it back and are
+	// rejected with "stale_repo" when it no longer matches.
+	Generation int `json:"generation"`
 }
 
 type GitInfo struct {
@@ -59,7 +67,27 @@ const (
 	EventOpDone      = "op:done"      // OpDone
 	EventRepoChanged = "repo:changed" // RepoChanged
 	EventWatchError  = "watch:error"  // WatchError
+	// EventSettingsError: saving settings failed in the background (opening or
+	// closing a tab); payload SettingsError.
+	EventSettingsError = "settings:error"
 )
+
+// SettingsError carries a structured settings_save_failed error.
+type SettingsError struct {
+	Error string `json:"error"`
+}
+
+// SettingsNotice is what the user should hear about the settings file once,
+// at startup.
+type SettingsNotice struct {
+	// BackupPath: the settings file was corrupt; it was moved here and
+	// defaults are used.
+	BackupPath string `json:"backupPath"`
+	// ReadOnly: the settings file could not be read (e.g. locked); this
+	// session uses defaults and does not save. ReadError says why.
+	ReadOnly  bool   `json:"readOnly"`
+	ReadError string `json:"readError"`
+}
 
 type OpProgress struct {
 	OpID   string `json:"opId"`
@@ -70,8 +98,10 @@ type OpProgress struct {
 type OpDone struct {
 	OpID   string `json:"opId"`
 	RepoID string `json:"repoId"`
-	Kind   string `json:"kind"`  // "fetch" | "pull" | "push"
+	Kind   string `json:"kind"`  // "fetch" | "pull" | "push" | "clone"
 	Error  string `json:"error"` // "" on success, "canceled" on cancel, else structured JSON or raw git text
+	// Repo is the opened repository when a repo-less op (clone) succeeded.
+	Repo *RepoInfo `json:"repo,omitempty"`
 }
 
 // RepoChanged: Refs is true when HEAD/refs (history, branches) may have
@@ -84,7 +114,7 @@ type RepoChanged struct {
 // WatchError: auto-refresh for the repo stopped (or never started).
 type WatchError struct {
 	RepoID string `json:"repoId"`
-	Error  string `json:"error"` // structured JSON, code "watch_failed"
+	Error  string `json:"error"` // structured JSON, code "watch_failed" or "watch_degraded"
 }
 
 // openedRepo is one open tab.
@@ -96,6 +126,10 @@ type openedRepo struct {
 	// ("" while healthy); guarded by App.mu. Kept so a failure that happens
 	// before the frontend registered the tab is still observable (WatchStatus).
 	watchErr string
+	// watchDegraded is the structured watch_degraded error while the root is
+	// watched but a linked git directory (worktree/submodule) is not ("" when
+	// fully healthy); guarded by App.mu.
+	watchDegraded string
 }
 
 type App struct {
@@ -104,11 +138,19 @@ type App struct {
 	// read (e.g. locked by antivirus/OneDrive): the session runs on defaults
 	// and never saves, so the user's file is not overwritten.
 	settingsReadOnly bool
-	emit             func(name string, data any)
+	// settingsBackup is where a corrupt settings file was moved at startup
+	// ("" if none); reported once by SettingsNotice.
+	settingsBackup  string
+	settingsReadErr string
+	settingsNoticed bool
+	emit            func(name string, data any)
 
 	// root is cancelled on Shutdown; every operation derives from it.
 	root       context.Context
 	rootCancel context.CancelFunc
+
+	// browse: cancel funcs of running repository-browser reads by token (see browse.go).
+	browse sync.Map
 
 	gitOnce sync.Once
 	gitPath string
@@ -120,22 +162,28 @@ type App struct {
 	svn     GitInfo
 	svnErr  error
 
+	gh        githubState // guarded by mu
+	ghRunner  func(silent bool) github.GitRunner
+	newGitHub func(token string) githubAPI
+
 	checkoutMu     sync.Mutex
 	checkoutCancel context.CancelFunc // non-nil while a checkout runs
 
-	mu    sync.Mutex
-	ctx   context.Context // Wails runtime context (nil until startup); guarded by mu
-	set   *settings.Settings
-	repos map[string]*openedRepo
-	ops   map[string]*runningOp
-	opSeq int
+	mu     sync.Mutex
+	ctx    context.Context // Wails runtime context (nil until startup); guarded by mu
+	set    *settings.Settings
+	repos  map[string]*openedRepo
+	ops    map[string]*runningOp
+	opSeq  int
+	genSeq int // last RepoInfo.Generation handed out
 
 	// Injectable for tests.
 	findGit  func() (path, version string, err error)
 	findSVN  func() (path, version string, err error)
 	openRepo func(root string, kind vcs.Kind) (vcs.Repository, error)
-	// watch blocks until ctx is done (nil) or watching fails (error); nil disables watching.
-	watch func(ctx context.Context, root string, onChange func(refs bool)) error
+	// watch blocks until ctx is done (nil) or watching fails (error); nil
+	// disables watching. onDegraded reports a partial failure (watching goes on).
+	watch func(ctx context.Context, root string, onChange func(refs bool), onDegraded func(error)) error
 }
 
 // NewApp creates the service. emit may be nil (events are then dropped).
@@ -149,31 +197,47 @@ func NewApp(settingsPath string, emit func(name string, data any)) *App {
 		findSVN:      svn.FindSVN,
 	}
 	a.root, a.rootCancel = context.WithCancel(context.Background())
-	a.set, a.settingsReadOnly = loadSettings(settingsPath)
+	a.set, a.settingsReadOnly, a.settingsBackup, a.settingsReadErr = loadSettings(settingsPath)
 	a.openRepo = a.openVCSRepo
-	a.watch = func(ctx context.Context, root string, onChange func(refs bool)) error {
-		return watch.Watch(ctx, root, nil, watchDebounce, onChange)
-	}
+	a.watch = defaultWatch
 	return a
 }
 
 // loadSettings loads settings, falling back to defaults. readOnly is true when
-// the file exists but could not be read: saving would destroy it.
-func loadSettings(path string) (s *settings.Settings, readOnly bool) {
+// the file exists but could not be read: saving would destroy it. backup is
+// where a corrupt file was moved ("" if it was fine).
+func loadSettings(path string) (s *settings.Settings, readOnly bool, backup, readErr string) {
 	if path == "" {
-		return &settings.Settings{Theme: "system", KindChoice: map[string]vcs.Kind{}}, false
+		return &settings.Settings{Theme: "system", KindChoice: map[string]vcs.Kind{}}, false, "", ""
 	}
-	s, err := settings.Load(path)
+	s, backup, err := settings.LoadReport(path)
 	if err != nil || s == nil {
 		if err != nil {
 			log.Printf("settings: cannot read %s: %v; using defaults and not saving this session", path, err)
+			readErr = err.Error()
 		}
 		s, readOnly = &settings.Settings{Theme: "system"}, true
+	}
+	if backup != "" {
+		log.Printf("settings: %s was corrupt; moved to %s, using defaults", path, backup)
 	}
 	if s.KindChoice == nil {
 		s.KindChoice = map[string]vcs.Kind{}
 	}
-	return s, readOnly
+	return s, readOnly, backup, readErr
+}
+
+// SettingsNotice reports, once per run, a settings file that was corrupt
+// (moved to a backup) or unreadable (session is read-only). Later calls
+// return an empty notice.
+func (a *App) SettingsNotice() SettingsNotice {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.settingsNoticed {
+		return SettingsNotice{}
+	}
+	a.settingsNoticed = true
+	return SettingsNotice{BackupPath: a.settingsBackup, ReadOnly: a.settingsReadOnly, ReadError: a.settingsReadErr}
 }
 
 // Lifecycle returns the Wails OnStartup/OnShutdown hooks for a. They are not
@@ -253,6 +317,16 @@ func (a *App) changed(id string, refs bool) {
 	a.send(EventRepoChanged, RepoChanged{RepoID: id, Refs: refs})
 }
 
+// saveBackgroundLocked saves settings for a call that does not return the
+// error (open/close tab): a failure is emitted as settings:error instead.
+// a.mu must be held.
+func (a *App) saveBackgroundLocked() {
+	if err := a.saveLocked(); err != nil {
+		log.Printf("settings: %v", err)
+		go a.send(EventSettingsError, SettingsError{Error: apperr.Public(err).Error()})
+	}
+}
+
 // saveLocked persists settings; a.mu must be held. Failures are non-fatal.
 func (a *App) saveLocked() error {
 	if a.settingsPath == "" || a.settingsReadOnly {
@@ -264,7 +338,8 @@ func (a *App) saveLocked() error {
 	return nil
 }
 
-func repoID(root string) string { return strings.ToLower(filepath.Clean(root)) }
+// repoID is the filesystem-aware identity of a repository root (see fsx.PathKey).
+func repoID(root string) string { return fsx.PathKey(root) }
 
 func (a *App) GitInfo() GitInfo { return a.ensureGit() }
 
@@ -302,13 +377,13 @@ func (a *App) OpenRepoAs(path string, kind vcs.Kind) (RepoInfo, error) {
 	return info, apperr.Public(err)
 }
 
-// kindChoiceLocked looks up a stored kind choice case-insensitively.
+// kindChoiceLocked looks up a stored kind choice by filesystem-aware path identity.
 func (a *App) kindChoiceLocked(root string) (vcs.Kind, bool) {
 	if k, ok := a.set.KindChoice[root]; ok {
 		return k, true
 	}
 	for p, k := range a.set.KindChoice {
-		if strings.EqualFold(filepath.Clean(p), root) {
+		if fsx.SamePath(p, root) {
 			return k, true
 		}
 	}
@@ -331,12 +406,12 @@ func (a *App) open(path string, forced vcs.Kind) (RepoInfo, error) {
 	if forced != "" {
 		kind = forced
 		for p := range a.set.KindChoice {
-			if strings.EqualFold(filepath.Clean(p), root) {
+			if fsx.SamePath(p, root) {
 				delete(a.set.KindChoice, p)
 			}
 		}
 		a.set.KindChoice[root] = forced
-		_ = a.saveLocked()
+		a.saveBackgroundLocked()
 	} else if res.Ambiguous {
 		k, ok := a.kindChoiceLocked(root)
 		if !ok {
@@ -363,13 +438,15 @@ func (a *App) open(path string, forced vcs.Kind) (RepoInfo, error) {
 		closeRepo(&openedRepo{repo: repo})
 		return r.info, nil
 	}
+	a.genSeq++
+	info.Generation = a.genSeq
 	or := &openedRepo{info: info, repo: repo}
 	a.repos[id] = or
 	a.set.Touch(settings.RecentRepo{Path: root, Name: info.Name, Kind: info.Kind, OpenedAt: time.Now().Unix()})
 	if !containsFold(a.set.OpenTabs, root) {
 		a.set.OpenTabs = append(a.set.OpenTabs, root)
 	}
-	_ = a.saveLocked()
+	a.saveBackgroundLocked()
 	if a.watch != nil {
 		ctx, cancel := context.WithCancel(a.root)
 		or.cancelWatch = cancel
@@ -381,13 +458,17 @@ func (a *App) open(path string, forced vcs.Kind) (RepoInfo, error) {
 // runWatch runs the repo's watcher; if it fails to start or stops (error or
 // panic) while the repo is still open, it records the failure on the repo
 // (see WatchStatus) and emits watch:error.
-func (a *App) runWatch(ctx context.Context, or *openedRepo, watchFn func(context.Context, string, func(bool)) error) {
+func (a *App) runWatch(ctx context.Context, or *openedRepo, watchFn func(context.Context, string, func(bool), func(error)) error) {
 	id, root := or.info.ID, or.info.Root
 	defer recoverLog("watch " + root) // emit callbacks must not crash the app
 	err := callSafe(func() error {
 		return watchFn(ctx, root, func(refs bool) {
 			if ctx.Err() == nil {
 				a.changed(id, refs)
+			}
+		}, func(err error) {
+			if ctx.Err() == nil && err != nil {
+				a.watchDegraded(or, err)
 			}
 		})
 	})
@@ -412,22 +493,48 @@ func (a *App) runWatch(ctx context.Context, or *openedRepo, watchFn func(context
 	a.send(EventWatchError, WatchError{RepoID: id, Error: msg})
 }
 
-// WatchStatus returns the repo's watcher failure (structured JSON, code
-// "watch_failed") or "" while auto-refresh works or the repo is not open.
-// The frontend checks it right after registering a tab, because a watcher can
-// fail before OpenRepo returns and its watch:error event may arrive first.
+// watchDegraded records a partial watcher failure (a linked git directory
+// cannot be watched: ref changes may go unnoticed) on this open instance and
+// emits watch:error with code "watch_degraded". A full failure (watchErr)
+// takes precedence in WatchStatus.
+func (a *App) watchDegraded(or *openedRepo, err error) {
+	log.Printf("watch %s degraded: %v", or.info.Root, err)
+	msg := apperr.Public(err).Error()
+	if apperr.Code(err) != "watch_degraded" {
+		msg = apperr.New("watch_degraded").WithDetail(err.Error()).Error()
+	}
+	a.mu.Lock()
+	open := a.repos[or.info.ID] == or
+	if open && or.watchErr == "" {
+		or.watchDegraded = msg
+	}
+	a.mu.Unlock()
+	if open {
+		a.send(EventWatchError, WatchError{RepoID: or.info.ID, Error: msg})
+	}
+}
+
+// WatchStatus returns the repo's watcher health as structured JSON: code
+// "watch_failed" when auto-refresh stopped, "watch_degraded" when it runs
+// but misses part of the repo (linked git dir), or "" while auto-refresh works
+// or the repo is not open. The frontend checks it right after registering a
+// tab, because a watcher can fail before OpenRepo returns and its watch:error
+// event may arrive first.
 func (a *App) WatchStatus(id string) string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if r, ok := a.repos[id]; ok {
-		return r.watchErr
+		if r.watchErr != "" {
+			return r.watchErr
+		}
+		return r.watchDegraded
 	}
 	return ""
 }
 
 func containsFold(list []string, s string) bool {
 	for _, x := range list {
-		if strings.EqualFold(filepath.Clean(x), filepath.Clean(s)) {
+		if fsx.SamePath(x, s) {
 			return true
 		}
 	}
@@ -437,7 +544,7 @@ func containsFold(list []string, s string) bool {
 func removeFold(list []string, s string) []string {
 	out := list[:0:0]
 	for _, x := range list {
-		if !strings.EqualFold(filepath.Clean(x), filepath.Clean(s)) {
+		if !fsx.SamePath(x, s) {
 			out = append(out, x)
 		}
 	}
@@ -472,7 +579,7 @@ func (a *App) CloseRepo(id string) {
 	}
 	closeRepo(r)
 	a.set.OpenTabs = removeFold(a.set.OpenTabs, r.info.Root)
-	_ = a.saveLocked()
+	a.saveBackgroundLocked()
 }
 
 func (a *App) RestoreTabs() []RepoInfo {
@@ -495,7 +602,7 @@ func (a *App) RestoreTabs() []RepoInfo {
 		for _, p := range failed {
 			a.set.OpenTabs = removeFold(a.set.OpenTabs, p)
 		}
-		_ = a.saveLocked()
+		a.saveBackgroundLocked()
 		a.mu.Unlock()
 	}
 	return out
@@ -594,6 +701,35 @@ const (
 	writeWorktree               // repo:changed{refs:false}: index/working tree only
 	writeRefs                   // repo:changed{refs:true}: HEAD/refs may have moved
 )
+
+// repoGen returns the open repository for id if it is still the instance
+// with the given generation; else stale_repo (or repo_not_open).
+func (a *App) repoGen(id string, generation int) (vcs.Repository, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	r, ok := a.repos[id]
+	if !ok {
+		return nil, errRepoNotOpen
+	}
+	if r.info.Generation != generation {
+		return nil, errStaleRepo
+	}
+	return r.repo, nil
+}
+
+// withRepoGen is withRepo for calls bound to one open instance (generation):
+// a call made for a closed or reopened tab fails with stale_repo.
+func (a *App) withRepoGen(id string, generation int, acc access, fn func(ctx context.Context, r vcs.Repository) error) error {
+	if _, err := a.repoGen(id, generation); err != nil {
+		return err
+	}
+	return a.withRepo(id, acc, func(ctx context.Context, r vcs.Repository) error {
+		if _, err := a.repoGen(id, generation); err != nil { // reopened in between
+			return err
+		}
+		return fn(ctx, r)
+	})
+}
 
 // withRepo runs fn with a timeout context; on success of a mutation it emits
 // repo:changed. Errors are returned in their frontend form (apperr.Public).
@@ -704,9 +840,12 @@ func (a *App) Cleanup(id string) error {
 }
 
 // SetCredentials stores a username/password in memory for the repo's network
-// commands (SVN). They are never logged or saved by SourceHub.
-func (a *App) SetCredentials(id, user, pass string) error {
-	r, err := a.repo(id)
+// commands (SVN). They are never logged or saved by SourceHub. generation is
+// the RepoInfo.Generation the sign-in prompt was shown for: a submission that
+// arrives after the tab was closed (or closed and reopened) fails with
+// stale_repo instead of signing in the new instance.
+func (a *App) SetCredentials(id string, generation int, user, pass string) error {
+	r, err := a.repoGen(id, generation)
 	if err != nil {
 		return err
 	}
@@ -750,7 +889,7 @@ func (a *App) Checkout(url, dir, user, pass string) (RepoInfo, error) {
 	}
 	info, err := a.OpenRepoAs(dir, vcs.KindSVN)
 	if err == nil && user != "" {
-		_ = a.SetCredentials(info.ID, user, pass)
+		_ = a.SetCredentials(info.ID, info.Generation, user, pass)
 	}
 	return info, err
 }
@@ -762,4 +901,35 @@ func (a *App) CancelCheckout() {
 	if a.checkoutCancel != nil {
 		a.checkoutCancel()
 	}
+}
+
+// CredentialInfo says how an open repo's network commands receive a password.
+type CredentialInfo struct {
+	// ViaStdin is false only for SVN clients older than 1.10, which get the
+	// password as a --password argument (visible to other local processes).
+	ViaStdin bool `json:"viaStdin"`
+}
+
+// CredentialInfo reports how the repo's svn passes a password (see the type).
+func (a *App) CredentialInfo(id string) (CredentialInfo, error) {
+	r, err := a.repo(id)
+	if err != nil {
+		return CredentialInfo{}, err
+	}
+	if p, ok := r.(interface{ PasswordViaStdin() bool }); ok {
+		return CredentialInfo{ViaStdin: p.PasswordViaStdin()}, nil
+	}
+	if r.Kind() == vcs.KindSVN {
+		return CredentialInfo{ViaStdin: svnVersionAtLeast(a.ensureSVN().Version, 1, 10)}, nil
+	}
+	return CredentialInfo{ViaStdin: true}, nil
+}
+
+// svnVersionAtLeast compares a "1.14.3"-style version; unparsable is false.
+func svnVersionAtLeast(v string, major, minor int) bool {
+	var ma, mi int
+	if n, _ := fmt.Sscanf(v, "%d.%d", &ma, &mi); n < 2 {
+		return false
+	}
+	return ma > major || (ma == major && mi >= minor)
 }

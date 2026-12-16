@@ -505,6 +505,8 @@ const App = {
   },
   Unstage: (id: string) => { mock.stageCalls++; changed(id, false); return delay(undefined, q.has('slowstage') ? 1500 : 30) },
   Discard: (id: string) => { changed(id, false); return delay(undefined) },
+  FingerprintsCancel: (_t: string) => delay(undefined, 0),
+  FingerprintsCancelable: (_id: string, paths: string[], _t: string) => delay(Object.fromEntries(paths.map((p) => [p, `file:1:${p.length}`]))),
   Fingerprints: (_id: string, paths: string[]) => delay(Object.fromEntries(paths.map((p) => [p, `file:1:${p.length}`]))),
   DiscardChecked: (id: string, generation: number, changes: { path: string }[]) => {
     mock.discardCalls++

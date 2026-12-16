@@ -77,7 +77,8 @@ export const api = {
   unstage: (id: string, paths: string[]) => App.Unstage(id, paths),
   discard: (id: string, changes: FileChange[]) => App.Discard(id, changes as any),
   /** Per-path identity (size/mtime/content hash) for the discard confirmation. */
-  fingerprints: (id: string, paths: string[]) => App.Fingerprints(id, paths) as Promise<Record<string, string>>,
+  fingerprints: (id: string, paths: string[], token = '') => App.FingerprintsCancelable(id, paths, token) as Promise<Record<string, string>>,
+  fingerprintsCancel: (token: string) => App.FingerprintsCancel(token),
   /**
    * Discard only if the repo instance (generation) is unchanged and no file changed since
    * `fingerprints` were taken (else stale_repo / changed_since_confirm; nothing discarded).

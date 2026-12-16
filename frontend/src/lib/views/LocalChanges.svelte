@@ -230,9 +230,20 @@
         return
       }
       changes = v.changes
-      fps = await api.fingerprints(id, discardPaths(changes))
+      // Hashing can take long on big files/folders: show it and let Escape stop it.
+      const token = `fp-${id}-${Date.now()}`
+      const onEsc = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') void api.fingerprintsCancel(token).catch(() => {})
+      }
+      window.addEventListener('keydown', onEsc, true)
+      toast('info', t('changes.discardChecking'), t('changes.discardCheckingHint'))
+      try {
+        fps = await api.fingerprints(id, discardPaths(changes), token)
+      } finally {
+        window.removeEventListener('keydown', onEsc, true)
+      }
     } catch (e) {
-      if (isCurrent(id, gen)) toast('error', t('changes.discardFailed'), errText(e))
+      if (isCurrent(id, gen) && errorCode(errText(e)) !== 'canceled') toast('error', t('changes.discardFailed'), errText(e))
       return
     } finally {
       releaseMutation(r)

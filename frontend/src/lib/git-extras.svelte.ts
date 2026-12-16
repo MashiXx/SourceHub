@@ -8,6 +8,7 @@ import { choose, confirm } from './dialogs.svelte'
 import { t, translateError } from './i18n/index.svelte'
 import { isCurrent, openPath, refuseDuringOperation, repoOperation, runMutation, startOp, tabGeneration, ui } from './state.svelte'
 import { toast } from './toast.svelte'
+import { platform, type OS } from './platform'
 import { repoCaps } from './vcs-ui'
 
 export type ExtrasDialogMode = 'remoteAdd' | 'remoteEdit' | 'remoteRename' | 'worktreeAdd' | 'lfsTrack'
@@ -63,9 +64,14 @@ export function forgetExtras(repoId: string) {
 
 // ---------------------------------------------------------------- paths
 
-/** Case-insensitive, slash-normalised form of a path for comparing folders. */
-export function normPath(p: string): string {
-  return p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+/**
+ * Slash-normalised form of a path for comparing folders. Case is folded only on Windows (always
+ * case-insensitive there); on other systems the volume may be case-sensitive, so two folders that
+ * differ only in case stay distinct (the backend decides identity with the same rule, fsx.PathKey).
+ */
+export function normPath(p: string, os: OS = platform.os): string {
+  const s = p.replace(/\\/g, '/').replace(/\/+$/, '')
+  return os === 'windows' ? s.toLowerCase() : s
 }
 
 export function baseName(p: string): string {

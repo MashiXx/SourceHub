@@ -3,6 +3,10 @@ import { baseName, normPath } from './git-extras.svelte'
 import { repoCaps } from './vcs-ui'
 
 describe('git extras helpers', () => {
+  it('normPath keeps case-distinct folders apart off Windows', () => {
+    expect(normPath('/w/Repo/', 'linux')).not.toBe(normPath('/w/repo', 'linux'))
+    expect(normPath('/w/Repo/', 'linux')).toBe('/w/Repo')
+  })
   it('normPath compares folders case-insensitively with any slash', () => {
     expect(normPath('D:\\Work\\SourceHub-Hotfix\\')).toBe(normPath('d:/work/sourcehub-hotfix'))
   })

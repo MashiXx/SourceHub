@@ -2,13 +2,14 @@
   // One SVN revision read from the repository itself (log entry + changed paths), for a repository path the
   // user was looking at in the browser or the revision graph. It works for revisions outside the working
   // copy's history (other branches); "Show in History" is only for revisions that are in that history.
-  import { onMount, untrack } from 'svelte'
+  import { onDestroy, onMount, untrack } from 'svelte'
   import { LoaderCircle } from '@lucide/svelte'
   import { api, errText, type RepoInfo, type RevisionInfo } from '../api'
   import { dialogT, fadeT } from '../motion'
   import { focusTrap } from '../a11y/focus-trap'
   import { errorDetail, t, translateError } from '../i18n/index.svelte'
   import { fullDateTime } from '../format'
+  import { withAuthRetry } from '../auth.svelte'
   import { jumpToCommit } from '../file-views.svelte'
   import type { RevInfoRequest } from '../rev-info.svelte'
 
@@ -20,16 +21,23 @@
   let loading = $state(true)
   let error = $state('')
 
+  const token = `revinfo-${untrack(() => repo.id)}-${Date.now()}`
+  let done = false
   onMount(() => {
     void (async () => {
       try {
-        info = await api.svnRevisionInfo(repo.id, url, rev)
+        info = await withAuthRetry(repo.id, () => api.svnRevisionInfo(repo.id, url, rev, token))
       } catch (e) {
         error = errText(e)
       } finally {
         loading = false
+        done = true
       }
     })()
+  })
+  // Closing the dialog stops a slow read.
+  onDestroy(() => {
+    if (!done) void api.svnBrowseCancel(token).catch(() => {})
   })
 
   const ACTION: Record<string, string> = { A: 'text-added', M: 'text-modified', D: 'text-deleted', R: 'text-modified' }
@@ -89,6 +97,7 @@
                 </li>
               {/each}
             </ul>
+            {#if info.morePaths}<p class="mt-1 text-[12px] text-muted" data-revinfo-more>{t('revinfo.more', { n: info.morePaths })}</p>{/if}
           {/if}
         </div>
       {/if}

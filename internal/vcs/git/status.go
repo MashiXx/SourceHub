@@ -131,6 +131,8 @@ func (r *Repo) Discard(ctx context.Context, changes []vcs.FileChange) error {
 	return r.DiscardChecked(ctx, changes, nil)
 }
 
+var _ vcs.CheckedDiscarder = (*Repo)(nil)
+
 // DiscardChecked is Discard with verify run first inside the queue job (see
 // vcs.CheckedDiscarder).
 func (r *Repo) DiscardChecked(ctx context.Context, changes []vcs.FileChange, verify func(context.Context) error) error {

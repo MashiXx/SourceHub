@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"sourcehub/internal/apperr"
 	"sourcehub/internal/vcs"
@@ -36,6 +37,13 @@ func (s *statusRepo) Discard(_ context.Context, cs []vcs.FileChange) error {
 	defer s.mu.Unlock()
 	s.discarded = append(s.discarded, cs)
 	return nil
+}
+
+func (s *statusRepo) DiscardChecked(ctx context.Context, cs []vcs.FileChange, verify func(context.Context) error) error {
+	if err := verify(ctx); err != nil {
+		return err
+	}
+	return s.Discard(ctx, cs)
 }
 
 func (s *statusRepo) SetCredentials(user, _ string) { s.user = user }
@@ -504,5 +512,65 @@ func TestDiscardCheckedUsesRepositoryQueueHook(t *testing.T) {
 	}
 	if !c.verifyInside {
 		t.Fatal("verification did not go through the repository hook")
+	}
+}
+
+func TestFingerprintDeadlineIsClearError(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "d", "a.txt"), "x")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Nanosecond)
+	defer cancel()
+	time.Sleep(5 * time.Millisecond)
+	_, err := fingerprint(ctx, dir, "d")
+	if apperr.Code(fpErr(err)) != "fingerprint_timeout" {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestDiscardCheckedRefusesRepoWithoutCheckedHook(t *testing.T) {
+	a, _, _, _ := newTestApp(t)
+	a.openRepo = func(root string, kind vcs.Kind) (vcs.Repository, error) { return &fakeRepo{root: root}, nil }
+	dir := makeRepoDir(t, ".git")
+	info, err := a.OpenRepo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.DiscardChecked(info.ID, info.Generation, nil, map[string]string{}); apperr.Code(err) != "unsupported" {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// A submodule row is fingerprinted by gitlink/HEAD/status, not by hashing its worktree.
+func TestFingerprintGitlinkIgnoresWorktreeSize(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+	old := fingerprintDirMax
+	fingerprintDirMax = 3 // a tree walk of the submodule would fail with fingerprint_limit
+	t.Cleanup(func() { fingerprintDirMax = old })
+	git := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@e", "-c", "commit.gpgsign=false", "-c", "protocol.file.allow=always"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	sub, parent := t.TempDir(), t.TempDir()
+	git(sub, "init", "-q")
+	for i := 0; i < 8; i++ {
+		writeFile(t, filepath.Join(sub, string(rune('a'+i))+".txt"), "x")
+	}
+	git(sub, "add", "-A")
+	git(sub, "commit", "-q", "-m", "init")
+	git(parent, "init", "-q")
+	git(parent, "submodule", "add", "-q", sub, "mod")
+	fp1, err := fingerprint(context.Background(), parent, "mod")
+	if err != nil || !strings.HasPrefix(fp1, "gitlink:") {
+		t.Fatalf("fp = %q err = %v", fp1, err)
+	}
+	writeFile(t, filepath.Join(parent, "mod", "a.txt"), "changed")
+	fp2, _ := fingerprint(context.Background(), parent, "mod")
+	if fp1 == fp2 {
+		t.Fatal("submodule change not detected")
 	}
 }

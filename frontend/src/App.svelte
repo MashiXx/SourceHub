@@ -73,6 +73,7 @@
     () => rebaseDialog.current,
     () => fileDialog.current,
     () => extras.dialog,
+    () => revInfoDialog.current,
   ]
   host.modalOpen = () => openDialogs.some((d) => d() != null)
 

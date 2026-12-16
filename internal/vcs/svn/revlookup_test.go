@@ -108,3 +108,29 @@ func TestLogSearchFieldFilters(t *testing.T) {
 		t.Fatalf("author page 2: %v %v", p2, err)
 	}
 }
+
+func TestRevisionInfoSelectionBoundaries(t *testing.T) {
+	f := newFixture(t)
+	writeFile(t, f.wc, "a.txt", "1")
+	commitAll(t, f.wc, "one") // r2
+	// URL under a sibling prefix of the repository root: no selection at all.
+	ri, err := f.repo.RevisionInfo(bg, f.url+"2/trunk", "2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range ri.Paths {
+		if p.InSelection {
+			t.Fatalf("path %s must not be in the selection of a foreign URL", p.Path)
+		}
+	}
+	// A folder whose name is a prefix of a sibling ("/trunk" vs "/trunk2") must not match it.
+	ri, _ = f.repo.RevisionInfo(bg, "^/trun", "2")
+	for _, p := range ri.Paths {
+		if p.InSelection {
+			t.Fatalf("path %s matched the /trun prefix", p.Path)
+		}
+	}
+	if ri, _ = f.repo.RevisionInfo(bg, "^/trunk", "2"); !ri.Paths[0].InSelection {
+		t.Fatal("trunk path must be selected")
+	}
+}

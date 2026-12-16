@@ -153,6 +153,9 @@ func (r *Repo) Cat(ctx context.Context, u, rev string) (vcs.FileDiff, error) {
 	return res, err
 }
 
+// maxRevisionPaths caps the changed paths returned for one revision.
+const maxRevisionPaths = 5000
+
 // RevisionInfo reads revision rev of the whole repository (`svn log -v -r N ROOT@N`), so it
 // works for any revision, also one outside the working copy's own history. url only marks
 // which changed paths lie at or under the path the user was looking at.
@@ -170,8 +173,9 @@ func (r *Repo) RevisionInfo(ctx context.Context, u, rev string) (vcs.RevisionInf
 		return vcs.RevisionInfo{}, err
 	}
 	root := strings.TrimRight(wi.RepoRoot, "/")
-	sel := ""
-	if strings.HasPrefix(base, root) {
+	sel, inRepo := "", false
+	if base == root || strings.HasPrefix(base, root+"/") { // path-segment boundary: not a sibling "repo2"
+		inRepo = true
 		sel = strings.TrimRight(strings.TrimPrefix(base, root), "/")
 		if d, e := url.PathUnescape(sel); e == nil {
 			sel = d
@@ -193,10 +197,14 @@ func (r *Repo) RevisionInfo(ctx context.Context, u, rev string) (vcs.RevisionInf
 		return vcs.RevisionInfo{}, apperr.New("svn_revision_not_found", "rev", ns)
 	}
 	info := vcs.RevisionInfo{Commit: toCommit(es[0]), Paths: []vcs.RevisionPath{}, Selection: sel}
-	for _, p := range es[0].Paths {
+	for i, p := range es[0].Paths {
+		if i >= maxRevisionPaths {
+			info.MorePaths = len(es[0].Paths) - maxRevisionPaths
+			break
+		}
 		info.Paths = append(info.Paths, vcs.RevisionPath{
 			Action: p.Action, Kind: p.Kind, Path: p.Path, CopyFromPath: p.CopyFromPath, CopyFromRev: p.CopyFromRev,
-			InSelection: sel == "" || p.Path == sel || strings.HasPrefix(p.Path, sel+"/"),
+			InSelection: inRepo && (sel == "" || p.Path == sel || strings.HasPrefix(p.Path, sel+"/")),
 		})
 	}
 	return info, nil

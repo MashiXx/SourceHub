@@ -438,6 +438,8 @@ type RevisionInfo struct {
 	Paths  []RevisionPath `json:"paths"`
 	// Selection is the repository path the request was about ("/branches/b1").
 	Selection string `json:"selection"`
+	// MorePaths: how many changed paths were left out (the list is capped).
+	MorePaths int `json:"morePaths"`
 }
 
 // RevisionPath is one changed path of a revision. Action is A, M, D or R.

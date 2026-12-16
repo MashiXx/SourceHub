@@ -663,6 +663,15 @@ Cách đăng nhập (Git Credential Manager qua `git credential fill`, PAT dự 
 **Kiểm thử:** Go: toàn bộ `go build/vet/test ./...` và `GOOS=darwin GOARCH=arm64 go vet ./...`; test mới ở `internal/app`, `internal/vcs/{git,svn}`, `internal/fsx`, `internal/settings`. Frontend: `npm run check`, `npm test`, Playwright `--grep-invert perf` (cổng 5238).
 **Chưa kiểm chứng:** hành vi dò hoa/thường trên macOS/Linux thật (chỉ giả lập bằng biến); `svn log --search` với máy chủ svn:// hoặc http (chỉ file://); hiệu năng băm đầy đủ thư mục hàng trăm nghìn mục.
 
+**Sửa vòng 1 (Codex 4 backend, sau review):**
+**Quyết định:** `Fingerprints` có bản mới `FingerprintsCancelable(id, paths, token)` + `FingerprintsCancel(token)` (chữ ký cũ giữ nguyên, nay cũng có giới hạn 2 phút); UI hiện thông báo "Đang kiểm tra…" và nhấn Esc để hủy trong lúc băm. Lần băm lại trong job hàng đợi cũng bị giới hạn cùng thời gian, quá hạn → lỗi `fingerprint_timeout` (vi+en) — **Lý do:** trước đây chỉ `a.root` hoặc `writeTimeout` 5 phút giới hạn, chặn mọi thao tác ghi.
+**Quyết định:** Hàng submodule (thư mục có `.git`) được lấy dấu bằng gitlink ghi trong repo cha + HEAD của submodule + digest `status --porcelain=v2` của nó, không băm cả worktree — **Lý do:** discard chỉ reset gitlink; băm cả cây chậm hoặc dính `fingerprint_limit` vô ích.
+**Quyết định:** Thư mục SVN chưa version vượt giới hạn: giữ từ chối và đổi thông báo `fingerprint_limit` thành hướng dẫn trung thực (xóa thủ công bằng lệnh "Mở trong File Explorer" của repo rồi làm mới) — **Lý do:** lựa chọn đơn giản nhất mà đúng; mở rộng thư mục thành các mục con cần đổi mô hình danh sách SVN.
+**Quyết định:** `DiscardChecked` của App từ chối (`unsupported`) khi repo không cài `CheckedDiscarder` (đóng khi không chắc); thêm khẳng định biên dịch `var _ vcs.CheckedDiscarder` cho Git và SVN; bản giả trong test cài hook.
+**Quyết định:** `normPath` ở frontend chỉ gập chữ hoa/thường trên Windows (cùng quy tắc với `fsx.PathKey` ở backend) — **Lý do:** ổ phân biệt hoa/thường không còn gộp nhầm hai tab.
+**Quyết định:** Hộp thoại Revision: thêm vào danh sách `openDialogs` (phím tắt toàn cục không còn chạy phía sau; e2e Ctrl+W giữ nguyên tab), dùng `withAuthRetry`, có token và hủy khi đóng, `RevisionInfo` giới hạn 5000 đường dẫn (+ ghi chú "+N") và so tiền tố theo ranh giới thư mục; URL ngoài repository không có đường dẫn nào "trong vùng chọn".
+**Kiểm thử bổ sung:** `TestFingerprintGitlinkIgnoresWorktreeSize`, `TestFingerprintDeadlineIsClearError`, `TestDiscardCheckedRefusesRepoWithoutCheckedHook`, `TestRevisionInfoSelectionBoundaries`, vitest normPath trên linux, e2e Ctrl+W sau hộp thoại Revision.
+
 **Giới hạn đã biết (Task 13, tồn đọng sau review):**
 - Nếu hai commit liên tiếp có tác giả, ngày tác giả và thông điệp giống hệt từng byte, một reword đã được giải quyết xung đột có thể trông giống một lần dừng do hook; khi đó Continue sẽ amend commit trước đó. Không mất nội dung, nhưng ranh giới giữa hai commit bị gộp.
 - Bước thử lại sau khi hook từ chối luôn ép `--cleanup=strip`, bất kể cấu hình `commit.cleanup` của người dùng (để đường `-F` cho cùng kết quả với đường editor).

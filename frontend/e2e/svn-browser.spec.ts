@@ -138,6 +138,10 @@ test.describe('repository browser', () => {
     const info = page.getByRole('dialog', { name: /^Revision r/ })
     await expect(info.locator('[data-revinfo-paths] li')).toHaveCount(2)
     await expect(info.locator('li[data-in-selection="false"]')).toHaveCount(1)
+    // Global shortcuts must not act behind the dialog (Ctrl+W would close the tab).
+    await page.keyboard.press('Control+w')
+    await expect(info).toBeVisible()
+    await expect(page.locator('[data-repo-browser]')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(info).toBeHidden()
     await expect(page.locator('[data-repo-browser]')).toBeVisible()

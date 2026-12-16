@@ -809,6 +809,7 @@ export namespace vcs {
 	    commit: Commit;
 	    paths: RevisionPath[];
 	    selection: string;
+	    morePaths: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new RevisionInfo(source);
@@ -819,6 +820,7 @@ export namespace vcs {
 	        this.commit = this.convertValues(source["commit"], Commit);
 	        this.paths = this.convertValues(source["paths"], RevisionPath);
 	        this.selection = source["selection"];
+	        this.morePaths = source["morePaths"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

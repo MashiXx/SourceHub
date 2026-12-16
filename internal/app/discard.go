@@ -9,9 +9,11 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"sourcehub/internal/apperr"
 	"sourcehub/internal/vcs"
@@ -22,6 +24,21 @@ import (
 // truncated. A variable so tests can lower it.
 var fingerprintDirMax = 200000
 
+// fingerprintTimeout bounds one fingerprint pass (the confirmation-time one and
+// the re-check inside the write-queue job, which blocks every other write).
+var fingerprintTimeout = 2 * time.Minute
+
+// fpErr turns a context end into a clear code: fingerprint_timeout / canceled.
+func fpErr(err error) error {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return apperr.Wrap("fingerprint_timeout", err)
+	case errors.Is(err, context.Canceled):
+		return apperr.Wrap("canceled", err)
+	}
+	return err
+}
+
 // Fingerprints returns a cheap identity per repo-relative path (slash or
 // backslash separated) for the discard confirmation: "absent", "dir:…"
 // (names, types and content hashes of the tree), "link:<target>", or
@@ -30,20 +47,35 @@ var fingerprintDirMax = 200000
 // fingerprintDirMax entries fail with fingerprint_failed / fingerprint_limit
 // rather than weakening the check. DiscardChecked compares them again right before discarding.
 func (a *App) Fingerprints(id string, paths []string) (map[string]string, error) {
+	return a.FingerprintsCancelable(id, paths, "")
+}
+
+// FingerprintsCancelable is Fingerprints with a time limit and a token the UI can pass to
+// FingerprintsCancel (token "" = not cancellable).
+func (a *App) FingerprintsCancelable(id string, paths []string, token string) (map[string]string, error) {
 	r, err := a.repo(id)
 	if err != nil {
 		return nil, err
 	}
+	ctx, cancel := context.WithTimeout(a.root, fingerprintTimeout)
+	defer cancel()
+	if token != "" {
+		a.browse.Store(token, cancel)
+		defer a.browse.Delete(token)
+	}
 	out := make(map[string]string, len(paths))
 	for _, p := range paths {
-		fp, err := fingerprint(a.root, r.Root(), p)
+		fp, err := fingerprint(ctx, r.Root(), p)
 		if err != nil {
-			return nil, apperr.Public(err)
+			return nil, apperr.Public(fpErr(err))
 		}
 		out[p] = fp
 	}
 	return out, nil
 }
+
+// FingerprintsCancel stops the FingerprintsCancelable call started with token.
+func (a *App) FingerprintsCancel(token string) { a.SVNBrowseCancel(token) }
 
 // DiscardChecked discards changes like Discard, but only if the repo instance
 // is still the one the user looked at (generation, else "stale_repo") and none
@@ -57,16 +89,19 @@ func (a *App) Fingerprints(id string, paths []string) (map[string]string, error)
 // VCS discard itself. It closes the much larger window of an open dialog.
 func (a *App) DiscardChecked(id string, generation int, changes []vcs.FileChange, fingerprints map[string]string) error {
 	return a.withRepoGen(id, generation, writeWorktree, func(ctx context.Context, r vcs.Repository) error {
-		verify := func(ctx context.Context) error { return verifyUnchanged(ctx, r, changes, fingerprints) }
-		if cd, ok := r.(vcs.CheckedDiscarder); ok {
-			// Verification and discard share one write-queue job, so a queued
-			// mutation cannot change the target in between.
-			return cd.DiscardChecked(ctx, changes, verify)
+		verify := func(ctx context.Context) error {
+			// Bounded: this runs inside the write-queue job and blocks every other write.
+			vctx, cancel := context.WithTimeout(ctx, fingerprintTimeout)
+			defer cancel()
+			return fpErr(verifyUnchanged(vctx, r, changes, fingerprints))
 		}
-		if err := verify(ctx); err != nil {
-			return err
+		cd, ok := r.(vcs.CheckedDiscarder)
+		if !ok {
+			return errUnsupported // fail closed: no unverified discard
 		}
-		return r.Discard(ctx, changes)
+		// Verification and discard share one write-queue job, so a queued
+		// mutation cannot change the target in between.
+		return cd.DiscardChecked(ctx, changes, verify)
 	})
 }
 
@@ -142,6 +177,9 @@ func fingerprint(ctx context.Context, root, rel string) (string, error) {
 		}
 		return "link:" + target, nil
 	case fi.IsDir():
+		if _, err := os.Lstat(filepath.Join(abs, ".git")); err == nil {
+			return gitlinkFingerprint(ctx, root, rel, abs)
+		}
 		return dirFingerprint(ctx, abs, rel)
 	case !fi.Mode().IsRegular():
 		return fmt.Sprintf("other:%v", fi.Mode().Type()), nil
@@ -240,4 +278,37 @@ func insideRoot(root, rel string) (string, error) {
 		return "", apperr.New("invalid_path", "path", rel)
 	}
 	return abs, nil
+}
+
+// gitlinkFingerprint identifies a submodule row by what a discard actually changes: the
+// gitlink recorded in the superproject, the submodule's checked-out HEAD and its porcelain
+// status digest, not the whole submodule worktree.
+func gitlinkFingerprint(ctx context.Context, root, rel, abs string) (string, error) {
+	g := func(dir string, args ...string) (string, error) {
+		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+		out, err := cmd.Output()
+		if err != nil {
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
+			return "", apperr.Wrap("fingerprint_failed", err, "path", rel)
+		}
+		return string(out), nil
+	}
+	rec, err := g(root, "ls-files", "-s", "-z", "--", filepath.ToSlash(rel))
+	if err != nil {
+		return "", err
+	}
+	head, err := g(abs, "rev-parse", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	st, err := g(abs, "status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=none")
+	if err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	fmt.Fprintf(h, "%s\x00%s\x00%s", rec, strings.TrimSpace(head), st)
+	return "gitlink:" + hex.EncodeToString(h.Sum(nil)), nil
 }

@@ -94,30 +94,75 @@
       label.textContent = s
       close.title = t('dock.hidePanel', { name: s })
     }
-    // ✕ hides the panel (same as unticking it in View ▸ Panels); Delete on the focused tab too.
-    close.addEventListener('pointerdown', (e) => e.stopPropagation())
-    close.addEventListener('mousedown', (e) => e.stopPropagation())
-    close.addEventListener('click', (e) => {
+    // ✕ hides the panel (same as unticking it in View ▸ Panels); Delete on the focused tab too (onTabKey).
+    const stop = (e: Event) => e.stopPropagation()
+    const onClose = (e: Event) => {
       e.preventDefault()
       e.stopPropagation()
       dock.hide(id)
-    })
+    }
+    close.addEventListener('pointerdown', stop)
+    close.addEventListener('mousedown', stop)
+    close.addEventListener('click', onClose)
     return {
       element,
       init(params) {
         setTitle(params.title)
         subs.push(params.api.onDidTitleChange((e) => setTitle(e.title)))
-        const tab = element.parentElement
-        tab?.addEventListener('keydown', (e) => {
-          if (e.key === 'Delete' && !e.ctrlKey && !e.altKey && !e.metaKey) {
-            e.preventDefault()
-            dock.hide(id)
-          }
-        })
       },
       dispose() {
         for (const s of subs) s.dispose()
+        close.removeEventListener('pointerdown', stop)
+        close.removeEventListener('mousedown', stop)
+        close.removeEventListener('click', onClose)
       },
+    }
+  }
+
+  /** The panel of a dock tab element (dockview sets data-tab-panel-id on every .dv-tab). */
+  function tabPanel(target: EventTarget | null): PanelId | null {
+    const tab = target instanceof Element ? target.closest<HTMLElement>('.dv-tab') : null
+    const id = tab && el.contains(tab) ? tab.dataset.tabPanelId : undefined
+    return id && isPanelId(id) ? id : null
+  }
+
+  /**
+   * Keys on a focused tab, before dockview's tablist sees them (capture phase): dockview closes the
+   * panel on Delete *and* Backspace; here Delete hides it (it keeps its spot, like ✕) and Backspace
+   * does nothing (too easy to hit by accident).
+   */
+  function onTabKey(e: KeyboardEvent) {
+    if (e.key !== 'Delete' && e.key !== 'Backspace') return
+    const id = tabPanel(e.target)
+    if (!id || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
+    e.preventDefault()
+    e.stopPropagation()
+    if (e.key === 'Delete') dock.hide(id)
+  }
+
+  /** Double-clicking a tab maximizes its group (History/Blame/Graph at full size); again restores. */
+  function onTabDblClick(e: MouseEvent) {
+    const id = tabPanel(e.target)
+    if (!id || (e.target as Element).closest('.sh-dock-tab-close')) return
+    e.preventDefault()
+    // Groups hidden/shown by maximize/restore must not drive the view; the maximized tab does.
+    following++
+    try {
+      dock.toggleMaximize(id)
+    } finally {
+      following--
+    }
+    if (dock.maximized()) followTabClick(id)
+  }
+
+  /** Esc inside the dock restores a maximized group (unless something in it used the key). */
+  function onEsc(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
+    following++
+    try {
+      if (dock.exitMaximized()) e.preventDefault()
+    } finally {
+      following--
     }
   }
 
@@ -129,6 +174,14 @@
     if (v === 'history' && dock.isVisible('commit-detail')) want.push('commit-detail')
     following++
     try {
+      if (dock.maximized()) {
+        // A maximized group stays as it is unless a view is picked: then its panel comes up in that
+        // group, or — the view lives elsewhere — the dock is restored first.
+        if (!reveal) return
+        const inside = want.find((id) => dock.maximized(id))
+        if (inside) return dock.show(inside)
+        dock.exitMaximized()
+      }
       for (const id of want) if (reveal || dock.isVisible(id)) dock.show(id)
     } finally {
       following--
@@ -202,6 +255,8 @@
   /** The stored layout once read ('' = none); restored once the project navigation and the UI language are known too. */
   let fetched = $state<string | undefined>(undefined)
   let attached = $state(false)
+  /** layouts.json was corrupt and moved here: said once, after the restore (in the UI language). */
+  let backupNote = ''
   const consoleWanted = ui.consoleOpen
   $effect(() => {
     if (ready || !attached || fetched === undefined || !projects.loaded || !boot.settings) return
@@ -218,6 +273,8 @@
       lastNav = projects.nav
       mirror()
       ready = true
+      if (backupNote) toast('info', t('dock.layoutsBackup'), backupNote, 12000)
+      backupNote = ''
     })
   })
 
@@ -252,16 +309,27 @@
     })
     const subs = [
       dv.onDidLayoutChange(() => {
+        dock.rememberSpots()
         dock.sync()
         mirror()
         scheduleSave()
       }),
       dv.onDidRemovePanel((p) => dock.panelRemoved(p.id)),
     ]
+    el.addEventListener('keydown', onTabKey, true)
+    el.addEventListener('keydown', onEsc)
+    el.addEventListener('dblclick', onTabDblClick)
     attached = true
     api
       .layoutsLoad()
-      .then((l) => l?.current ?? '', () => '')
+      .then(
+        (l) => {
+          // layouts.json was corrupt and moved aside: say so once (its named layouts are in the backup).
+          backupNote = l?.backup ?? ''
+          return l?.current ?? ''
+        },
+        () => '',
+      )
       .then((current) => (fetched = current))
     const flush = () => {
       if (saveTimer) saveNow()
@@ -269,6 +337,9 @@
     window.addEventListener('beforeunload', flush)
     return () => {
       window.removeEventListener('beforeunload', flush)
+      el.removeEventListener('keydown', onTabKey, true)
+      el.removeEventListener('keydown', onEsc)
+      el.removeEventListener('dblclick', onTabDblClick)
       flush()
       for (const s of subs) s.dispose()
       dock.detach()

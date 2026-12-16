@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -129,8 +130,60 @@ func TestLayoutsCorruptFileIgnoredWithBackup(t *testing.T) {
 	if len(m) != 1 {
 		t.Fatalf("backups = %v", m)
 	}
+	// The first load reports the backup (the UI shows a notice), later loads don't.
+	if l.Backup != m[0] {
+		t.Fatalf("backup notice = %q, want %q", l.Backup, m[0])
+	}
+	if l, _ = a.LayoutsLoad(); l.Backup != "" {
+		t.Fatalf("backup reported twice: %q", l.Backup)
+	}
 	// The store works again after the reset.
 	if err := a.LayoutSaveCurrent(`{"version":1}`); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLayoutSaveFailureKeepsMemoryAndRetries(t *testing.T) {
+	a, _, settingsPath, _ := newTestApp(t)
+	if err := a.LayoutSaveCurrent(`{"v":1}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.LayoutSaveAs("Keep", `{"k":1}`, false); err != nil {
+		t.Fatal(err)
+	}
+	orig := saveLayoutsFile
+	fail := true
+	saveLayoutsFile = func(l *settings.Layouts, path string) error {
+		if fail {
+			return errors.New("disk full")
+		}
+		return orig(l, path)
+	}
+	t.Cleanup(func() { saveLayoutsFile = orig })
+
+	if err := a.LayoutSaveCurrent(`{"v":2}`); apperr.Code(err) != "settings_save_failed" {
+		t.Fatalf("current: %v", err)
+	}
+	if err := a.LayoutSaveAs("New", `{"n":1}`, false); apperr.Code(err) != "settings_save_failed" {
+		t.Fatalf("saveAs: %v", err)
+	}
+	if err := a.LayoutRename("Keep", "Moved"); apperr.Code(err) != "settings_save_failed" {
+		t.Fatalf("rename: %v", err)
+	}
+	if err := a.LayoutDelete("Keep"); apperr.Code(err) != "settings_save_failed" {
+		t.Fatalf("delete: %v", err)
+	}
+	l, _ := a.LayoutsLoad()
+	if l.Current != `{"v":1}` || len(l.Saved) != 1 || l.Saved["Keep"] != `{"k":1}` {
+		t.Fatalf("memory changed by failed saves: %+v", l)
+	}
+	// The same save is retried (not skipped as "unchanged") once the disk works.
+	fail = false
+	if err := a.LayoutSaveCurrent(`{"v":2}`); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(settings.LayoutsPath(settingsPath))
+	if !strings.Contains(string(b), `"current":{"v":2}`) {
+		t.Fatalf("retry not written: %s", b)
 	}
 }

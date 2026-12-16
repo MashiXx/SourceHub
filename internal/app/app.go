@@ -180,6 +180,7 @@ type App struct {
 	// layouts is the dock layout store (layouts.json), read on first use; see layouts.go.
 	layouts         *settings.Layouts
 	layoutsReadOnly bool
+	layoutsBackup   string // corrupt layouts.json moved here; reported once by LayoutsLoad
 	repos           map[string]*openedRepo
 	ops             map[string]*runningOp
 	opSeq           int

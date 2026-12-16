@@ -15,6 +15,7 @@ function fakeDockview(opts: { refuse?: boolean } = {}) {
   let root: Branch = { type: 'branch', data: [], size: 600 }
   let orientation = 'HORIZONTAL'
   let gseq = 0
+  let maximized: string | null = null
   const titles = new Map<string, string>()
   const leaves = (n: Node = root): Leaf[] => (n.type === 'leaf' ? [n] : n.data.flatMap((k) => leaves(k)))
   const parentOf = (target: Node, n: Branch = root): Branch | null => {
@@ -49,6 +50,7 @@ function fakeDockview(opts: { refuse?: boolean } = {}) {
         const l = leafOf(id)
         return !!l && (l.data.activeView ?? l.data.views[0]) === id
       },
+      isMaximized: () => maximized === leafOf(id)?.data.id,
       setActive: () => (leafOf(id)!.data.activeView = id),
       setTitle: (t) => titles.set(id, t),
       moveTo: (o) => {
@@ -75,8 +77,14 @@ function fakeDockview(opts: { refuse?: boolean } = {}) {
     const nl: Leaf = { type: 'leaf', data: { id: `g${++gseq}`, views: [id], activeView: id }, size: 100 }
     p.data.splice(before ? i : i + 1, 0, nl)
   }
-  const api: DockApiLike & { titles: Map<string, string> } = {
+  const api: DockApiLike & { titles: Map<string, string>; readonly maximized: string | null } = {
     titles,
+    get maximized() {
+      return maximized
+    },
+    maximizeGroup: (p) => (maximized = p.group.id),
+    hasMaximizedGroup: () => maximized !== null,
+    exitMaximizedGroup: () => (maximized = null),
     width: 1280,
     height: 640,
     get panels() {
@@ -279,14 +287,60 @@ describe('layouts', () => {
     expect(d.isVisible('console')).toBe(true)
   })
 
-  it('a panel dockview closed on its own is remembered as hidden', () => {
+  it('a panel dockview closed on its own is remembered as hidden, at its last spot', () => {
     const { d, fake } = setup()
     d.restore(PRESETS.classic())
+    fake.removePanel(fake.getPanel('diff')!)
+    d.panelRemoved('diff')
+    d.sync()
+    expect(d.isVisible('diff')).toBe(false)
+    expect(d.current().hidden.diff).toEqual({}) // no layout change seen yet: no spot known
+    // With the spots remembered on a layout change, a close keeps the place.
+    d.rememberSpots()
     fake.removePanel(fake.getPanel('history')!)
     d.panelRemoved('history')
-    d.sync()
-    expect(d.isVisible('history')).toBe(false)
-    expect(d.current().hidden.history).toEqual({})
+    expect(d.current().hidden.history).toEqual({ group: 'g-diff', position: 'right', refPanel: 'changes', size: 660 })
+  })
+
+  it('a panel at the root edge beside a whole column comes back at the edge of the whole dock', () => {
+    const { d, fake } = setup()
+    // SmartSVN-like: [ [dirs | changes] above, console below ] — the console spans the full width.
+    const l = clone(PRESETS.classic())
+    const root = l.dock.grid.root as unknown as Branch
+    l.dock.grid.root = { type: 'branch', size: 1280, data: [{ ...root, size: 400 }, { type: 'leaf', size: 240, data: { id: 'g-console', views: ['console'], activeView: 'console' } }] } as never
+    l.dock.grid.orientation = 'VERTICAL' as never
+    ;(l.dock.panels as Record<string, unknown>).console = { id: 'console', contentComponent: 'console', title: 'console' }
+    delete l.hidden.console
+    d.restore(l)
+    expect(d.isVisible('console')).toBe(true)
+    d.hide('console')
+    // No reference panel: shown with dockview's absolute (root-level) position.
+    expect(d.hiddenSpot('console')).toEqual({ position: 'below', size: 600 }) // the fake's group height
+    d.show('console')
+    const top = (fake.toJSON().grid.root as unknown as Branch).data
+    expect((top[top.length - 1] as Leaf).data.views).toEqual(['console'])
+    // A group beside a single leaf keeps its reference panel (classic sidebar).
+    d.hide('sidebar')
+    expect(d.hiddenSpot('sidebar')).toMatchObject({ refPanel: 'changes', position: 'left' })
+  })
+
+  it('maximize toggles the group of a panel; exitMaximized restores', () => {
+    const { d, fake } = setup()
+    d.restore(PRESETS.classic())
+    d.hide('diff')
+    d.show('diff')
+    d.toggleMaximize('history')
+    expect(fake.maximized).toBe(fake.getPanel('history')!.group.id)
+    expect(d.maximized()).toBe(true)
+    expect(d.maximized('diff')).toBe(true) // same group
+    expect(d.maximized('changes')).toBe(false)
+    expect(fake.getPanel('history')!.api.isVisible).toBe(true)
+    d.toggleMaximize('history')
+    expect(fake.maximized).toBeNull()
+    expect(d.exitMaximized()).toBe(false)
+    d.toggleMaximize('changes')
+    expect(d.exitMaximized()).toBe(true)
+    expect(fake.maximized).toBeNull()
   })
 
   it('focusNext cycles through the groups in reading order', () => {

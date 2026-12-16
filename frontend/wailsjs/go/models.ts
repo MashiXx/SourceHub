@@ -127,6 +127,7 @@ export namespace app {
 	export class Layouts {
 	    current: string;
 	    saved: Record<string, string>;
+	    backup: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Layouts(source);
@@ -136,6 +137,7 @@ export namespace app {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.current = source["current"];
 	        this.saved = source["saved"];
+	        this.backup = source["backup"];
 	    }
 	}
 	export class ProjectView {

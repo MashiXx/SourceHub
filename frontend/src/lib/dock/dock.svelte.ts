@@ -19,6 +19,7 @@ export interface DockPanelLike {
   readonly group: DockGroupLike
   readonly api: {
     readonly isVisible: boolean
+    isMaximized(): boolean
     setActive(): void
     setTitle(title: string): void
     moveTo(o: { group?: DockGroupLike; position?: 'top' | 'bottom' | 'left' | 'right' | 'center' }): void
@@ -38,6 +39,9 @@ export interface DockApiLike {
   removePanel(p: DockPanelLike): void
   getPanel(id: string): DockPanelLike | undefined
   getGroup(id: string): DockGroupLike | undefined
+  maximizeGroup(panel: DockPanelLike): void
+  hasMaximizedGroup(): boolean
+  exitMaximizedGroup(): void
 }
 
 export interface DockHooks {
@@ -61,15 +65,18 @@ const MOVE: Record<Direction, 'top' | 'bottom' | 'left' | 'right' | 'center'> = 
 
 type GridNode = { type: 'leaf' | 'branch'; data: unknown; size?: number }
 
-/** Finds the grid leaf of group `gid`: its parent branch's children, its index there and the branch orientation. */
-function locate(root: GridNode, gid: string, horizontal: boolean): { siblings: GridNode[]; index: number; horizontal: boolean } | null {
+/**
+ * Finds the grid leaf of group `gid`: its parent branch's children, its index there, the branch
+ * orientation and whether that branch is the grid root.
+ */
+function locate(root: GridNode, gid: string, horizontal: boolean, top = true): { siblings: GridNode[]; index: number; horizontal: boolean; top: boolean } | null {
   if (root.type !== 'branch') return null
   const kids = root.data as GridNode[]
   for (let i = 0; i < kids.length; i++) {
     const k = kids[i]
-    if (k.type === 'leaf' && (k.data as { id: string }).id === gid) return { siblings: kids, index: i, horizontal }
+    if (k.type === 'leaf' && (k.data as { id: string }).id === gid) return { siblings: kids, index: i, horizontal, top }
     if (k.type === 'branch') {
-      const r = locate(k, gid, !horizontal)
+      const r = locate(k, gid, !horizontal, false)
       if (r) return r
     }
   }
@@ -94,6 +101,16 @@ export function createDock() {
   let hidden: Partial<Record<PanelId, HiddenSpot>> = {}
   /** Removals made by the controller itself (others — dockview's own close — are recorded as hidden). */
   let removing = 0
+  /** Every panel's spot as of the last layout change: where a panel closed by dockview itself goes back to. */
+  let lastSpots: Partial<Record<PanelId, HiddenSpot>> = {}
+
+  function rememberSpots() {
+    if (!api) return
+    const ps = api.panels.filter((p) => isPanelId(p.id))
+    if (!ps.length) return
+    const json = api.toJSON()
+    for (const p of ps) lastSpots[p.id as PanelId] = spotOf(p, json)
+  }
 
   /** Reactive mirror for menus/panels: which panels are in the layout, which are on screen. */
   const state = $state({ visible: {} as Partial<Record<PanelId, boolean>>, onScreen: {} as Partial<Record<PanelId, boolean>>, version: 0 })
@@ -136,6 +153,7 @@ export function createDock() {
       removing--
     }
     hidden = {}
+    lastSpots = {}
     for (const id of PANEL_IDS) if (!api.getPanel(id)) hidden[id] = l.hidden[id] ?? {}
     titles()
     return true
@@ -174,23 +192,29 @@ export function createDock() {
   /** On screen: in the layout and the active tab of its group. */
   const isOnScreen = (id: PanelId) => !!state.onScreen[id]
 
-  /** Where `p` is, so that showing it again puts it back there. */
-  function spotOf(p: DockPanelLike): HiddenSpot {
+  /** Where `p` is, so that showing it again puts it back there (`json`: the current api.toJSON()). */
+  function spotOf(p: DockPanelLike, json?: SerializedDockview): HiddenSpot {
     const g = p.group
     const others = g.panels.filter((x) => x.id !== p.id && isPanelId(x.id))
     if (others.length) {
       const ref = g.activePanel && g.activePanel.id !== p.id && isPanelId(g.activePanel.id) ? g.activePanel : others[0]
       return { group: g.id, refPanel: ref.id as PanelId, position: 'within' }
     }
-    const json = api!.toJSON()
+    json ??= api!.toJSON()
     const loc = locate(json.grid.root as GridNode, g.id, json.grid.orientation === ('HORIZONTAL' as never))
     if (!loc || loc.siblings.length < 2) return { group: g.id }
     const after = loc.index + 1 < loc.siblings.length
     const sib = loc.siblings[after ? loc.index + 1 : loc.index - 1]
-    const ref = firstView(sib)
     const position: Direction = loc.horizontal ? (after ? 'left' : 'right') : after ? 'above' : 'below'
     const size = loc.horizontal ? g.api.width : g.api.height
-    return { group: g.id, position, ...(isPanelId(ref) ? { refPanel: ref } : {}), ...(size > 0 ? { size: Math.round(size) } : {}) }
+    const sized = size > 0 ? { size: Math.round(size) } : {}
+    // At an edge of the root, next to a whole column/row (the console under everything, a
+    // full-height sidebar…): it comes back at that edge of the whole dock, not beside one panel of
+    // that column — dockview's absolute position ({direction} without a reference) is root-level.
+    const edge = loc.index === 0 || loc.index === loc.siblings.length - 1
+    if (sib.type === 'branch' && loc.top && edge) return { position, ...sized }
+    const ref = firstView(sib)
+    return { group: g.id, position, ...(isPanelId(ref) ? { refPanel: ref } : {}), ...sized }
   }
 
   function hide(id: PanelId) {
@@ -280,6 +304,32 @@ export function createDock() {
     }
   }
 
+  /** Maximizes the group of `id` to the whole dock (History, Blame, Graph at full width); again restores. */
+  function toggleMaximize(id: PanelId) {
+    const p = api?.getPanel(id)
+    if (!api || !p) return
+    if (api.hasMaximizedGroup()) api.exitMaximizedGroup()
+    else {
+      p.api.setActive()
+      api.maximizeGroup(p)
+    }
+    sync()
+  }
+
+  /** A group is maximized (with `id`: the group of that panel). */
+  function maximized(id?: PanelId): boolean {
+    if (!api?.hasMaximizedGroup()) return false
+    return id === undefined || !!api.getPanel(id)?.api.isMaximized()
+  }
+
+  /** Restores a maximized group; false when none was maximized. */
+  function exitMaximized(): boolean {
+    if (!api?.hasMaximizedGroup()) return false
+    api.exitMaximizedGroup()
+    sync()
+    return true
+  }
+
   /** "Move panel to…": puts `id` on a side of `ref`'s group, or into it as a tab (within). */
   function movePanel(id: PanelId, position: Direction, ref: PanelId) {
     if (!api || id === ref) return
@@ -300,6 +350,7 @@ export function createDock() {
       api = a
       hooks = { ...hooks, ...h }
       hidden = {}
+      lastSpots = {}
     },
     detach() {
       api = null
@@ -308,11 +359,16 @@ export function createDock() {
     get attached() {
       return api !== null
     },
-    /** dockview removed a panel on its own (close from the tab strip): remember it as hidden. */
+    /**
+     * dockview removed a panel on its own (a close path not through hide()): remember it as hidden,
+     * at its spot as of the last layout change.
+     */
     panelRemoved(id: string) {
       if (removing || !isPanelId(id) || hidden[id]) return
-      hidden[id] = {}
+      hidden[id] = lastSpots[id] ?? {}
     },
+    /** Records every panel's spot (DockHost calls it on each dockview layout change). */
+    rememberSpots,
     /** Panel titles follow the UI language. */
     retitle: titles,
     sync,
@@ -328,6 +384,9 @@ export function createDock() {
     reset,
     focusNext,
     movePanel,
+    toggleMaximize,
+    exitMaximized,
+    maximized,
     /** The spot a hidden panel comes back to (tests, menus). */
     hiddenSpot: (id: PanelId) => hidden[id],
   }

@@ -13,7 +13,13 @@ import (
 type Layouts struct {
 	Current string            `json:"current"`
 	Saved   map[string]string `json:"saved"`
+	// Backup is where a corrupt layouts.json was moved at startup (its named
+	// layouts are in it); reported by the first LayoutsLoad only, "" after.
+	Backup string `json:"backup"`
 }
+
+// saveLayoutsFile writes the store; a test hook (write failures).
+var saveLayoutsFile = func(l *settings.Layouts, path string) error { return l.Save(path) }
 
 // layoutsLocked returns the layout store, reading layouts.json on first use
 // (a corrupt file is moved to a backup and an empty store is used). a.mu must
@@ -36,21 +42,33 @@ func (a *App) layoutsLocked() *settings.Layouts {
 	}
 	if bak != "" {
 		log.Printf("layouts: file was corrupt; moved to %s", bak)
+		a.layoutsBackup = bak
 	}
 	a.layouts = l
 	return a.layouts
 }
 
-// saveLayoutsLocked writes layouts.json atomically. It runs under a.mu, the
-// same lock that serializes the settings saves. a.mu must be held.
-func (a *App) saveLayoutsLocked() error {
-	if a.settingsPath == "" || a.settingsReadOnly || a.layoutsReadOnly {
-		return nil
+// commitLayoutsLocked makes next the layout store: it is written first
+// (atomically, under a.mu — the lock that serializes the settings saves) and
+// only kept in memory when the write succeeded, so memory and disk never
+// diverge and a failed save can be retried. a.mu must be held.
+func (a *App) commitLayoutsLocked(next *settings.Layouts) error {
+	if a.settingsPath != "" && !a.settingsReadOnly && !a.layoutsReadOnly {
+		if err := saveLayoutsFile(next, settings.LayoutsPath(a.settingsPath)); err != nil {
+			return apperr.Wrap("settings_save_failed", err)
+		}
 	}
-	if err := a.layouts.Save(settings.LayoutsPath(a.settingsPath)); err != nil {
-		return apperr.Wrap("settings_save_failed", err)
-	}
+	a.layouts = next
 	return nil
+}
+
+// cloneLayouts copies the store's map (the raw layouts are never mutated in place).
+func cloneLayouts(l *settings.Layouts) *settings.Layouts {
+	c := &settings.Layouts{Current: l.Current, Saved: make(map[string]json.RawMessage, len(l.Saved))}
+	for n, raw := range l.Saved {
+		c.Saved[n] = raw
+	}
+	return c
 }
 
 func checkLayout(js string) error {
@@ -68,10 +86,11 @@ func (a *App) LayoutsLoad() (Layouts, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	l := a.layoutsLocked()
-	out := Layouts{Current: string(l.Current), Saved: make(map[string]string, len(l.Saved))}
+	out := Layouts{Current: string(l.Current), Saved: make(map[string]string, len(l.Saved)), Backup: a.layoutsBackup}
 	for n, raw := range l.Saved {
 		out.Saved[n] = string(raw)
 	}
+	a.layoutsBackup = ""
 	return out, nil
 }
 
@@ -87,8 +106,9 @@ func (a *App) LayoutSaveCurrent(js string) error {
 	if string(l.Current) == js {
 		return nil
 	}
-	l.Current = json.RawMessage(js)
-	return a.saveLayoutsLocked()
+	next := cloneLayouts(l)
+	next.Current = json.RawMessage(js)
+	return a.commitLayoutsLocked(next)
 }
 
 // LayoutSaveAs stores a named layout. The name is trimmed and must be 1–60
@@ -108,8 +128,9 @@ func (a *App) LayoutSaveAs(name, js string, overwrite bool) error {
 	if _, exists := l.Saved[n]; exists && !overwrite {
 		return apperr.New("layout_exists", "name", n)
 	}
-	l.Saved[n] = json.RawMessage(js)
-	return a.saveLayoutsLocked()
+	next := cloneLayouts(l)
+	next.Saved[n] = json.RawMessage(js)
+	return a.commitLayoutsLocked(next)
 }
 
 // LayoutDelete removes a saved layout (a missing name is a no-op).
@@ -120,8 +141,9 @@ func (a *App) LayoutDelete(name string) error {
 	if _, ok := l.Saved[name]; !ok {
 		return nil
 	}
-	delete(l.Saved, name)
-	return a.saveLayoutsLocked()
+	next := cloneLayouts(l)
+	delete(next.Saved, name)
+	return a.commitLayoutsLocked(next)
 }
 
 // LayoutRename renames a saved layout: old must exist (invalid_request), the
@@ -145,7 +167,8 @@ func (a *App) LayoutRename(oldName, newName string) error {
 	if _, exists := l.Saved[n]; exists {
 		return apperr.New("layout_exists", "name", n)
 	}
-	delete(l.Saved, oldName)
-	l.Saved[n] = raw
-	return a.saveLayoutsLocked()
+	next := cloneLayouts(l)
+	delete(next.Saved, oldName)
+	next.Saved[n] = raw
+	return a.commitLayoutsLocked(next)
 }

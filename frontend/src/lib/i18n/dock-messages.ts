@@ -17,6 +17,7 @@ export const dockVi: Record<string, string> = {
   'dock.noExplorer': 'Loại repo này không có explorer',
   'dock.layoutReset': 'Không dùng được bố cục đã lưu — đã chuyển về bố cục Cổ điển',
   'dock.saveFailed': 'Không lưu được bố cục',
+  'dock.layoutsBackup': 'Tệp bố cục bị hỏng nên đã được dời sang bản sao lưu — các bố cục đã đặt tên nằm trong tệp này',
 }
 
 export const dockEn: Record<string, string> = {
@@ -36,4 +37,5 @@ export const dockEn: Record<string, string> = {
   'dock.noExplorer': 'This kind of repository has no explorer',
   'dock.layoutReset': 'The saved layout could not be used — switched to the Classic layout',
   'dock.saveFailed': 'Could not save the layout',
+  'dock.layoutsBackup': 'The layouts file was damaged and was moved to a backup — your named layouts are in it',
 }

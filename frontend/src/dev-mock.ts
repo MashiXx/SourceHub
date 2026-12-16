@@ -23,7 +23,8 @@
 // "thư viện tiện ích" folder does not exist: a missing project). ?nav=list starts in list navigation;
 // ?manyprojects adds eight more git repos (proj-01 … proj-08); window.__mock.pickFolder overrides PickFolder's answer.
 // Dock layouts (LayoutsLoad/LayoutSave*): kept in localStorage (sh.mock.layouts) so a reload restores the layout;
-// ?layout=<json> preloads the current layout (?layout=broken: malformed JSON); calls are counted in window.__mock.layoutSaves.
+// ?layout=<json> preloads the current layout (?layout=broken: malformed JSON); ?layoutsbackup: the first LayoutsLoad reports
+// a corrupt layouts.json moved to a backup; calls are counted in window.__mock.layoutSaves.
 // Errors follow the backend contract: known errors are JSON {"code","params","detail"} (internal/apperr).
 import { mockDiffs, mockExplorerRemote, mockExplorerTree } from './dev-mock-data'
 
@@ -392,6 +393,7 @@ function addProject(r: { root: string; name: string; kind: string }): boolean {
 }
 
 const LAYOUT_KEY = 'sh.mock.layouts'
+let layoutsBackup = q.has('layoutsbackup') ? 'C:\\Users\\dev\\AppData\\Roaming\\SourceHub\\layouts.json.corrupt-20261216.bak' : ''
 const layoutState: { current: string; saved: Record<string, string> } = (() => {
   let st: any = null
   try {
@@ -427,7 +429,11 @@ const layoutName = (n: string) => {
 }
 
 const App = {
-  LayoutsLoad: () => delay({ current: layoutState.current, saved: clone(layoutState.saved) }, 0),
+  LayoutsLoad: () => {
+    const backup = layoutsBackup
+    layoutsBackup = ''
+    return delay({ current: layoutState.current, saved: clone(layoutState.saved), backup }, 0)
+  },
   LayoutSaveCurrent: (json: string) => {
     const bad = layoutCheck(json)
     if (bad) return bad

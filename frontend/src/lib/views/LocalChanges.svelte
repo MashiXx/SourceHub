@@ -71,6 +71,15 @@
   // Shared with the diff panel (a separate dock panel) through the per-repo store.
   const sel = $derived(savedSelection(repo.id))
   const select = (s: Sel | null) => saveSelection(repo.id, s)
+  /**
+   * A row clicked by the user: its diff is shown — when History (or the explorer) has the shared
+   * diff/history group in the dock, the repo's view goes back to Changes so the diff tab comes up.
+   */
+  function pick(s: Sel) {
+    select(s)
+    const v = ui.view[repo.id] ?? 'changes'
+    if (v !== 'changes' && v !== 'merge') ui.view[repo.id] = 'changes'
+  }
   /** The repo's running local mutation (shared with menus/shortcuts; see mutation.ts). */
   const mutation = $derived(ui.mutation[repo.id])
   const busy = $derived(!!mutation)
@@ -349,7 +358,7 @@
                   onGroup={stage}
                   label={t(L.unstagedList)}
                   selected={sel && !sel.staged ? sel.path : null}
-                  onSelect={(f) => select({ path: f.path, staged: false })}
+                  onSelect={(f) => pick({ path: f.path, staged: false })}
                   onPrimary={stage}
                   onOpen={openRow}
                   primaryLabel={t(L.stage)}
@@ -378,7 +387,7 @@
                   files={staged}
                   label={t(L.stagedList)}
                   selected={sel && sel.staged ? sel.path : null}
-                  onSelect={(f) => select({ path: f.path, staged: true })}
+                  onSelect={(f) => pick({ path: f.path, staged: true })}
                   onPrimary={unstage}
                   primaryLabel={t(L.unstage)}
                   primaryDisabled={busy}

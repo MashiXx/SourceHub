@@ -76,11 +76,16 @@ func (r *Repo) FileDiff(ctx context.Context, req vcs.DiffRequest) (vcs.FileDiff,
 		mimeTarget = newSide.url
 	}
 
+	imgMIME := vcs.ImageMIME(req.Path)
+	limit := int64(maxDiffBytes)
+	if imgMIME != "" {
+		limit = vcs.MaxImageBytes
+	}
 	for _, s := range []*diffSide{&oldSide, &newSide} {
 		if err := r.sideSize(ctx, s); err != nil {
 			return res, err
 		}
-		if s.size > maxDiffBytes {
+		if s.size > limit {
 			res.TooLarge = true
 			return res, nil
 		}
@@ -96,9 +101,19 @@ func (r *Repo) FileDiff(ctx context.Context, req vcs.DiffRequest) (vcs.FileDiff,
 	if err != nil {
 		return res, err
 	}
-	if len(oldData) > maxDiffBytes || len(newData) > maxDiffBytes {
+	if int64(len(oldData)) > limit || int64(len(newData)) > limit {
 		res.TooLarge = true
 		return res, nil
+	}
+	if imgMIME != "" {
+		res.OldImage = vcs.ImageDataURL(imgMIME, oldData)
+		res.NewImage = vcs.ImageDataURL(imgMIME, newData)
+		// An SVG is also text: keep the text diff when it is small enough.
+		if imgMIME != vcs.MIMESVG || len(oldData) > maxDiffBytes || len(newData) > maxDiffBytes || isBinary(oldData) || isBinary(newData) {
+			res.Binary = true
+			return res, nil
+		}
+		mimeTarget = "" // svn:mime-type image/svg+xml would otherwise hide the text
 	}
 	if isBinary(oldData) || isBinary(newData) || (mimeTarget != "" && r.binaryMime(ctx, mimeTarget, req.Commit != "")) {
 		res.Binary = true

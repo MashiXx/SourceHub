@@ -55,6 +55,8 @@ export const host = {
   showClone: (_source?: string) => {},
   showGitHubAccount: () => {},
   showActivity: () => {},
+  /** Opens the command palette: the command list, or the "Go to branch" list. */
+  showPalette: (_mode: 'commands' | 'branches' = 'commands') => {},
   /** True while one of the app's own modal dialogs (shortcuts/about) is open. */
   modalOpen: () => false,
   maximised: false,
@@ -329,6 +331,7 @@ export const commands: Command[] = [
   { id: 'view.zoomOut', group: 'view', labelKey: 'cmd.view.zoomOut', shortcut: 'Ctrl+-', run: () => stepZoom(-1) },
   { id: 'view.zoomReset', group: 'view', labelKey: 'cmd.view.zoomReset', shortcut: 'Ctrl+0', run: () => setZoom(1) },
   { id: 'view.fullscreen', group: 'view', labelKey: 'cmd.view.fullscreen', shortcut: 'F11', run: windowCtl.toggleFullscreen },
+  { id: 'palette.open', group: 'view', labelKey: 'cmd.palette.open', shortcut: 'Ctrl+Shift+P', run: () => host.showPalette('commands') },
   { id: 'view.refresh', group: 'view', labelKey: 'cmd.view.refresh', shortcut: 'F5', enabled: hasRepo, run: () => { const id = repoId(); if (id) refreshAll(id) } },
 
   // Repository
@@ -348,6 +351,7 @@ export const commands: Command[] = [
   { id: 'diff.nextHunk', group: 'repo', labelKey: 'cmd.diff.nextHunk', shortcut: ']', scope: 'diff', enabled: () => !!lineTarget()?.hunks, run: () => lineTarget()?.step(1) },
   { id: 'diff.prevHunk', group: 'repo', labelKey: 'cmd.diff.prevHunk', shortcut: '[', scope: 'diff', enabled: () => !!lineTarget()?.hunks, run: () => lineTarget()?.step(-1) },
   { id: 'repo.newBranch', group: 'repo', labelKey: 'cmd.repo.newBranch', enabled: () => hasRepo() && noMutation() && caps().branchOps, run: () => { const id = repoId(); if (id) openRefDialog({ repoId: id, mode: 'branch', target: '' }) } },
+  { id: 'palette.gotoBranch', group: 'repo', labelKey: 'cmd.palette.gotoBranch', shortcut: 'Ctrl+P', enabled: () => hasRepo() && noMutation() && noOperation() && caps().branches && caps().branchOps, run: () => host.showPalette('branches') },
   { id: 'repo.newTag', group: 'repo', labelKey: 'cmd.repo.newTag', enabled: () => hasRepo() && noMutation() && caps().tags, run: () => { const id = repoId(); if (id) openRefDialog({ repoId: id, mode: 'tag', target: '' }) } },
   { id: 'repo.stash', group: 'repo', labelKey: 'cmd.repo.stash', enabled: () => hasRepo() && noMutation() && noOperation() && caps().stash, run: () => { const id = repoId(); if (id) openStashDialog(id) } },
   {
@@ -386,6 +390,17 @@ export function command(id: string): Command {
   const c = byId.get(id)
   if (!c) throw new Error(`unknown command ${id}`)
   return c
+}
+
+/**
+ * Display keys of a shortcut ("Ctrl+Shift+P" → ["Ctrl", "Shift", "P"]); the one place that turns
+ * the registry's shortcut text into what the UI shows (menus, the shortcuts dialog, the palette).
+ */
+export function shortcutKeys(shortcut: string | undefined): string[] {
+  if (!shortcut) return []
+  const parts = shortcut.split('+')
+  // "Ctrl++" splits into ["Ctrl", "", ""]: the last key is "+".
+  return parts.flatMap((p, i) => (p === '' ? (i === parts.length - 1 ? ['+'] : []) : [p]))
 }
 
 export function commandLabel(c: Command): string {
@@ -445,7 +460,7 @@ export const menus: MenuDef[] = [
       { kind: 'sub', labelKey: 'menu.view.theme', items: () => [c('view.theme.system'), c('view.theme.dark'), c('view.theme.light')] },
       { kind: 'sub', labelKey: 'menu.view.language', items: () => [c('view.lang.vi'), c('view.lang.en')] },
       { kind: 'sub', labelKey: 'menu.view.diff', items: () => [c('view.diff.split'), c('view.diff.unified')] },
-      sep, c('view.zoomIn'), c('view.zoomOut'), c('view.zoomReset'), sep, c('view.fullscreen'), sep, c('view.refresh'),
+      sep, c('view.zoomIn'), c('view.zoomOut'), c('view.zoomReset'), sep, c('view.fullscreen'), sep, c('view.refresh'), sep, c('palette.open'),
     ],
   },
   {
@@ -454,7 +469,7 @@ export const menus: MenuDef[] = [
       c('repo.fetch'), c('repo.pull'), c('repo.push'), sep,
       c('repo.stageAll'), c('repo.unstageAll'), c('repo.commit'), sep,
       c('diff.stageSelection'), c('diff.unstageSelection'), c('diff.discardSelection'), c('diff.nextHunk'), c('diff.prevHunk'), sep,
-      c('repo.newBranch'), c('repo.newTag'), c('repo.stash'), c('repo.stashPop'), sep,
+      c('repo.newBranch'), c('palette.gotoBranch'), c('repo.newTag'), c('repo.stash'), c('repo.stashPop'), sep,
       c('conflict.open'), c('merge.nextConflict'), c('merge.prevConflict'), sep,
       c('file.history'), c('file.blame'), sep,
       c('repo.continueOp'), c('repo.skipOp'), c('repo.abortOp'), sep,

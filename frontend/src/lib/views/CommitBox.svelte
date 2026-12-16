@@ -10,6 +10,9 @@
   import { withAuthRetry } from '../auth.svelte'
   import { commitBoxMode, commitNeedsStaged, conflictCount, operationOf } from '../operation'
   import { continueOp, opLabel } from '../history-edit.svelte'
+  import { commitReview } from '../commit-review.svelte'
+  import CommitReview from '../components/CommitReview.svelte'
+  import { ScanSearch } from '@lucide/svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -147,6 +150,22 @@
     if (staged && isCurrent(id, gen)) toast('info', tn('commit.childrenSelected', n))
   }
 
+  // Pre-commit review: lists exactly what commit() will commit (the staged / "Will commit" rows).
+  const reviewing = $derived(commitReview.repoId === repo.id)
+  const canReview = $derived(!continues && mode !== 'continue' && !mutation && (stagedCount > 0 || amend))
+  $effect(() => {
+    // The review closes when it can no longer be offered (commit started, mode changed, repo reused).
+    if (reviewing && !canReview) commitReview.repoId = null
+  })
+  $effect(() => () => {
+    if (untrack(() => commitReview.repoId) === repo.id) commitReview.repoId = null
+  })
+  /** Commit from the review dialog: the same commit() as the commit box's own button. */
+  function commitFromReview() {
+    commitReview.repoId = null
+    void commit()
+  }
+
   function key(e: KeyboardEvent) {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault()
@@ -192,6 +211,14 @@
     {/if}
     <button
       type="button"
+      class="flex h-7 shrink-0 items-center gap-1.5 rounded-[6px] border border-line bg-surface-1 px-2.5 text-[13px] text-fg hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
+      disabled={!canReview}
+      onclick={() => (commitReview.repoId = repo.id)}
+      title={t('review.buttonTip')}
+      data-commit-review-btn><ScanSearch size={14} aria-hidden="true" />{t('review.button')}</button
+    >
+    <button
+      type="button"
       class="h-7 shrink-0 rounded-[6px] bg-primary px-4 text-[13px] font-medium text-on-primary hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-muted"
       disabled={continues ? !canContinue : !canCommit}
       onclick={commit}
@@ -206,3 +233,16 @@
     >
   </div>
 </div>
+
+{#if reviewing}
+  <CommitReview
+    {repo}
+    files={status?.staged ?? []}
+    {message}
+    {amend}
+    amendHash={amend ? (status?.headShort || null) : null}
+    {canCommit}
+    onCommit={commitFromReview}
+    onclose={() => (commitReview.repoId = null)}
+  />
+{/if}

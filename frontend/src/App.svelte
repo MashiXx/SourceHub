@@ -21,8 +21,10 @@
   import { stashState } from './lib/stash.svelte'
   import HistoryDialog from './lib/components/HistoryDialog.svelte'
   import { historyDialog } from './lib/history-edit.svelte'
+  import CommandPalette from './lib/components/CommandPalette.svelte'
   import ActivityLog from './lib/components/ActivityLog.svelte'
   import { signIn } from './lib/auth.svelte'
+  import { commitReview } from './lib/commit-review.svelte'
 
   let ready = $state(false)
 
@@ -44,7 +46,9 @@
   host.showClone = (source = 'url') => ((cloneSource = source), (modal = 'clone'))
   host.showGitHubAccount = () => (modal = 'github')
   host.showActivity = () => (modal = 'activity')
-  host.modalOpen = () => modal !== null || signIn.current !== null || refDialog.current !== null || stashState.dialog !== null || historyDialog.current !== null
+  let paletteMode = $state<'commands' | 'branches' | null>(null)
+  host.showPalette = (m = 'commands') => (paletteMode = m)
+  host.modalOpen = () => modal !== null || paletteMode !== null || commitReview.repoId !== null || signIn.current !== null || refDialog.current !== null || stashState.dialog !== null || historyDialog.current !== null
 
   applyStoredZoom()
 
@@ -90,6 +94,7 @@
 {#if modal === 'checkout'}<CheckoutDialog onclose={() => (modal = null)} />{/if}
 {#if modal === 'clone'}<CloneDialog initialSource={cloneSource} onclose={() => (modal = null)} />{/if}
 {#if modal === 'github'}<GitHubAccountDialog onclose={() => (modal = null)} />{/if}
+{#if paletteMode}<CommandPalette mode={paletteMode} onclose={() => (paletteMode = null)} />{/if}
 {#if modal === 'activity'}<ActivityLog onclose={() => (modal = null)} />{/if}
 {#if refDialog.current}
   {#key refDialog.current}<BranchDialog request={refDialog.current} onclose={() => (refDialog.current = null)} />{/key}

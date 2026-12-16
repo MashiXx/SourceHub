@@ -2,6 +2,7 @@ package svn
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"os"
 	"path/filepath"
@@ -864,5 +865,52 @@ func TestLogSearchPagingCountsMatches(t *testing.T) {
 	p, _ := r.Log(bg, vcs.LogQuery{Search: "needle", Skip: 3, Limit: 3})
 	if len(p) != 3 || p[0].Subject != "needle 6" {
 		t.Fatalf("skip 3: %v", p)
+	}
+}
+
+func TestImageDiffReturnsDataURLs(t *testing.T) {
+	f := newFixture(t)
+	png1 := "\x89PNG\r\n\x1a\n\x00\x00one"
+	png2 := "\x89PNG\r\n\x1a\n\x00\x00two"
+	svg1 := "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>\n"
+	writeFile(t, f.wc, "a.png", png1)
+	writeFile(t, f.wc, "b.svg", svg1)
+	commitAll(t, f.wc, "images")
+	sv(t, f.wc, "propset", "svn:mime-type", "image/svg+xml", "b.svg")
+	sv(t, f.wc, "commit", "-m", "mime")
+	writeFile(t, f.wc, "a.png", png2)
+	writeFile(t, f.wc, "b.svg", svg1+"<!-- x -->\n")
+	r := f.repo
+	b64 := func(mime, s string) string {
+		return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString([]byte(s))
+	}
+
+	d, err := r.FileDiff(bg, vcs.DiffRequest{Path: "a.png"})
+	if err != nil || !d.Binary || d.Old != "" || d.New != "" || d.OldImage != b64("image/png", png1) || d.NewImage != b64("image/png", png2) {
+		t.Fatalf("working png %+v %v", d, err)
+	}
+	// SVG keeps its text (even with an svg mime-type) next to the image data URLs.
+	d, err = r.FileDiff(bg, vcs.DiffRequest{Path: "b.svg"})
+	if err != nil || d.Binary || d.Old != svg1 || d.OldImage != b64(vcs.MIMESVG, svg1) || d.NewImage == "" {
+		t.Fatalf("working svg %+v %v", d, err)
+	}
+	r.Stage(bg, []string{"a.png"})
+	if err := r.Commit(bg, "r4", false); err != nil {
+		t.Fatal(err)
+	}
+	d, err = r.FileDiff(bg, vcs.DiffRequest{Path: "a.png", Commit: "4"})
+	if err != nil || d.OldImage != b64("image/png", png1) || d.NewImage != b64("image/png", png2) {
+		t.Fatalf("commit png %+v %v", d, err)
+	}
+	// Size caps: 3 MB is fine for an image, 11 MB is TooLarge.
+	writeFile(t, f.wc, "a.png", "\x00"+strings.Repeat("x", 3<<20))
+	d, err = r.FileDiff(bg, vcs.DiffRequest{Path: "a.png"})
+	if err != nil || d.TooLarge || d.NewImage == "" {
+		t.Fatalf("3MB png tooLarge=%v err=%v", d.TooLarge, err)
+	}
+	writeFile(t, f.wc, "a.png", "\x00"+strings.Repeat("x", vcs.MaxImageBytes+1))
+	d, err = r.FileDiff(bg, vcs.DiffRequest{Path: "a.png"})
+	if err != nil || !d.TooLarge || d.NewImage != "" {
+		t.Fatalf("11MB png tooLarge=%v err=%v", d.TooLarge, err)
 	}
 }

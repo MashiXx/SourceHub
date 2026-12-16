@@ -226,6 +226,7 @@
   import { applySelection, hunkIds, hunks as computeHunks, lineSelectable, rangeIds, type Hunk } from './line-select'
   import { diffStatsText } from '../a11y/labels'
   import { baseName } from '../format'
+  import ImageDiff from './ImageDiff.svelte'
 
   let { diff, loading = false, lines = null }: { diff: FileDiff | null; loading?: boolean; lines?: LineStaging | null } = $props()
 
@@ -374,8 +375,17 @@
     return () => window.removeEventListener('sh:diff-mode', onModeEvent)
   })
 
+  // Image files (Task 9): before/after pictures instead of text editors. Line selection is never
+  // offered for them (no editors are built, so no hunks / lineTargets exist).
+  const hasImage = $derived(!!(diff?.oldImage || diff?.newImage))
+  /** An SVG is also text: it can be viewed as the image or as the text diff. */
+  const canText = $derived(hasImage && !!diff && !diff.binary && !diff.tooLarge)
+  let imageView = $state<'image' | 'text'>('image')
+  const imageMode = $derived(hasImage && (!canText || imageView === 'image'))
+
   const empty = $derived.by(() => {
     if (!diff) return { icon: MousePointerClick, key: 'diff.selectFile' }
+    if (imageMode) return null
     if (diff.binary) return { icon: FileX2, key: 'diff.binary' }
     if (diff.tooLarge) return { icon: FileWarning, key: 'diff.tooLarge' }
     if ((diff.old ?? '') === (diff.new ?? '')) return { icon: FileCheck2, key: 'diff.noChanges' }
@@ -386,6 +396,7 @@
   $effect(() => {
     const d = diff
     const m = mode
+    void imageMode
     void i18n.lang // rebuild so the collapsed-lines label follows the language
     const offered = actionsKey ? (actionsKey.split(',') as LineAction[]) : []
     const el = host
@@ -395,7 +406,7 @@
       selHunks = null
       untrack(clearSelection)
     }
-    if (!el || !d || empty) return
+    if (!el || !d || empty || imageMode) return
     let destroyed = false
     let view: { destroy(): void } | null = null
     const collapse = { margin: 3, minSize: 8 }
@@ -535,9 +546,9 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="diff-view flex h-full min-h-0 flex-col bg-surface-1" onkeydown={onKey}>
   {#if diff}
-    <div class="panel-head pl-3 pr-1.5" role="group" aria-label={diff.path} aria-describedby={summary && !empty ? describedBy : undefined}>
+    <div class="panel-head pl-3 pr-1.5" role="group" aria-label={diff.path} aria-describedby={summary && !empty && !imageMode ? describedBy : undefined}>
       <span class="min-w-0 flex-1 truncate font-mono text-[12px] text-fg" title={diff.path}>{diff.path}</span>
-      {#if summary && !empty}
+      {#if summary && !empty && !imageMode}
         <span id={statsId} class="diff-stats" title={diffStatsText(summary.added, summary.deleted)}>
           <span class="add" aria-hidden="true">+{summary.added}</span>
           <span class="del" aria-hidden="true">−{summary.deleted}</span>
@@ -545,6 +556,13 @@
         </span>
       {/if}
       {#if loading || computing}<LoaderCircle size={14} class="animate-spin text-muted" />{/if}
+      {#if canText}
+        <div class="seg-track" role="group" aria-label={tr('diff.imageView')}>
+          <button type="button" class="seg {imageView === 'image' ? 'on' : ''}" aria-pressed={imageView === 'image'} onclick={() => (imageView = 'image')}>{tr('diff.imageImage')}</button>
+          <button type="button" class="seg {imageView === 'text' ? 'on' : ''}" aria-pressed={imageView === 'text'} onclick={() => (imageView = 'text')}>{tr('diff.imageText')}</button>
+        </div>
+      {/if}
+      {#if !imageMode}
       <div class="seg-track" role="group" aria-label={tr('diff.mode')}>
         <button
           type="button"
@@ -561,9 +579,10 @@
           title={tr('diff.unified')}><Rows2 size={13} />{tr('diff.unified')}</button
         >
       </div>
+      {/if}
     </div>
   {/if}
-  {#if diff && lines && selectable && selCount > 0 && !empty}
+  {#if diff && lines && selectable && selCount > 0 && !empty && !imageMode}
     <div class="diff-linebar" role="toolbar" aria-label={tn('diff.selectedLines', selCount)}>
       <span class="count" role="status">{tn('diff.selectedLines', selCount)}</span>
       {#each lines.actions as a (a)}
@@ -588,10 +607,10 @@
       >
     </div>
   {/if}
-  {#if diff && summary?.coarse && !empty}
+  {#if diff && summary?.coarse && !empty && !imageMode}
     <div id={noticeId} class="diff-notice" role="note">{tr('diff.coarse')}</div>
   {/if}
-  {#if diff && !empty && mode === 'split'}
+  {#if diff && !empty && !imageMode && mode === 'split'}
     <div class="diff-sides" aria-hidden="true">
       <span class="diff-side old">{tr('diff.before')}</span>
       <span class="diff-side new">{tr('diff.after')}</span>
@@ -606,6 +625,8 @@
         <span class="text-[12px]">{tr(empty.key)}</span>
       {/if}
     </div>
+  {:else if imageMode && diff}
+    <ImageDiff path={diff.path} oldImage={diff.oldImage} newImage={diff.newImage} />
   {:else}
     <!-- Hunk buttons live in CodeMirror widgets: busy / unavailable actions are dimmed by class. -->
     <div

@@ -481,6 +481,8 @@ export namespace vcs {
 	    tooLarge: boolean;
 	    notUtf8: boolean;
 	    notRegular: boolean;
+	    oldImage: string;
+	    newImage: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new FileDiff(source);
@@ -495,6 +497,8 @@ export namespace vcs {
 	        this.tooLarge = source["tooLarge"];
 	        this.notUtf8 = source["notUtf8"];
 	        this.notRegular = source["notRegular"];
+	        this.oldImage = source["oldImage"];
+	        this.newImage = source["newImage"];
 	    }
 	}
 	export class LogQuery {

@@ -126,7 +126,7 @@
         diffError = null
         // Keep the same object when nothing changed so the editor (and its scroll) is not rebuilt.
         const cur = untrack(() => diff)
-        if (cur && cur.path === d.path && cur.old === d.old && cur.new === d.new && cur.binary === d.binary && cur.tooLarge === d.tooLarge)
+        if (cur && cur.path === d.path && cur.old === d.old && cur.new === d.new && cur.binary === d.binary && cur.tooLarge === d.tooLarge && cur.oldImage === d.oldImage && cur.newImage === d.newImage)
           return
         diff = d
       })

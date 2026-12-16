@@ -151,6 +151,10 @@ type FileDiff struct {
 	NotUTF8 bool `json:"notUtf8"`
 	// NotRegular: a side is a symlink or a submodule (gitlink) rather than a file.
 	NotRegular bool `json:"notRegular"`
+	// OldImage / NewImage: base64 data URLs of the two sides when the file is a previewable
+	// image (png/jpg/gif/bmp/webp/svg/ico, each side up to MaxImageBytes). "" = absent side.
+	OldImage string `json:"oldImage"`
+	NewImage string `json:"newImage"`
 }
 
 type LogQuery struct {

@@ -2,7 +2,7 @@
   import { dialogT, fadeT } from '../motion'
   // Keyboard Shortcuts: every command from the registry, grouped by menu, with a filter.
   import { Search, X } from '@lucide/svelte'
-  import { commandLabel, commands, menus } from '../commands'
+  import { commandLabel, commands, menus, shortcutKeys } from '../commands'
   import { t } from '../i18n/index.svelte'
   import { focusTrap } from '../a11y/focus-trap'
 
@@ -19,7 +19,7 @@
         title: t(m.labelKey),
         rows: listed
           .filter((c) => c.group === m.id)
-          .map((c) => ({ id: c.id, label: commandLabel(c), keys: c.shortcut?.split('+') ?? [] }))
+          .map((c) => ({ id: c.id, label: commandLabel(c), keys: shortcutKeys(c.shortcut) }))
           .filter((r) => !needle || r.label.toLowerCase().includes(needle) || r.keys.join('+').toLowerCase().includes(needle)),
       }))
       .filter((g) => g.rows.length)

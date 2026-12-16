@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"sourcehub/internal/apperr"
+	"sourcehub/internal/execx"
 	"sourcehub/internal/vcs"
 )
 
@@ -17,6 +18,7 @@ type explorerRepo struct {
 	block   bool
 	started chan struct{}
 	asked   []string
+	user    []bool // execx.IsUser of each ExplorerRemote context
 }
 
 func (e *explorerRepo) Capabilities() vcs.Capabilities { return e.caps }
@@ -24,6 +26,7 @@ func (e *explorerRepo) ExplorerTree(context.Context) (vcs.ExplorerSnapshot, erro
 	return vcs.ExplorerSnapshot{Entries: []vcs.ExplorerEntry{{Path: "a.txt", Local: vcs.LocalModified, Size: 3}}}, nil
 }
 func (e *explorerRepo) ExplorerRemote(ctx context.Context) ([]vcs.ExplorerRemote, error) {
+	e.user = append(e.user, execx.IsUser(ctx))
 	if e.block {
 		close(e.started)
 		<-ctx.Done()
@@ -81,7 +84,7 @@ func TestExplorerRemoteCancel(t *testing.T) {
 	id := openExplorer(t, a, r)
 	done := make(chan error, 1)
 	go func() {
-		_, err := a.ExplorerRemoteCancelable(id, "exp-1")
+		_, err := a.ExplorerRemoteCancelable(id, "exp-1", true)
 		done <- err
 	}()
 	<-r.started
@@ -102,6 +105,26 @@ func TestExplorerRemoteCancel(t *testing.T) {
 	}
 	if _, ok := a.browse.Load("exp-1"); ok {
 		t.Error("token not forgotten")
+	}
+}
+
+// A refresh the user asked for runs as a user command (shown in the console
+// like a fetch); automatic ones stay background reads.
+func TestExplorerRemoteUserOrigin(t *testing.T) {
+	a, _, _, _ := newTestApp(t)
+	r := &explorerRepo{caps: vcs.Capabilities{Explorer: true}}
+	id := openExplorer(t, a, r)
+	if _, err := a.ExplorerRemoteCancelable(id, "t1", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ExplorerRemoteCancelable(id, "t2", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ExplorerRemote(id); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.user) != 3 || !r.user[0] || r.user[1] || r.user[2] {
+		t.Fatalf("user flags = %v, want [true false false]", r.user)
 	}
 }
 

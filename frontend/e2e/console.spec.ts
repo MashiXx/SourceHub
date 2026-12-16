@@ -48,7 +48,7 @@ test.describe('console', () => {
     // Follow is on: the last output line is in view next to the exit line.
     await expect(panel.getByText('Updated to revision 1289.')).toBeVisible()
     // File rows are coloured by their status code.
-    await panel.getByRole('searchbox', { name: 'Search the console' }).fill('file00003.c')
+    await panel.getByRole('searchbox', { name: 'Search the console' }).fill('config.h')
     const conflict = panel.locator('button[data-code="C"]')
     await expect(conflict).toHaveCount(1)
     await expect(conflict).toHaveClass(/text-conflict/)
@@ -155,6 +155,35 @@ test.describe('console', () => {
     await expect(panel.getByText('U    late/file599.c')).toBeVisible()
     await page.evaluate(() => (window as any).__mockEmit('console:lines', [{ seq: 2e9, proc: 1e6, repoId: 'd:/work/legacy-svn', kind: 'out', text: 'U    late/last.c', class: 'write', user: true, code: 0, millis: 0, time: Date.now() }]))
     await expect(panel.getByText('U    late/last.c')).toBeVisible()
+  })
+
+  test('console file click selects file in explorer', async ({ page }) => {
+    await openSvnWithConsole(page)
+    await runUpdate(page)
+    const panel = consolePanel(page)
+    await expect(panel.locator('[data-kind="exit"][data-code="0"]')).toBeVisible({ timeout: 5000 })
+    // The update's conflicted file: the explorer opens on it, selected and in view.
+    await panel.locator('button[data-code="C"]', { hasText: 'src/config.h' }).click()
+    const grid = page.getByRole('grid', { name: 'Files in folder' })
+    await expect(grid).toBeVisible()
+    const row = grid.locator('[role="row"][data-path="src/config.h"]')
+    await expect(row).toHaveAttribute('aria-selected', 'true')
+    await expect(row).toBeInViewport()
+    await expect(grid.locator('[role="row"][aria-selected="true"]')).toHaveCount(1)
+    // A path given relative to an update target below the root (".../util.h", "./…") resolves too.
+    await page.evaluate(() =>
+      (window as any).__mockEmit('console:lines', [
+        { seq: 3e9, proc: 2e6, repoId: 'd:/work/legacy-svn', kind: 'cmd', text: 'svn update src', class: 'write', user: true, code: 0, millis: 0, time: Date.now() },
+        { seq: 3e9 + 1, proc: 2e6, repoId: 'd:/work/legacy-svn', kind: 'out', text: 'U    ./util.h', class: 'write', user: true, code: 0, millis: 0, time: Date.now() },
+        { seq: 3e9 + 2, proc: 2e6, repoId: 'd:/work/legacy-svn', kind: 'out', text: 'U    nowhere/ghost.c', class: 'write', user: true, code: 0, millis: 0, time: Date.now() },
+      ]),
+    )
+    await panel.locator('button[data-code]', { hasText: './util.h' }).click()
+    await expect(grid.locator('[role="row"][data-path="src/util.h"]')).toHaveAttribute('aria-selected', 'true')
+    // A path the explorer doesn't have: a short note, the selection stays.
+    await panel.locator('button[data-code]', { hasText: 'nowhere/ghost.c' }).click()
+    await expect(page.getByText('nowhere/ghost.c is not in the explorer')).toBeVisible()
+    await expect(grid.locator('[role="row"][data-path="src/util.h"]')).toHaveAttribute('aria-selected', 'true')
   })
 
   test('shortcut blocked while a dialog is open', async ({ page }) => {

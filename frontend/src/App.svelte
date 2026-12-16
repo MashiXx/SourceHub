@@ -38,6 +38,7 @@
   import SplitPane from './lib/components/SplitPane.svelte'
   import ProjectsPanel from './lib/components/ProjectsPanel.svelte'
   import { loadProjects, projects, touchMru } from './lib/projects.svelte'
+  import { wireConsoleToExplorer } from './lib/console-explorer'
 
   let ready = $state(false)
 
@@ -82,6 +83,7 @@
   ]
   host.modalOpen = () => openDialogs.some((d) => d() != null)
 
+  wireConsoleToExplorer()
   applyStoredZoom()
 
   onMount(() => {

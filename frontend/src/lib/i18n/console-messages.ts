@@ -20,6 +20,7 @@ export const consoleVi: Record<string, string> = {
   'console.done': '{command}: xong sau {duration}',
   'console.doneFailed': '{command}: lỗi (mã {code}) sau {duration}',
   'console.openFile': 'Chọn {path}',
+  'console.fileNotFound': 'Không có {path} trong Duyệt tệp',
   'split.console-height': 'Đổi chiều cao console',
 }
 
@@ -43,5 +44,6 @@ export const consoleEn: Record<string, string> = {
   'console.done': '{command}: done in {duration}',
   'console.doneFailed': '{command}: failed (exit code {code}) after {duration}',
   'console.openFile': 'Select {path}',
+  'console.fileNotFound': '{path} is not in the explorer',
   'split.console-height': 'Resize console',
 }

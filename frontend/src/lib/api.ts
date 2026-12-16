@@ -209,8 +209,8 @@ export const api = {
   svnBrowseCancel: (token: string) => App.SVNBrowseCancel(token),
   // Project explorer (caps.explorer; last commits: caps.explorerLastCommits, Git, ≤ 500 paths, only paths in HEAD).
   explorerTree: (id: string) => App.ExplorerTree(id),
-  /** Paths the next update/pull changes (SVN asks the server). `token` lets explorerRemoteCancel stop it ("" = not cancellable). */
-  explorerRemote: (id: string, token = '') => App.ExplorerRemoteCancelable(id, token),
+  /** Paths the next update/pull changes (SVN asks the server). `token` lets explorerRemoteCancel stop it ("" = not cancellable); `user` shows its commands in the console as user commands. */
+  explorerRemote: (id: string, token = '', user = false) => App.ExplorerRemoteCancelable(id, token, user),
   explorerRemoteCancel: (token: string) => App.ExplorerRemoteCancel(token),
   explorerLastCommits: (id: string, paths: string[]) => App.ExplorerLastCommits(id, paths) as Promise<Record<string, Commit>>,
   /** Per-repo explorer preferences (a JSON object, "" = none); at most 8 KB. */

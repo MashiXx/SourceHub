@@ -239,8 +239,8 @@ const isCanceled = (e: unknown) => {
   return m === 'canceled' || errorCode(m) === 'canceled'
 }
 
-/** Remote state (what the next update/pull changes). SVN contacts the server. */
-export async function refreshRemote(repo: RepoInfo): Promise<void> {
+/** Remote state (what the next update/pull changes). SVN contacts the server. `user`: the refresh button (a user command in the console). */
+export async function refreshRemote(repo: RepoInfo, user = false): Promise<void> {
   const id = repo.id
   const s = stateOf(id)
   const gen = s.gen
@@ -251,7 +251,7 @@ export async function refreshRemote(repo: RepoInfo): Promise<void> {
   s.remoteLoading = true
   s.remoteDirty = false
   try {
-    const list = repoKind(repo) === 'svn' ? await withAuthRetry(id, () => api.explorerRemote(id, token)) : await api.explorerRemote(id, token)
+    const list = repoKind(repo) === 'svn' ? await withAuthRetry(id, () => api.explorerRemote(id, token, user)) : await api.explorerRemote(id, token, user)
     if (!isCurrent(id, gen) || explorers[id] !== s || remoteTokens.get(id) !== token) return
     s.remote = new Map((list ?? []).map((r) => [r.path, r as RemoteEntry]))
     s.remoteLoaded = true

@@ -134,8 +134,8 @@ export function ExplorerRemoteCancel(arg1) {
   return window['go']['app']['App']['ExplorerRemoteCancel'](arg1);
 }
 
-export function ExplorerRemoteCancelable(arg1, arg2) {
-  return window['go']['app']['App']['ExplorerRemoteCancelable'](arg1, arg2);
+export function ExplorerRemoteCancelable(arg1, arg2, arg3) {
+  return window['go']['app']['App']['ExplorerRemoteCancelable'](arg1, arg2, arg3);
 }
 
 export function ExplorerTree(arg1) {

@@ -13,7 +13,7 @@
 // ?mergeconflict (the SourceHub tab starts with a merge stopped on conflicts),
 // ?blamefiles (the SourceHub tab lists a .png and a latin1.txt row), ?bigblame (Blame of any .ts file returns 6,000 lines). Blame of *.png / latin1.txt / new tracked files fails like the backend (binary / not UTF-8 / untracked).
 // ?gitextras: the SourceHub repo has two submodules (one not initialised), a linked worktree and Git LFS with a tracked pattern, and origin has a separate push URL; without it there are none (the sidebar shows no such sections). ?lfsmissing: git-lfs is not installed. ?wtdirty: removing the linked worktree first fails with worktree_dirty. Calls are logged in window.__mock.extraCalls.
-// ?consoleflood: the SVN repo's Update streams 20 000 console lines (instead of ~45) in 50 ms batches, like the backend.
+// ?consoleflood: the SVN repo's Update streams 20 000 console lines (instead of 11 files of the mock explorer tree) in 50 ms batches, like the backend.
 // Project explorer: ExplorerTree/ExplorerRemote/ExplorerLastCommits answer for every tab (Git tab: all Git states, SVN tab: all SVN states, revisions,
 // authors and a lock); ?bigtree (or ?bigexplorer) adds 10 000 generated files to the SourceHub tab. ExplorerPrefs / SetExplorerPrefs keep the
 // per-repo preferences in memory (?explorerprefs=<json> preloads the SourceHub tab's). Calls are logged in window.__mock.explorerCalls
@@ -229,11 +229,18 @@ function consoleProc(repoId: string, text: string, cls: 'write' | 'network' | 'r
   }
   setTimeout(() => consoleEmit([line('exit', '', { code: o.code ?? 0, millis: ms })]), ms + 50)
 }
+// The default stream names files of the SVN tab's mock explorer tree (svnSpecs / mockExplorerRemote.svn),
+// so a click on a console file line selects it in the explorer; ?consoleflood generates its 20 000 paths.
+const SVN_UPDATE_FILES = [
+  'U    src/util.c', 'A    docs/CHANGES.txt', 'D    assets/logo.psd', 'C    src/config.h', 'G    src/main.c', 'U    src/util.h',
+  'U    docs/README.txt', 'U    docs/manual.doc', ' U   Makefile', 'A    assets/tệp mới.bmp', 'U    src/renamed.c',
+]
 function svnUpdateLines(): string[] {
-  const n = q.has('consoleflood') ? 20000 : 44
-  const codes = ['U', 'A', 'D', 'C', 'G', 'U', 'U', 'A']
   const out = ["Updating '.':"]
-  for (let i = 0; i < n; i++) out.push(i === 1 ? 'A    docs/thư mục/tệp mới.txt' : `${codes[i % codes.length]}    src/module${i % 7}/file${String(i).padStart(5, '0')}.c`)
+  if (q.has('consoleflood')) {
+    const codes = ['U', 'A', 'D', 'C', 'G', 'U', 'U', 'A']
+    for (let i = 0; i < 20000; i++) out.push(`${codes[i % codes.length]}    src/module${i % 7}/file${String(i).padStart(5, '0')}.c`)
+  } else out.push(...SVN_UPDATE_FILES)
   out.push('Updated to revision 1289.')
   return out
 }
@@ -772,13 +779,13 @@ const App = {
     const big = q.has('bigexplorer') || q.has('bigtree')
     return delay(mockExplorerTree(kind, kind === 'git' && big ? 10000 : 0), big ? 120 : 40)
   },
-  ExplorerRemoteCancelable: (id: string, token: string) => {
-    mock.explorerCalls.push({ kind: 'remote', id, token })
+  ExplorerRemoteCancelable: (id: string, token: string, user = false) => {
+    mock.explorerCalls.push({ kind: 'remote', id, token, user })
     if (!repos[id]) return reject('repo_not_open')
     if (id === SVN_ID) return delay(clone(mockExplorerRemote.svn), 400) // svn status -u asks the server
     return delay(id === 'd:/mashicode/sourcehub' ? clone(mockExplorerRemote.git) : [])
   },
-  ExplorerRemote: (id: string) => App.ExplorerRemoteCancelable(id, ''),
+  ExplorerRemote: (id: string) => App.ExplorerRemoteCancelable(id, '', false),
   ExplorerRemoteCancel: (token: string) => { mock.explorerCalls.push({ kind: 'cancel', id: '', token }); return delay(undefined, 0) },
   ExplorerLastCommits: (id: string, paths: string[]) => {
     mock.explorerCalls.push({ kind: 'lastCommits', id, paths })

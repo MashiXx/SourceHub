@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"sourcehub/internal/apperr"
+	"sourcehub/internal/execx"
 	"sourcehub/internal/vcs"
 )
 
@@ -35,13 +36,15 @@ func (a *App) ExplorerTree(id string) (snap vcs.ExplorerSnapshot, err error) {
 // the last fetch; SVN: asks the server). Not cancellable; see
 // ExplorerRemoteCancelable.
 func (a *App) ExplorerRemote(id string) ([]vcs.ExplorerRemote, error) {
-	return a.ExplorerRemoteCancelable(id, "")
+	return a.ExplorerRemoteCancelable(id, "", false)
 }
 
 // ExplorerRemoteCancelable is ExplorerRemote with a token the UI can pass to
 // ExplorerRemoteCancel (token "" = not cancellable). A cancelled call fails
-// with "canceled".
-func (a *App) ExplorerRemoteCancelable(id, token string) ([]vcs.ExplorerRemote, error) {
+// with "canceled". user marks a refresh the user asked for (the explorer's
+// refresh button): its commands show in the console as user commands, like a
+// fetch/update; automatic refreshes stay background reads.
+func (a *App) ExplorerRemoteCancelable(id, token string, user bool) ([]vcs.ExplorerRemote, error) {
 	r, err := a.repo(id)
 	if err != nil {
 		return nil, err
@@ -50,7 +53,11 @@ func (a *App) ExplorerRemoteCancelable(id, token string) ([]vcs.ExplorerRemote, 
 	if !ok || !r.Capabilities().Explorer {
 		return nil, errUnsupported
 	}
-	ctx, cancel := context.WithTimeout(a.root, explorerRemoteTimeout)
+	base := a.root
+	if user {
+		base = execx.WithUser(base)
+	}
+	ctx, cancel := context.WithTimeout(base, explorerRemoteTimeout)
 	defer cancel()
 	if token != "" {
 		a.browse.Store(token, cancel)

@@ -71,7 +71,7 @@ export function ExplorerRemote(arg1:string):Promise<Array<vcs.ExplorerRemote>>;
 
 export function ExplorerRemoteCancel(arg1:string):Promise<void>;
 
-export function ExplorerRemoteCancelable(arg1:string,arg2:string):Promise<Array<vcs.ExplorerRemote>>;
+export function ExplorerRemoteCancelable(arg1:string,arg2:string,arg3:boolean):Promise<Array<vcs.ExplorerRemote>>;
 
 export function ExplorerTree(arg1:string):Promise<vcs.ExplorerSnapshot>;
 

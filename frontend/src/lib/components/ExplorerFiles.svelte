@@ -532,7 +532,7 @@
         class={btn}
         aria-busy={st?.remoteLoading ?? false}
         title={st?.remoteLoading ? t('explorer.remoteStop') : svn ? t('explorer.remoteTipSvn') : t('explorer.remoteTip')}
-        onclick={() => (st?.remoteLoading ? cancelRemote(repo.id) : void refreshRemote(repo))}
+        onclick={() => (st?.remoteLoading ? cancelRemote(repo.id) : void refreshRemote(repo, true))}
         data-explorer-remote
       >
         {#if st?.remoteLoading}<LoaderCircle size={12} class="animate-spin motion-reduce:animate-none" aria-hidden="true" />{:else}<RefreshCw size={12} aria-hidden="true" />{/if}

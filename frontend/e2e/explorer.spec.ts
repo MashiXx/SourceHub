@@ -1,6 +1,6 @@
 // Project explorer (folders tree + files table) against the dev mock (ExplorerTree / ExplorerRemote /
 // ExplorerLastCommits / ExplorerPrefs, see dev-mock-data.ts). Calls are logged in window.__mock.explorerCalls.
-// The console → explorer link (explorerSelect) is wired when the console panel lands.
+// The console → explorer link (lib/console-explorer.ts) is covered in console.spec.ts.
 import { expect, test, type Page } from '@playwright/test'
 import { open, sidebarNav } from './helpers'
 

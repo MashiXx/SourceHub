@@ -102,7 +102,9 @@ func (r *Repo) Cat(ctx context.Context, u, rev string) (vcs.FileDiff, error) {
 	// otherwise look like the file); the size from `svn list`, before anything is fetched.
 	iout, err := r.run(ctx, true, "info", "--xml", target)
 	if err != nil {
-		if isAbsent(ctx, err) {
+		// `svn info URL@rev` on a missing URL reports W170000 (+E200009), which
+		// isAbsent deliberately does not cover (Task 11 fix); urlMissing does.
+		if isAbsent(ctx, err) || urlMissing(ctx, err) {
 			return res, apperr.Wrap(ErrPathNotFound.Code, err, "url", base)
 		}
 		return res, err

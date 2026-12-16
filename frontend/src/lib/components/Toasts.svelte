@@ -106,7 +106,7 @@
   </div>
 {/snippet}
 
-<div class="pointer-events-none fixed right-4 bottom-4 z-40 flex w-[380px] max-w-[calc(100vw-2rem)] flex-col gap-2">
+<div class="pointer-events-none fixed right-4 bottom-10 z-40 flex w-[380px] max-w-[calc(100vw-2rem)] flex-col gap-2">
   <!-- Live regions stay mounted so additions are announced: errors assertively, the rest politely. -->
   <div role="alert" aria-live="assertive" class="flex flex-col gap-2">
     {#each errors as x (x.id)}<div animate:flip={flipOpts()} in:toastT out:toastT>{@render item(x)}</div>{/each}

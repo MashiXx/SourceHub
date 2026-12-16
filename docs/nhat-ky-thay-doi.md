@@ -1123,3 +1123,28 @@ Nếu sai thì tốn: diff nhỏ.
   - Bật/tắt chi tiết commit làm danh sách Lịch sử mất vị trí cuộn.
   - Duyệt thư mục chưa theo dõi của SVN không hủy giữa chừng được và không xét `svn:ignore` bên trong.
   - Test tốc độ xả console có ngưỡng 400 ms, có thể chập chờn trên máy CI chậm.
+
+## Thanh trạng thái và khóa layout (yêu cầu thêm, 17/12/2026)
+
+### Đã làm gì
+- **Thanh trạng thái** (cao 24px, đáy cửa sổ) thay cho dòng "Updating…" từng đẩy dock xuống mỗi khi chạy thao tác:
+  - Trái: khi đang chạy thì có spinner, tên thao tác, bước hiện tại, thanh tiến độ, % và nút ✕ để hủy. Xong thì giữ kết quả cuối, ví dụ "✓ Update xong · 2 phút trước" (hoặc lỗi / đã hủy, rê chuột để xem lỗi). Bấm vào sẽ mở Console để xem từng file.
+  - Phải: nhánh / revision (`main ↑2 ↓1`, SVN: `trunk r1287 ↓2`). Với Git, bấm vào mở bảng chuyển nhánh (Ctrl+P); với SVN thì mở hộp thoại Switch. Chip nhánh trên toolbar đã được bỏ.
+- **Khóa layout**: bật bằng nút 🔒 ở góc phải thanh trạng thái, hoặc View ▸ Layout ▸ Khóa layout. Khi khóa:
+  - vẫn kéo đường chia để đổi kích thước được;
+  - không kéo tab sang chỗ khác được;
+  - tab không còn nút ✕, phím Delete trên tab cũng không làm gì;
+  - mục "Move panel to…" trong bảng lệnh bị tắt.
+  - Trạng thái khóa được nhớ qua các lần mở app.
+- Toast được đẩy lên trên thanh trạng thái để không che nó.
+
+### Quyết định
+- **Khi khóa vẫn cho chọn preset / layout đã lưu và bật tắt qua View ▸ Panels.** Lý do: khóa để chống kéo nhầm hay đóng nhầm bằng chuột; các thao tác qua menu là chủ ý của người dùng. Nếu sai thì chỉ cần thêm điều kiện `!dockLock.on` vào các lệnh đó.
+- **Phóng to nhóm (double-click tab, Esc để thu về) vẫn chạy khi khóa.** Lý do: đó là cách xem tạm, không đổi bố cục đã lưu.
+- **Trạng thái khóa lưu trong localStorage của máy, không lưu vào layouts.json.** Lý do: không phải sửa backend; mức zoom cũng đang được lưu theo cách này. Cái giá: khóa không đi theo layout đã lưu.
+- **Kết quả thao tác cuối chỉ giữ trong phiên và mất khi đóng tab repo.** Đăng nhập SVN bị hủy cũng được ghi là lỗi.
+
+### Kiểm thử
+- Unit test: lệnh khóa (trạng thái checked, localStorage, tắt "Move panel to…") và menu View ▸ Layout.
+- E2E: `statusbar.spec.ts` (tiến độ nằm dưới dock, kết quả cuối, chip nhánh với Git và SVN) và `dock.spec.ts` (khi khóa thì không kéo được, không có ✕, Delete không làm gì, vẫn resize được, khóa còn sau reload, mở khóa thì kéo lại được).
+- `refs.spec.ts` trước đây tìm nhánh mới qua chip nhánh trên toolbar; nay tìm trong cây nhánh ở sidebar.

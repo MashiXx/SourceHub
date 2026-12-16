@@ -18,6 +18,7 @@
   import { isHistoryMode, lastHistoryMode, viewPicks } from './keep.svelte'
   import PanelFrame from './PanelFrame.svelte'
   import { setSavedLayouts } from './saved-layouts.svelte'
+  import { dockLock } from './lock.svelte'
 
   let el: HTMLElement
   let ready = $state(false)
@@ -138,7 +139,7 @@
     if (!id || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
     e.preventDefault()
     e.stopPropagation()
-    if (e.key === 'Delete') dock.hide(id)
+    if (e.key === 'Delete' && !dockLock.on) dock.hide(id)
   }
 
   /** Double-clicking a tab maximizes its group (History/Blame/Graph at full size); again restores. */
@@ -288,6 +289,14 @@
     })
   })
 
+  // Layout lock: no drag-and-drop (the sashes still resize) and no ✕ on the tabs (CSS, .dock-locked).
+  let dvRef: DockviewApi | null = null
+  $effect(() => {
+    const on = dockLock.on
+    el?.classList.toggle('dock-locked', on)
+    dvRef?.updateOptions({ disableDnd: on })
+  })
+
   // Titles follow the UI language.
   $effect(() => {
     void i18n.lang
@@ -339,7 +348,10 @@
       disableFloatingGroups: true,
       proportionalLayout: false,
       singleTabMode: 'default',
+      disableDnd: dockLock.on,
     })
+    dvRef = dv
+    el.classList.toggle('dock-locked', dockLock.on)
     dock.attach(dv as unknown as DockApiLike, {
       title: (id) => t(PANELS[id].titleKey),
       focusPanel,
@@ -397,6 +409,7 @@
       flush()
       for (const s of subs) s.dispose()
       dock.detach()
+      dvRef = null
       dv.dispose()
     }
   })

@@ -209,4 +209,42 @@ test.describe('dock layout', () => {
     await expect(page.getByText('The layouts file was damaged')).toBeVisible()
     await expect(page.getByText('layouts.json.corrupt-20261216.bak')).toBeVisible()
   })
+
+  test('lock layout: panels resize but cannot be moved or closed; the lock survives a reload', async ({ page }) => {
+    await open(page)
+    await waitClassic(page)
+    const lock = page.locator('.statusbar').getByRole('button', { name: 'Lock Layout' })
+    await expect(lock).toHaveAttribute('aria-pressed', 'false')
+    await lock.click()
+    await expect(lock).toHaveAttribute('aria-pressed', 'true')
+    // No drag: the tab stays where it was.
+    await dragTabTo(page, 'History', 'changes', 0.95, 0.5)
+    await page.waitForTimeout(200)
+    expect(await groups(page)).toEqual([['sidebar'], ['changes'], ['diff', 'history']])
+    // No ✕, and Delete on a tab does nothing.
+    await tab(page, 'History').hover()
+    await expect(tab(page, 'History').locator('.sh-dock-tab-close')).toBeHidden()
+    await tab(page, 'History').focus()
+    await page.keyboard.press('Delete')
+    await page.waitForTimeout(200)
+    expect(await groups(page)).toEqual([['sidebar'], ['changes'], ['diff', 'history']])
+    // The sash between the sidebar and the changes list still resizes.
+    const before = (await box(groupOf(page, 'sidebar'))).width
+    const sash = page.locator('.dv-sash').first()
+    const s = await box(sash)
+    await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(s.x + s.width / 2 + 60, s.y + s.height / 2, { steps: 6 })
+    await page.mouse.up()
+    await expect.poll(async () => (await box(groupOf(page, 'sidebar'))).width).toBeGreaterThan(before + 30)
+    // Still locked after a reload; unlocking brings dragging and ✕ back.
+    await page.reload()
+    await waitClassic(page)
+    await expect(lock).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('main.dock-host')).toHaveClass(/dock-locked/)
+    await lock.click()
+    await expect(page.locator('main.dock-host')).not.toHaveClass(/dock-locked/)
+    await dragTabTo(page, 'History', 'changes', 0.95, 0.5)
+    await expect.poll(() => groups(page)).toEqual([['sidebar'], ['changes'], ['history'], ['diff']])
+  })
 })

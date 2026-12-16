@@ -29,6 +29,7 @@ import { dock } from './dock/dock.svelte'
 import { pickView } from './dock/keep.svelte'
 import { PANEL_IDS, PRESET_NAMES, type PanelId } from './dock/layouts'
 import { activeSaved, applySaved, openLayoutDialog, savedNames } from './dock/saved-layouts.svelte'
+import { dockLock, toggleDockLock } from './dock/lock.svelte'
 
 export type MenuId = 'file' | 'edit' | 'view' | 'repo' | 'window' | 'help'
 export type PaletteMode = 'commands' | 'branches' | 'projects' | 'move'
@@ -343,6 +344,7 @@ const dockCommands: Command[] = [
   { id: 'view.layout.saveAs', group: 'view', labelKey: 'cmd.view.layout.saveAs', run: () => openLayoutDialog('save') },
   { id: 'view.layout.manage', group: 'view', labelKey: 'cmd.view.layout.manage', enabled: () => savedNames().length > 0, run: () => openLayoutDialog('manage') },
   { id: 'view.layout.reset', group: 'view', labelKey: 'cmd.view.layout.reset', run: () => dock.reset() },
+  { id: 'view.layout.lock', group: 'view', labelKey: 'cmd.view.layout.lock', checked: () => dockLock.on, run: toggleDockLock },
   ...PANEL_IDS.map((id): Command => ({
     id: `view.panel.${id}`, group: 'view', labelKey: 'cmd.view.panel.toggle',
     label: () => panelName(id), paletteLabel: () => t('cmd.view.panel.toggleNamed', { name: panelName(id) }),
@@ -368,7 +370,7 @@ const dockCommands: Command[] = [
   // Palette only: "Move panel … to…" lists the targets (spec §5.4, keyboard alternative to dragging).
   ...PANEL_IDS.map((id): Command => ({
     id: `view.move.${id}`, group: 'view', labelKey: 'cmd.view.move', label: () => t('cmd.view.moveNamed', { name: panelName(id) }),
-    enabled: () => dock.moveTargets(id).length > 0, run: () => host.showPalette('move', id),
+    enabled: () => !dockLock.on && dock.moveTargets(id).length > 0, run: () => host.showPalette('move', id),
   })),
 ]
 
@@ -610,7 +612,7 @@ export const menus: MenuDef[] = [
           return [
             ...PRESET_NAMES.map((n) => c(`view.preset.${n}`)), sep,
             ...(saved.length ? [...saved.map((n): MenuItem => ({ kind: 'dyn', label: n, radio: true, checked: n === cur, run: () => applySaved(n) })), sep] : []),
-            c('view.layout.saveAs'), c('view.layout.manage'), sep, c('view.layout.reset'),
+            c('view.layout.saveAs'), c('view.layout.manage'), sep, c('view.layout.reset'), sep, c('view.layout.lock'),
           ]
         },
       },

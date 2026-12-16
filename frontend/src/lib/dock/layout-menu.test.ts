@@ -1,12 +1,13 @@
 // View ▸ Panels / View ▸ Layout menu model and the palette's panel commands (Task 7, spec §5.4),
 // driven against the app's `dock` singleton attached to a fake dockview.
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { command, commands, menus, resolve, type MenuItem, type ResolvedItem } from '../commands'
 import { t } from '../i18n/index.svelte'
 import { dock } from './dock.svelte'
 import { fakeDockview, type Branch, type Leaf } from './fake-dockview'
 import { PANEL_IDS, PRESETS, type PanelId } from './layouts'
 import { layoutStore } from './saved-layouts.svelte'
+import { dockLock, setDockLocked } from './lock.svelte'
 
 const ctx = { recent: [], openRecent: () => {} }
 
@@ -118,7 +119,7 @@ describe('View ▸ Layout', () => {
     expect(labels).toEqual([
       t('cmd.view.preset.classic'), t('cmd.view.preset.smartsvn'), t('cmd.view.preset.focusDiff'), '—',
       'Alpha', 'Review', '—',
-      t('cmd.view.layout.saveAs'), t('cmd.view.layout.manage'), '—', t('cmd.view.layout.reset'),
+      t('cmd.view.layout.saveAs'), t('cmd.view.layout.manage'), '—', t('cmd.view.layout.reset'), '—', t('cmd.view.layout.lock'),
     ])
     expect(items(sub).slice(0, 5).every((i) => i.radio)).toBe(true)
     // Nothing stored yet: Classic.
@@ -134,7 +135,7 @@ describe('View ▸ Layout', () => {
 
   it('no saved layouts: no empty section', () => {
     const labels = viewSub('menu.view.layout').map((i) => (i.type === 'sep' ? '—' : i.label))
-    expect(labels).toEqual([t('cmd.view.preset.classic'), t('cmd.view.preset.smartsvn'), t('cmd.view.preset.focusDiff'), '—', t('cmd.view.layout.saveAs'), t('cmd.view.layout.manage'), '—', t('cmd.view.layout.reset')])
+    expect(labels).toEqual([t('cmd.view.preset.classic'), t('cmd.view.preset.smartsvn'), t('cmd.view.preset.focusDiff'), '—', t('cmd.view.layout.saveAs'), t('cmd.view.layout.manage'), '—', t('cmd.view.layout.reset'), '—', t('cmd.view.layout.lock')])
   })
 })
 
@@ -217,5 +218,25 @@ describe('palette panel commands', () => {
     // The moving panel's own group (alone in it): no targets there.
     expect(dock.moveTargets('sidebar').some((x) => x.ref === 'sidebar')).toBe(false)
     expect(dock.moveTargets('sidebar').length).toBe(10)
+  })
+})
+
+describe('Lock Layout', () => {
+  it('toggles the lock (checked), keeps it in localStorage and turns off "Move panel to…"', () => {
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) })
+    setDockLocked(false)
+    const lock = command('view.layout.lock')
+    expect(lock.checked?.()).toBe(false)
+    expect(command('view.move.history').enabled?.()).toBe(true)
+    lock.run()
+    expect(dockLock.on).toBe(true)
+    expect(lock.checked?.()).toBe(true)
+    expect(localStorage.getItem('sh.dock.locked')).toBe('1')
+    expect(command('view.move.history').enabled?.()).toBe(false)
+    lock.run()
+    expect(dockLock.on).toBe(false)
+    expect(localStorage.getItem('sh.dock.locked')).toBe('0')
+    vi.unstubAllGlobals()
   })
 })

@@ -7,7 +7,7 @@
   import TabBar from './lib/components/TabBar.svelte'
   import Welcome from './lib/components/Welcome.svelte'
   import AppBar from './lib/components/AppBar.svelte'
-  import OpProgress from './lib/components/OpProgress.svelte'
+  import StatusBar from './lib/components/StatusBar.svelte'
   import OperationBanner from './lib/components/OperationBanner.svelte'
   import DockHost from './lib/dock/DockHost.svelte'
   import { keptRepos, touchKept } from './lib/dock/keep.svelte'
@@ -126,13 +126,13 @@
       {#each keptRepos() as repo (repo.id)}
         <div class="fade-in shrink-0 {repo.id === ui.activeId ? '' : 'hidden'}" hidden={repo.id !== ui.activeId}>
           <AppBar {repo} />
-          <OpProgress {repo} />
           <OperationBanner {repo} />
         </div>
       {/each}
       <div class="min-h-0 flex-1 border-t border-line">
         <DockHost />
       </div>
+      {#if active}<StatusBar repo={active} />{/if}
     </div>
     {#if !active}
       <!-- No repo open: the dock is hidden, so View ▸ Console (Ctrl+Shift+Y) shows the console under the

@@ -117,6 +117,9 @@
 .sh-dock-tab-close:focus-visible {
   opacity: 1;
 }
+.dock-locked .sh-dock-tab-close {
+  display: none;
+}
 .sh-dock-tab-close:hover {
   background: var(--hover);
   color: var(--text);

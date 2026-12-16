@@ -1,27 +1,17 @@
 <script lang="ts">
-  import { ArrowDown, ArrowUp, GitBranch, GitBranchPlus, RefreshCw } from '@lucide/svelte'
+  import { GitBranchPlus, RefreshCw } from '@lucide/svelte'
   import type { RepoInfo } from '../api'
   import { refreshAll, ui } from '../state.svelte'
   import OpsButtons from './OpsButtons.svelte'
   import ThemeToggle from './ThemeToggle.svelte'
-  import { t, tn } from '../i18n/index.svelte'
-  import { repoCaps, repoKind, vcsLabels } from '../vcs-ui'
+  import { t } from '../i18n/index.svelte'
+  import { repoCaps } from '../vcs-ui'
   import { openRefDialog } from '../ref-actions.svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
 
-  const status = $derived(ui.status[repo.id])
   const caps = $derived(repoCaps(repo))
-  const labels = $derived(vcsLabels(repo))
-  /** SVN shows the working-copy revision (e.g. r1287) next to the branch. */
-  const revision = $derived(repoKind(repo) === 'svn' && status && !status.detached ? status.headShort : '')
   let spinning = $state(false)
-
-  const branch = $derived.by(() => {
-    if (!status) return null
-    if (status.detached || (!status.branch && !status.noCommits)) return { name: status.headShort || 'HEAD', detached: true }
-    return { name: status.branch || 'main', detached: false }
-  })
 
   async function doRefresh() {
     spinning = true
@@ -47,26 +37,6 @@
   </div>
 
   <div class="flex-1"></div>
-
-  {#if branch}
-    <div
-      class="branch-chip"
-      title={status?.upstream ? `${branch.name} → ${status.upstream}` : branch.name}
-    >
-      <GitBranch size={14} class="shrink-0 text-accent" />
-      <span class="truncate {branch.detached ? 'font-mono' : ''}">{branch.name}</span>
-      {#if branch.detached}<span class="font-normal text-muted">{t('appbar.detached')}</span>{/if}
-      {#if status?.noCommits}<span class="font-normal italic text-muted">{t('appbar.noCommits')}</span>{/if}
-      {#if revision}<span class="font-mono font-normal text-muted" title={t('appbar.revision')}>{revision}</span>{/if}
-      <!-- "Ahead" only means something when commits can be pushed (not for SVN). -->
-      {#if caps.push && status && status.ahead > 0}
-        <span class="flex items-center text-muted tabular-nums" title={tn('appbar.ahead', status.ahead)}><ArrowUp size={12} />{status.ahead}</span>
-      {/if}
-      {#if status && status.behind > 0}
-        <span class="flex items-center text-muted tabular-nums" title={tn(labels.behindChip, status.behind)}><ArrowDown size={12} />{status.behind}</span>
-      {/if}
-    </div>
-  {/if}
 
   <div class="flex items-center">
     <button class="appbar-btn" title={t('appbar.refreshTip')} onclick={doRefresh}>
@@ -120,18 +90,4 @@
     }
   }
 
-  .branch-chip {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    max-width: 280px;
-    height: 28px;
-    padding: 0 10px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--surface-1);
-    color: var(--text);
-    font-size: var(--fs-meta);
-    font-weight: 500;
-  }
 </style>

@@ -15,7 +15,7 @@ test.describe('branches & tags', () => {
     await dialog.getByRole('textbox', { name: /Branch name/ }).fill('feature/from-e2e')
     await dialog.getByRole('button', { name: 'Create branch' }).click()
     await expect(dialog).toBeHidden()
-    await expect(page.getByRole('button', { name: 'feature/from-e2e' })).toBeVisible()
+    await expect(page.getByRole('complementary').getByRole('button', { name: /^from-e2e/ })).toBeVisible()
     expect(errors).toEqual([])
   })
 

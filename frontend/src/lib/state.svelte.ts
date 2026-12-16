@@ -45,6 +45,8 @@ export const ui = $state<{
   mutation: Record<string, MutationKind | undefined>
   /** Remote operation per repo id (opId "" while Start* is still pending). */
   ops: Record<string, OpState | undefined>
+  /** The repo's last finished remote operation (status bar: "Update completed · 2 minutes ago"). */
+  lastOp: Record<string, LastOp | undefined>
   /** Path of a "will commit" row the last commit failed on (must be unmarked); cleared on the next attempt. */
   commitProblem: Record<string, string | undefined>
   /** Bumped on every repo:changed / manual refresh. */
@@ -66,6 +68,7 @@ export const ui = $state<{
   watchUnknown: {},
   mutation: {},
   ops: {},
+  lastOp: {},
   commitProblem: {},
   version: {},
   refsVersion: {},
@@ -281,6 +284,7 @@ export function closeTab(id: string) {
   mutations.forget(id)
   delete ui.mutation[id]
   delete ui.commitProblem[id]
+  delete ui.lastOp[id]
   earlyWatchErrors.drop(id)
   forgetHistory(id)
   forgetSelection(id)
@@ -389,6 +393,19 @@ const opArgs = new Map<string, OpArgs>()
 /** Repos whose current op is the one retry after an SVN sign-in (a second auth failure is just shown). */
 const authRetried = new Set<string>()
 
+/** A finished remote operation, as the status bar shows it. `at` is unix seconds. */
+export interface LastOp { kind: string; outcome: 'ok' | 'error' | 'canceled'; at: number; error?: string }
+
+function recordLastOp(p: DoneEvent) {
+  if (!isOpen(p.repoId)) return
+  ui.lastOp[p.repoId] = {
+    kind: p.kind,
+    outcome: p.error === 'canceled' ? 'canceled' : p.error ? 'error' : 'ok',
+    at: Math.floor(Date.now() / 1000),
+    error: p.error && p.error !== 'canceled' ? p.error : undefined,
+  }
+}
+
 function opFinished(p: DoneEvent) {
   const name = opName(p.kind, p.repoId)
   const retried = authRetried.delete(p.repoId)
@@ -397,6 +414,7 @@ function opFinished(p: DoneEvent) {
     void retryAfterSignIn(p, url, name)
     return
   }
+  recordLastOp(p)
   if (p.error === 'canceled') toast('info', t('ops.canceled', { name }))
   else if (p.error) toast('error', t('ops.failed', { name }), p.error)
   else if (repoById(p.repoId)?.kind === 'svn' && p.kind === 'fetch') {
@@ -427,6 +445,7 @@ async function retryAfterSignIn(p: DoneEvent, url: string, name: string) {
   const ok = await requestSignIn(p.repoId, url, { background: false })
   if (!isCurrent(p.repoId, gen)) return // tab closed or reopened: this op's news is stale
   if (!ok) {
+    recordLastOp(p)
     toast('error', t('ops.failed', { name }), p.error)
     return
   }

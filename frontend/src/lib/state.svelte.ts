@@ -213,6 +213,25 @@ export async function openFolderDialog(): Promise<void> {
   }
 }
 
+/** File > Initialize Repository…: pick a folder, `git init` it and open it as a tab. */
+export async function initRepoDialog(): Promise<void> {
+  let dir = ''
+  try {
+    dir = await api.pickFolder()
+  } catch (e) {
+    toast('error', t('toast.pickFolderFailed'), errText(e))
+    return
+  }
+  if (!dir) return
+  try {
+    const info = await api.initRepo(dir)
+    addTab(info)
+    toast('success', t('init.done', { name: info.name }))
+  } catch (e) {
+    toast('error', t('init.failed'), errText(e))
+  }
+}
+
 export function closeTab(id: string) {
   const i = ui.tabs.findIndex((t) => t.id === id)
   if (i < 0) return
@@ -281,8 +300,9 @@ export async function startApp() {
     else earlyWatchErrors.put(p.repoId, p.error)
   })
   onEvent('settings:error', (p) => settingsSaveFailed(p.error))
-  onEvent('op:progress', (p) => ops.progress(p))
-  onEvent('op:done', (p) => ops.done(p))
+  // Repo-less ops (clone, repoId "") are handled by their own dialog, not the per-repo tracker.
+  onEvent('op:progress', (p) => p.repoId && ops.progress(p))
+  onEvent('op:done', (p) => p.repoId && ops.done(p as DoneEvent))
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
     if (ui.theme === 'system') applyTheme('system')
   })

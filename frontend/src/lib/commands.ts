@@ -6,7 +6,7 @@ import { api, errText } from './api'
 import { dialog } from './dialogs.svelte'
 import { diffMode, setDiffMode } from './diff-mode.svelte'
 import { i18n, t, type Lang } from './i18n/index.svelte'
-import { activeRepo, applyTheme, closeTab, isCurrent, opName, openFolderDialog, refreshAll, runMutation, setLanguage, startOp, tabGeneration, ui } from './state.svelte'
+import { activeRepo, applyTheme, closeTab, isCurrent, opName, initRepoDialog, openFolderDialog, refreshAll, runMutation, setLanguage, startOp, tabGeneration, ui } from './state.svelte'
 import { pullMode } from './pull-mode.svelte'
 import { toast } from './toast.svelte'
 import { hasPullModes, repoCaps, vcsLabels } from './vcs-ui'
@@ -52,6 +52,7 @@ export const host = {
   showShortcuts: () => {},
   showAbout: () => {},
   showCheckout: () => {},
+  showClone: () => {},
   showActivity: () => {},
   /** True while one of the app's own modal dialogs (shortcuts/about) is open. */
   modalOpen: () => false,
@@ -295,6 +296,8 @@ function setThemeCmd(th: 'system' | 'dark' | 'light') {
 export const commands: Command[] = [
   // File
   { id: 'file.open', group: 'file', labelKey: 'cmd.file.open', shortcut: 'Ctrl+O', run: openFolderDialog },
+  { id: 'file.clone', group: 'file', labelKey: 'cmd.file.clone', run: () => host.showClone() },
+  { id: 'file.init', group: 'file', labelKey: 'cmd.file.init', run: () => void initRepoDialog() },
   { id: 'file.checkoutSvn', group: 'file', labelKey: 'cmd.file.checkoutSvn', run: () => host.showCheckout() },
   { id: 'file.closeTab', group: 'file', labelKey: 'cmd.file.closeTab', shortcut: 'Ctrl+W', enabled: hasRepo, run: () => { const id = repoId(); if (id) closeTab(id) } },
   { id: 'file.exit', group: 'file', labelKey: 'cmd.file.exit', shortcut: 'Alt+F4', run: windowCtl.close },
@@ -418,7 +421,7 @@ export const menus: MenuDef[] = [
   {
     id: 'file', labelKey: 'menu.file', accessKey: 'f',
     items: () => [
-      c('file.open'), c('file.checkoutSvn'),
+      c('file.open'), c('file.clone'), c('file.init'), c('file.checkoutSvn'),
       {
         kind: 'sub', labelKey: 'menu.file.recent',
         items: (ctx) => ctx.recent.length

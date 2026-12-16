@@ -145,6 +145,7 @@ if (q.has('watchdegraded'))
 function emitEarlyWatchError() {
   for (const [repoId, error] of Object.entries(watchErrors)) emit('watch:error', { repoId, error })
 }
+let cloneOp: { opId: string; timers: ReturnType<typeof setTimeout>[] } | null = null
 let checkoutTimer: { timer: ReturnType<typeof setTimeout>; reject: (e: string) => void } | null = null
 
 const H = (seed: string) => (seed + '0123456789abcdef'.repeat(3)).slice(0, 40)
@@ -590,6 +591,45 @@ const App = {
       checkoutTimer = null
     }
     return delay(undefined)
+  },
+  // Clone/Init (Git): ?clonefail makes the clone end with git_auth_failed.
+  StartClone: (url: string, dir: string, recursive: boolean) => {
+    if (cloneOp) return delay('')
+    const opId = `op-${++opSeq}`
+    const timers: ReturnType<typeof setTimeout>[] = []
+    cloneOp = { opId, timers }
+    const lines = ["Cloning into '" + dir + "'...", 'remote: Counting objects: 100% (12/12), done.', 'Receiving objects: 45% (5/12)', 'Receiving objects: 100% (12/12), done.']
+    lines.forEach((line, i) => timers.push(setTimeout(() => emit('op:progress', { opId, repoId: '', line }), 250 * (i + 1))))
+    timers.push(setTimeout(() => {
+      cloneOp = null
+      if (q.has('clonefail')) return emit('op:done', { opId, repoId: '', kind: 'clone', error: appErr('git_auth_failed', { url }, 'fatal: Authentication failed') })
+      if (Object.values(repos).some((r) => r.root.toLowerCase() === dir.toLowerCase())) return emit('op:done', { opId, repoId: '', kind: 'clone', error: appErr('dir_not_empty', { dir }) })
+      const name = dir.split(/[\\/]/).filter(Boolean).pop() || 'clone'
+      const id = dir.toLowerCase().replace(/\\/g, '/')
+      repos[id] = { id, name, root: dir, kind: 'git', capabilities: caps }
+      statuses[id] = { branch: 'main', upstream: 'origin/main', headShort: 'a1b2c3d', detached: false, noCommits: false, ahead: 0, behind: 0, staged: [], unstaged: [] }
+      branches[id] = [br('main', { current: true, upstream: 'origin/main' }), br('origin/main', { remote: true })]
+      emit('op:done', { opId, repoId: '', kind: 'clone', error: '', repo: openInfo(id) })
+    }, 250 * (lines.length + 1)))
+    return delay(opId)
+  },
+  CancelClone: () => {
+    if (cloneOp) {
+      const { opId, timers } = cloneOp
+      timers.forEach(clearTimeout)
+      cloneOp = null
+      emit('op:done', { opId, repoId: '', kind: 'clone', error: 'canceled' })
+    }
+    return delay(undefined)
+  },
+  InitRepo: (dir: string) => {
+    const id = dir.toLowerCase().replace(/\\/g, '/')
+    if (repos[id]?.kind === 'git') return reject('already_repo', { dir })
+    const name = dir.split(/[\\/]/).filter(Boolean).pop() || 'repo'
+    repos[id] = { id, name, root: dir, kind: 'git', capabilities: caps }
+    statuses[id] = { branch: 'main', upstream: '', headShort: '', detached: false, noCommits: true, ahead: 0, behind: 0, staged: [], unstaged: [] }
+    branches[id] = []
+    return delay(openInfo(id))
   },
   CancelOp: (opId: string) => {
     for (const [repoId, op] of running) if (op.opId === opId) finishOp(repoId, op.kind, opId, 'canceled')

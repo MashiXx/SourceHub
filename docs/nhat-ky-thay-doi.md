@@ -358,3 +358,26 @@ Toàn bộ cổng kiểm tra qua: `go build/vet/test`, `svelte-check` 0 lỗi/0 
 **Quyết định:** đường dẫn tương đối của SVN Blame có tiền tố `./` (`svn cat/blame/log ./-notes.txt@`) — **Lý do:** tệp tên bắt đầu bằng `-` bị hiểu là tùy chọn; chỉ sửa mã Task 7, không động tới các lệnh SVN khác (sẽ có task rà soát).
 - Test thêm: `TestSVNBlameLeadingDashFile` (đã xác nhận fail trước khi sửa: `invalid option character: n`), `TestSVNBlameBranchSubfolder` (dòng từ revision trước khi tạo nhánh cùng tóm tắt), `file-views.test.ts` (5 test), 2 e2e (Blame tại commit, lệnh theo view đang hiển thị).
 - Chưa làm (tùy chọn): dùng chung snippet hàng/phím của History với Lịch sử tệp; xóa bộ lọc hash sau khi nhảy tới commit.
+
+### Task 8 — Clone và khởi tạo repo Git, màn hình chào
+
+**Đã làm:**
+- Backend `internal/vcs/git/clone.go`: `Clone` (`git clone --progress [--recurse-submodules] -- <nguồn> <đích>`), `Init`, `ValidateCloneSource`, `CloneFolderName`. App: `StartClone(url, dir, recursive) string`, `CancelClone()`, `InitRepo(dir)`.
+- `OpDone` có thêm `repo` (RepoInfo vừa mở khi clone xong); sự kiện `op:progress`/`op:done` của clone mang `repoId:""`, `kind:"clone"`.
+- Frontend: `CloneDialog.svelte` (thanh tab nguồn — hiện có tab "URL", sẵn chỗ thêm tab GitHub ở Task 8B; thư mục cha, tên thư mục tự lấy từ URL, checkbox submodule, tiến độ %, hủy), lệnh `file.clone` / `file.init` (menu File), Welcome có 4 nút Mở / Clone / Tạo repo mới / Checkout SVN, mock + e2e (`e2e/clone.spec.ts`), mã lỗi mới có đủ vi/en.
+
+**Quyết định:** Dùng chung bảng `a.ops` và sự kiện op với fetch/pull/push, thêm `startRepoless` (slot `repoID==""`, mỗi lúc chỉ một clone) thay vì nhân đôi cơ chế — **Lý do:** `startOp` bắt buộc có repo đã mở; tái dùng giữ nguyên cách hủy khi tắt app (`shutdown` hủy mọi op).
+**Quyết định:** Không thêm capability `Clone` — **Lý do:** clone là thao tác cấp ứng dụng (chưa có repo), capability là theo từng repo.
+**Quyết định:** `StartClone` có thêm tham số `recursive bool` ngoài `(url, dir)` của brief — **Lý do:** dialog có checkbox submodule.
+**Quyết định:** Clone chỉ chấp nhận thư mục đích chưa tồn tại hoặc rỗng; ngược lại trả `dir_not_empty` trước khi chạy git và không đụng vào gì — **Lý do:** không bao giờ được xóa dữ liệu của người dùng.
+**Quyết định:** Khi hủy/lỗi: thư mục do clone tạo ra thì xóa hẳn; thư mục rỗng có sẵn người dùng chọn thì giữ lại thư mục nhưng dọn sạch phần bên trong (vốn rỗng trước khi clone, nên mọi thứ trong đó là do clone) — **Lý do:** git khi bị kill (cây tiến trình) không tự dọn được; không xóa thư mục người dùng đã chọn. Các thư mục cha do git tạo thêm (nếu có) được giữ nguyên (rỗng, vô hại).
+**Quyết định:** Kiểm tra URL: chấp nhận https/http/ssh/git/file, `user@host:path`, đường dẫn cục bộ (kể cả `C:\…`); từ chối chuỗi bắt đầu bằng `-`, chứa `::` (transport helper như `ext::`) và scheme lạ; luôn truyền `--` trước nguồn — **Lý do:** chống chèn tùy chọn/`ext::` chạy lệnh tùy ý. Frontend có bản kiểm tra tương đương (`lib/clone.ts`) chỉ để báo sớm.
+**Quyết định:** Mã lỗi mới `git_auth_failed` (stderr chứa "Authentication failed", "could not read Username", "terminal prompts disabled", "Permission denied (publickey", 401/403…), URL trong thông báo đã bỏ `user:pass@`; mã khác `invalid_clone_url`, `dir_not_empty`, `already_repo` — **Lý do:** trước đây git chưa có mã lỗi xác thực (chỉ SVN có `svn_auth_required`); `GIT_TERMINAL_PROMPT=0` nên git không hỏi trong console, Git Credential Manager (hộp thoại GUI) vẫn dùng được với https.
+**Quyết định:** `InitRepo` từ chối với `already_repo` khi chính thư mục đó đã có `.git`; thư mục nằm *trong* repo khác vẫn cho init (git cho phép repo lồng nhau) — **Lý do:** init lại trên repo gốc vô nghĩa, còn repo lồng nhau là nhu cầu hợp lệ. Nhánh mặc định theo `init.defaultBranch` của người dùng (git tự xử lý).
+**Quyết định:** "Tạo repo mới" không có dialog riêng: chọn thư mục bằng hộp thoại hệ thống (tạo thư mục mới được) rồi `git init` + mở tab; lỗi hiện bằng toast — **Lý do:** chỉ một input, đỡ thêm màn hình.
+**Quyết định:** Dialog Clone chuyển focus sang nút Hủy khi đang clone — **Lý do:** các ô nhập/nút Clone bị disable làm mất focus nên phím Escape không tới được dialog (phát hiện bằng e2e).
+**Quyết định:** Card Welcome rộng 560→680px để 4 nút nằm cùng một hàng; baseline `welcome-dark/light.png` đã cập nhật (đã xem ảnh thực tế) — **Lý do:** thay đổi giao diện có chủ đích.
+**Quyết định:** `OpDone.kind` thêm `'clone'` và bộ theo dõi op theo repo (`ops-tracker`) bỏ qua sự kiện `repoId:""` — **Lý do:** dialog tự xử lý clone, tránh làm đầy buffer của tracker.
+
+**Kiểm thử:** Go: `TestCloneLocalRepo` (file:// và đường dẫn), `TestCloneIntoNonEmptyDirRejected`, `TestCloneCancelRemovesPartialDir`, `TestCloneCancelKeepsPreexistingEmptyDir`, `TestCloneRecursiveSubmodules`, `TestInitRepo`, `TestInitRepoRespectsDefaultBranch`, kiểm tra URL/tên thư mục/nhận diện lỗi xác thực; ở tầng App: `TestStartCloneOpensRepo`, `TestStartCloneNonEmptyDir`, `TestStartCloneOneAtATimeAndCancel`, `TestInitRepoOpensRepo`. Vitest `clone.test.ts`. Playwright `clone.spec.ts` (6 ca).
+**Chưa kiểm chứng:** hủy clone với git thật trên mạng chậm (test hủy dùng giả lập `cloneStream` + test hủy cây tiến trình có sẵn của execx); đăng nhập thật qua Git Credential Manager/SSH; build trên macOS (chỉ chạy `GOOS=darwin go vet`).

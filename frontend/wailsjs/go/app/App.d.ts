@@ -12,6 +12,8 @@ export function Branches(arg1:string):Promise<Array<vcs.Branch>>;
 
 export function CancelCheckout():Promise<void>;
 
+export function CancelClone():Promise<void>;
+
 export function CancelOp(arg1:string):Promise<void>;
 
 export function Checkout(arg1:string,arg2:string,arg3:string,arg4:string):Promise<app.RepoInfo>;
@@ -59,6 +61,8 @@ export function GetSettings():Promise<settings.Settings>;
 export function GitInfo():Promise<app.GitInfo>;
 
 export function HeadMessage(arg1:string):Promise<string>;
+
+export function InitRepo(arg1:string):Promise<app.RepoInfo>;
 
 export function Log(arg1:string,arg2:vcs.LogQuery):Promise<Array<vcs.Commit>>;
 
@@ -111,6 +115,8 @@ export function SkipOp(arg1:string):Promise<void>;
 export function Stage(arg1:string,arg2:Array<string>):Promise<void>;
 
 export function StageLines(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
+export function StartClone(arg1:string,arg2:string,arg3:boolean):Promise<string>;
 
 export function StartFetch(arg1:string):Promise<string>;
 

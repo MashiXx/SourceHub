@@ -18,6 +18,10 @@ export function CancelCheckout() {
   return window['go']['app']['App']['CancelCheckout']();
 }
 
+export function CancelClone() {
+  return window['go']['app']['App']['CancelClone']();
+}
+
 export function CancelOp(arg1) {
   return window['go']['app']['App']['CancelOp'](arg1);
 }
@@ -112,6 +116,10 @@ export function GitInfo() {
 
 export function HeadMessage(arg1) {
   return window['go']['app']['App']['HeadMessage'](arg1);
+}
+
+export function InitRepo(arg1) {
+  return window['go']['app']['App']['InitRepo'](arg1);
 }
 
 export function Log(arg1, arg2) {
@@ -216,6 +224,10 @@ export function Stage(arg1, arg2) {
 
 export function StageLines(arg1, arg2, arg3, arg4) {
   return window['go']['app']['App']['StageLines'](arg1, arg2, arg3, arg4);
+}
+
+export function StartClone(arg1, arg2, arg3) {
+  return window['go']['app']['App']['StartClone'](arg1, arg2, arg3);
 }
 
 export function StartFetch(arg1) {

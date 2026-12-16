@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { CloudDownload, Download, FolderGit2, FolderOpen, TriangleAlert } from '@lucide/svelte'
+  import { CloudDownload, Download, FolderGit2, FolderOpen, FolderPlus, GitFork, TriangleAlert } from '@lucide/svelte'
   import { host } from '../commands'
   import AppLogo from './AppLogo.svelte'
   import { api, type RecentRepo } from '../api'
-  import { openFolderDialog, openPath, ui } from '../state.svelte'
+  import { initRepoDialog, openFolderDialog, openPath, ui } from '../state.svelte'
   import { relativeTime } from '../format'
   import { t, translateError } from '../i18n/index.svelte'
 
@@ -21,7 +21,7 @@
 </script>
 
 <div class="fade-in grid h-full place-items-center overflow-auto bg-surface-0 p-6">
-  <div class="w-[560px] max-w-full -translate-y-[4vh]">
+  <div class="w-[680px] max-w-full -translate-y-[4vh]">
     {#if ui.git && !ui.git.ok}
       <div class="mb-4 flex items-start gap-3 rounded-lg border border-modified/40 bg-modified/10 p-3">
         <TriangleAlert size={18} class="mt-0.5 shrink-0 text-modified" />
@@ -55,6 +55,20 @@
           <FolderOpen size={16} />
           {t('welcome.openFolder')}
           <kbd class="ml-1 rounded bg-white/20 px-1 font-sans text-[12px] text-on-primary">Ctrl+O</kbd>
+        </button>
+        <button
+          class="flex h-8 items-center gap-2 rounded-md border border-line bg-surface-1 px-3 font-medium hover:bg-hover"
+          onclick={() => host.showClone()}
+        >
+          <GitFork size={16} class="text-muted" />
+          {t('welcome.clone')}
+        </button>
+        <button
+          class="flex h-8 items-center gap-2 rounded-md border border-line bg-surface-1 px-3 font-medium hover:bg-hover"
+          onclick={() => void initRepoDialog()}
+        >
+          <FolderPlus size={16} class="text-muted" />
+          {t('welcome.init')}
         </button>
         <button
           class="flex h-8 items-center gap-2 rounded-md border border-line bg-surface-1 px-3 font-medium hover:bg-hover"

@@ -23,7 +23,8 @@ export type ChangeKind =
 export type OpKind = 'fetch' | 'pull' | 'push'
 export type ResetMode = 'soft' | 'mixed' | 'hard'
 export interface OpProgress { opId: string; repoId: string; line: string }
-export interface OpDone { opId: string; repoId: string; kind: OpKind; error: string }
+/** `repo` is set when a repo-less op (clone, kind "clone", repoId "") opened a repository. */
+export interface OpDone { opId: string; repoId: string; kind: OpKind | 'clone'; error: string; repo?: RepoInfo | null }
 /** `refs` is true when HEAD/refs/history may have changed (history and branches reload). */
 export interface RepoChanged { repoId: string; refs: boolean }
 /** The repo's file watcher failed to start or stopped: auto-refresh is unavailable. */
@@ -135,6 +136,11 @@ export const api = {
   /** Synchronous checkout (may take long); the backend opens the repo when done. */
   checkout: (url: string, dir: string, user: string, pass: string) => App.Checkout(url, dir, user, pass),
   cancelCheckout: () => App.CancelCheckout(),
+  /** Background clone: returns the op id ("" = a clone is already running); progress/done arrive as op events with repoId "". */
+  startClone: (url: string, dir: string, recursive: boolean) => App.StartClone(url, dir, recursive),
+  cancelClone: () => App.CancelClone(),
+  /** `git init` in `dir` (created if missing) and open it. */
+  initRepo: (dir: string) => App.InitRepo(dir),
   openURL: (url: string) => BrowserOpenURL(url),
 }
 

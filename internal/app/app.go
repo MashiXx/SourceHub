@@ -97,8 +97,10 @@ type OpProgress struct {
 type OpDone struct {
 	OpID   string `json:"opId"`
 	RepoID string `json:"repoId"`
-	Kind   string `json:"kind"`  // "fetch" | "pull" | "push"
+	Kind   string `json:"kind"`  // "fetch" | "pull" | "push" | "clone"
 	Error  string `json:"error"` // "" on success, "canceled" on cancel, else structured JSON or raw git text
+	// Repo is the opened repository when a repo-less op (clone) succeeded.
+	Repo *RepoInfo `json:"repo,omitempty"`
 }
 
 // RepoChanged: Refs is true when HEAD/refs (history, branches) may have

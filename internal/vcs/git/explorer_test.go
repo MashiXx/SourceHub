@@ -3,9 +3,14 @@ package git
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"sourcehub/internal/apperr"
 	"sourcehub/internal/vcs"
@@ -286,5 +291,120 @@ func TestExplorerTruncates(t *testing.T) {
 	}
 	if strings.Join(paths, ",") != "a.txt,b,b/c.txt" {
 		t.Errorf("kept %v (a folder must precede its contents)", paths)
+	}
+}
+
+// countRecords counts the commit records last-commits walks deliver.
+func countRecords(t *testing.T) *atomic.Int64 {
+	t.Helper()
+	var n atomic.Int64
+	onLastCommitRecord = func() { n.Add(1) }
+	t.Cleanup(func() { onLastCommitRecord = nil })
+	return &n
+}
+
+func TestGitExplorerLastCommitsSkipsPathsNotInHead(t *testing.T) {
+	dir, run := newTestRepo(t)
+	writeFile(t, dir, "keep.txt", "k\n")
+	writeFile(t, dir, "gone.txt", "g\n")
+	writeFile(t, dir, ".gitignore", "*.log\n")
+	run("add", ".")
+	run("commit", "-qm", "one")
+	run("rm", "-q", "gone.txt")
+	run("commit", "-qm", "two")
+	writeFile(t, dir, "untracked.txt", "u")
+	writeFile(t, dir, "x.log", "ignored")
+	writeFile(t, dir, "staged.txt", "s")
+	run("add", "staged.txt")
+
+	n := countRecords(t)
+	start := time.Now()
+	got, err := openTest(t, dir).ExplorerLastCommits(bg, []string{"untracked.txt", "x.log", "gone.txt", "staged.txt", "nope/deep"})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("got %v, %v; want nothing", got, err)
+	}
+	if n.Load() != 0 {
+		t.Errorf("a history walk ran for paths not in HEAD (%d records)", n.Load())
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("took %v", d)
+	}
+}
+
+// fastImport writes n commits on main: commit i changes noise.txt; the
+// last one also changes src/deep/x.txt.
+func fastImport(t *testing.T, dir string, n int) {
+	t.Helper()
+	var b strings.Builder
+	for i := 1; i <= n; i++ {
+		fmt.Fprintf(&b, "commit refs/heads/main\nmark :%d\ncommitter T <t@e> %d +0000\ndata 2\nc\n", i, 1700000000+i)
+		if i > 1 {
+			fmt.Fprintf(&b, "from :%d\n", i-1)
+		}
+		fmt.Fprintf(&b, "M 100644 inline noise.txt\ndata %d\n%d\n", len(strconv.Itoa(i))+1, i)
+		if i == 1 || i == n {
+			fmt.Fprintf(&b, "M 100644 inline src/deep/x.txt\ndata %d\n%d\n", len(strconv.Itoa(i))+1, i)
+		}
+		b.WriteString("\n")
+	}
+	cmd := exec.Command("git", "fast-import", "--quiet")
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(b.String())
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("fast-import: %v\n%s", err, out)
+	}
+	gitIn(t, dir)("reset", "-q", "--hard", "main")
+}
+
+func TestGitExplorerLastCommitsStopsEarly(t *testing.T) {
+	const commits = 20000
+	dir, run := newTestRepo(t)
+	fastImport(t, dir, commits)
+	head := strings.TrimSpace(run("rev-parse", "HEAD"))
+
+	n := countRecords(t)
+	got, err := openTest(t, dir).ExplorerLastCommits(bg, []string{"src", "src/deep", "noise.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"src", "src/deep", "noise.txt"} {
+		if got[p].Hash != head {
+			t.Errorf("%s: %q, want HEAD %s (a folder resolves to its latest commit)", p, got[p].Hash, head)
+		}
+	}
+	if n.Load() >= commits/2 {
+		t.Errorf("the walk was not stopped: %d of %d records delivered", n.Load(), commits)
+	}
+	t.Logf("records delivered: %d of %d", n.Load(), commits)
+}
+
+func TestGitExplorerLastCommitsTimeoutIsPartial(t *testing.T) {
+	dir, run := newTestRepo(t)
+	writeFile(t, dir, "a.txt", "a\n")
+	run("add", ".")
+	run("commit", "-qm", "one")
+	old := lastCommitsTimeout
+	lastCommitsTimeout = time.Nanosecond
+	t.Cleanup(func() { lastCommitsTimeout = old })
+	got, err := openTest(t, dir).ExplorerLastCommits(bg, []string{"a.txt"})
+	if err != nil || got == nil {
+		t.Errorf("timeout: got %v, %v; want partial results, no error", got, err)
+	}
+}
+
+func TestGitExplorerLastCommitsQuotedName(t *testing.T) {
+	dir, run := newTestRepo(t)
+	names := []string{`q"uote.txt`, `back\slash.txt`, "tab\there.txt"}
+	if runtime.GOOS == "windows" {
+		names = []string{"tệp \u00e9.txt", "semi;colon.txt"} // '"', '\\' and tabs are not valid Windows names
+	}
+	for _, nm := range names {
+		writeFile(t, dir, nm, "x")
+	}
+	run("add", ".")
+	run("commit", "-qm", "odd")
+	got, err := openTest(t, dir).ExplorerLastCommits(bg, names)
+	if err != nil || len(got) != len(names) {
+		t.Errorf("got %v, %v", got, err)
 	}
 }

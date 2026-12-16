@@ -7,6 +7,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"sourcehub/internal/apperr"
 	"sourcehub/internal/execx"
@@ -194,14 +195,26 @@ func (r *Repo) ExplorerRemote(ctx context.Context) ([]vcs.ExplorerRemote, error)
 	return res, nil
 }
 
-// lastCommitsArgBudget bounds the path bytes of one `git log` call (Windows
+// lastCommitsArgBudget bounds the path bytes of one git call (Windows
 // command lines are limited to 32 767 characters).
 const lastCommitsArgBudget = 16000
 
+// lastCommitsTimeout bounds one ExplorerLastCommits call; when it runs out
+// the commits found so far are returned (a variable so tests can lower it).
+var lastCommitsTimeout = 20 * time.Second
+
+// onLastCommitRecord, when set (tests only), runs for each commit record a
+// last-commits walk delivers (also after the walk was stopped).
+var onLastCommitRecord func()
+
 // ExplorerLastCommits returns the newest commit reachable from HEAD that
-// touched each path (a folder: anything inside it). One `git log
-// --name-only` walk serves a whole batch of paths; paths without any commit
-// (untracked, ignored) are left out. More than vcs.ExplorerLastCommitsMax
+// touched each path (a folder: anything inside it). Paths that are not in
+// HEAD's tree (untracked, ignored, newly added, deleted) are dropped first
+// (`ls-tree`), so a walk never has to search the whole history for a path it
+// cannot find. One `git log --name-only` walk serves a whole batch of paths
+// and its process is stopped as soon as every path of the batch is resolved.
+// The call is bounded by lastCommitsTimeout: past it, the commits found so
+// far are returned without an error. More than vcs.ExplorerLastCommitsMax
 // paths fail with invalid_request.
 func (r *Repo) ExplorerLastCommits(ctx context.Context, paths []string) (map[string]vcs.Commit, error) {
 	if len(paths) > vcs.ExplorerLastCommitsMax {
@@ -223,75 +236,149 @@ func (r *Repo) ExplorerLastCommits(ctx context.Context, paths []string) (map[str
 	if err != nil || !ok {
 		return res, err
 	}
+	wctx, cancel := context.WithTimeout(ctx, lastCommitsTimeout)
+	defer cancel()
+	err = forBatches(want, func(batch []string) error {
+		inHead, err := r.inHeadTree(wctx, batch)
+		if err != nil || len(inHead) == 0 {
+			return err
+		}
+		return r.lastCommitsBatch(wctx, inHead, want, res)
+	})
+	if err != nil {
+		if ctx.Err() == nil && errors.Is(wctx.Err(), context.DeadlineExceeded) {
+			return res, nil // out of time: what was found so far
+		}
+		return nil, err
+	}
+	return res, nil
+}
+
+// forBatches calls fn with the keys of want in batches whose total length
+// fits on one command line.
+func forBatches(want map[string][]string, fn func([]string) error) error {
 	var batch []string
 	size := 0
-	flush := func() error {
-		if len(batch) == 0 {
-			return nil
-		}
-		err := r.lastCommitsBatch(ctx, batch, want, res)
-		batch, size = batch[:0], 0
-		return err
-	}
 	for c := range want {
-		if size+len(c)+3 > lastCommitsArgBudget {
-			if err := flush(); err != nil {
-				return nil, err
+		if size+len(c)+3 > lastCommitsArgBudget && len(batch) > 0 {
+			if err := fn(batch); err != nil {
+				return err
 			}
+			batch, size = nil, 0
 		}
 		batch = append(batch, c)
 		size += len(c) + 3
 	}
-	if err := flush(); err != nil {
+	if len(batch) > 0 {
+		return fn(batch)
+	}
+	return nil
+}
+
+// inHeadTree returns the paths of batch that are a file or folder of HEAD's
+// tree. `ls-tree` (not recursive) prints the matching entry itself, or for a
+// folder possibly its direct children, so a path is present when an output
+// name equals it or lies under it.
+func (r *Repo) inHeadTree(ctx context.Context, batch []string) ([]string, error) {
+	args := append([]string{"--literal-pathspecs", "ls-tree", "-z", "--name-only", "HEAD", "--"}, batch...)
+	out, err := r.read(ctx, args...)
+	if err != nil {
 		return nil, err
+	}
+	found := map[string]bool{}
+	for _, name := range splitNul(out) {
+		for p := name; p != ""; p = parentOf(p) {
+			found[p] = true
+		}
+	}
+	var res []string
+	for _, c := range batch {
+		if found[c] {
+			res = append(res, c)
+		}
 	}
 	return res, nil
 }
 
 const lastCommitFormat = "--format=%x1e%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%s"
 
+// lastCommitsBatch walks `git log --name-only HEAD -- batch`, streaming its
+// output, and kills the process once every path of batch has its commit.
+// Without -z, git prints one name per line and C-quotes names holding
+// control characters, quotes or backslashes (core.quotepath=false keeps
+// other non-ASCII bytes as they are).
 func (r *Repo) lastCommitsBatch(ctx context.Context, batch []string, want map[string][]string, res map[string]vcs.Commit) error {
-	args := append([]string{"--literal-pathspecs", "log", "-z", lastCommitFormat, "--name-only",
-		"--no-renames", "--no-show-signature", "HEAD", "--"}, batch...)
-	out, err := r.read(ctx, args...)
-	if err != nil {
-		return err
-	}
-	left := map[string]bool{}
+	left := make(map[string]bool, len(batch))
 	for _, c := range batch {
 		left[c] = true
 	}
-	for _, rec := range bytes.Split(out, []byte{0x1e}) {
-		if len(left) == 0 {
-			break
+	sctx, stop := context.WithCancel(ctx)
+	defer stop()
+	var cur *vcs.Commit
+	var perr error
+	onLine := func(line string) {
+		if line[0] == 0x1e && onLastCommitRecord != nil {
+			onLastCommitRecord()
 		}
-		head, names, _ := bytes.Cut(rec, []byte{0})
-		if len(head) == 0 {
-			continue
+		if len(left) == 0 || perr != nil {
+			return
 		}
-		f := strings.SplitN(string(head), "\x1f", 7)
-		if len(f) != 7 {
-			return apperr.New("log_parse", "fields", len(f))
+		if line[0] == 0x1e {
+			c, err := parseLastCommitHeader(line[1:])
+			if err != nil {
+				perr = err
+				stop()
+				return
+			}
+			cur = &c
+			return
 		}
-		t, err := strconv.ParseInt(f[5], 10, 64)
-		if err != nil {
-			return apperr.New("log_bad_time", "value", f[5])
+		if cur == nil {
+			return
 		}
-		commit := vcs.Commit{Hash: f[0], ShortHash: f[1], Parents: splitLogList(f[2], " "),
-			Author: f[3], Email: f[4], Time: t, Subject: f[6], Refs: []string{}}
-		for _, name := range bytes.Split(names, []byte{0}) {
-			n := strings.TrimLeft(string(name), "\n")
-			for p := n; p != ""; p = parentOf(p) {
-				if left[p] {
-					delete(left, p)
-					for _, k := range want[p] {
-						res[k] = commit
-					}
+		name := line
+		if strings.HasPrefix(name, "\"") {
+			if u, err := strconv.Unquote(name); err == nil {
+				name = u
+			}
+		}
+		for p := name; p != ""; p = parentOf(p) {
+			if left[p] {
+				delete(left, p)
+				for _, k := range want[p] {
+					res[k] = *cur
 				}
 			}
 		}
+		if len(left) == 0 {
+			stop() // every path resolved: no need to walk older history
+		}
 	}
-	return nil
+	args := append([]string{"--literal-pathspecs", "log", lastCommitFormat, "--name-only",
+		"--no-renames", "--no-show-signature", "HEAD", "--"}, batch...)
+	rr := r.runner
+	rr.Env = append(append([]string{}, rr.Env...), "GIT_OPTIONAL_LOCKS=0")
+	err := rr.StreamStdout(sctx, r.root, onLine, withBase(args)...)
+	if perr != nil {
+		return perr
+	}
+	if err != nil && ctx.Err() == nil && sctx.Err() != nil {
+		return nil // stopped on purpose
+	}
+	return err
+}
+
+func parseLastCommitHeader(head string) (vcs.Commit, error) {
+	f := strings.SplitN(head, "\x1f", 7)
+	if len(f) != 7 {
+		return vcs.Commit{}, apperr.New("log_parse", "fields", len(f))
+	}
+	t, err := strconv.ParseInt(f[5], 10, 64)
+	if err != nil {
+		return vcs.Commit{}, apperr.New("log_bad_time", "value", f[5])
+	}
+	return vcs.Commit{Hash: f[0], ShortHash: f[1], Parents: splitLogList(f[2], " "),
+		Author: f[3], Email: f[4], Time: t, Subject: f[6], Refs: []string{}}, nil
 }
 
 func cleanExplorerPath(p string) string {

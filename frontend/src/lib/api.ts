@@ -28,6 +28,7 @@ export type FileLock = vcs.FileLock
 export type ConflictSides = vcs.ConflictSides
 export type BlameLine = vcs.BlameLine
 export type RemoteEntry = vcs.RemoteEntry
+export type ConsoleLine = app.ConsoleLine
 export type RevGraph = vcs.RevGraph
 export type RevisionInfo = vcs.RevisionInfo
 export type ConflictSide = 'ours' | 'theirs'
@@ -52,6 +53,8 @@ export interface EventPayloads {
   'repo:changed': RepoChanged
   'watch:error': WatchError
   'settings:error': SettingsError
+  /** Console lines since the last event (batched ≤ every 50 ms; may carry thousands). */
+  'console:lines': ConsoleLine[]
 }
 export type EventName = keyof EventPayloads
 
@@ -220,6 +223,9 @@ export const api = {
   githubRepos: (refresh: boolean) => App.GitHubRepos(refresh),
   setGitHubSSH: (ssh: boolean) => App.SetGitHubSSH(ssh),
   openURL: (url: string) => BrowserOpenURL(url),
+  // Console: the app-wide ring of command lines (redacted by the backend).
+  consoleHistory: () => App.ConsoleHistory(),
+  consoleClear: () => App.ConsoleClear(),
 }
 
 export function onEvent<N extends EventName>(name: N, cb: (p: EventPayloads[N]) => void): () => void {

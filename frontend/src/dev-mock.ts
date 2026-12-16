@@ -13,6 +13,7 @@
 // ?mergeconflict (the SourceHub tab starts with a merge stopped on conflicts),
 // ?blamefiles (the SourceHub tab lists a .png and a latin1.txt row), ?bigblame (Blame of any .ts file returns 6,000 lines). Blame of *.png / latin1.txt / new tracked files fails like the backend (binary / not UTF-8 / untracked).
 // ?gitextras: the SourceHub repo has two submodules (one not initialised), a linked worktree and Git LFS with a tracked pattern, and origin has a separate push URL; without it there are none (the sidebar shows no such sections). ?lfsmissing: git-lfs is not installed. ?wtdirty: removing the linked worktree first fails with worktree_dirty. Calls are logged in window.__mock.extraCalls.
+// ?consoleflood: the SVN repo's Update streams 20 000 console lines (instead of ~45) in 50 ms batches, like the backend.
 // ?browserfail (SVNList of /trunk/docs fails with a network error until window.__mock.browserOk is set), ?graphfail (SVNRevisionGraph fails once).
 // Errors follow the backend contract: known errors are JSON {"code","params","detail"} (internal/apperr).
 import { mockDiffs } from './dev-mock-data'
@@ -172,9 +173,11 @@ function startOp(repoId: string, kind: 'fetch' | 'pull' | 'push' | 'update' | 's
   running.set(repoId, { opId, kind })
   if (repoId === SVN_ID && kind === 'pull' && !q.has('nosvnauth') && !svnAuthed) {
     const url = 'https://svn.example.com/legacy/trunk'
+    consoleProc(repoId, 'svn update --non-interactive', 'write', true, [], { ms: 350, code: 1 })
     setTimeout(() => finishOp(repoId, kind, opId, appErr('svn_auth_required', { url }, `svn: E170013: Unable to connect to a repository at URL '${url}'`)), 400)
     return delay(opId)
   }
+  consoleForOp(repoId, kind, q.has('opfail'))
   const lines = ['Enumerating objects: 12, done.', 'Counting objects: 100% (12/12), done.', 'Receiving objects: 100% (8/8), done.']
   const timers = lines.map((line, i) => setTimeout(() => emit('op:progress', { opId, repoId, line }), 300 * (i + 1)))
   timers.push(setTimeout(() => finishOp(repoId, kind, opId, q.has('opfail') ? appErr(kind === 'pull' ? 'no_upstream' : 'no_remote') : ''), 1200))
@@ -190,6 +193,47 @@ function finishOp(repoId: string, kind: string, opId: string, error: string) {
   if (!error && (kind === 'pull' || kind === 'update') && statuses[repoId] && repos[repoId]?.kind === 'svn') statuses[repoId].behind = 0
   emit('op:done', { opId, repoId, kind, error })
   changed(repoId, true)
+}
+// Console (console:lines + ConsoleHistory/ConsoleClear): the backend's ring of command lines, faked.
+// Lines are emitted in batches at most every 50 ms like the backend (one batch may carry thousands).
+const consoleRing: any[] = []
+let conSeq = 0
+let conProc = 0
+function consoleEmit(lines: any[]) {
+  consoleRing.push(...lines)
+  if (consoleRing.length > 5000) consoleRing.splice(0, consoleRing.length - 5000)
+  emit('console:lines', lines)
+}
+function consoleProc(repoId: string, text: string, cls: 'write' | 'network' | 'read', user: boolean, out: string[], o: { ms?: number; code?: number } = {}) {
+  const proc = ++conProc
+  const ms = o.ms ?? 0
+  const line = (kind: string, t = '', extra: object = {}) => ({ seq: ++conSeq, proc, repoId, kind, text: t, class: cls, user, code: 0, millis: 0, time: Date.now(), ...extra })
+  consoleEmit([line('cmd', text)])
+  const batches = Math.max(1, Math.floor(ms / 50))
+  const per = Math.ceil(out.length / batches)
+  for (let b = 0; b < batches && b * per < out.length; b++) {
+    const chunk = out.slice(b * per, (b + 1) * per)
+    setTimeout(() => consoleEmit(chunk.map((t) => line('out', t))), ms ? 50 * (b + 1) : 0)
+  }
+  setTimeout(() => consoleEmit([line('exit', '', { code: o.code ?? 0, millis: ms })]), ms + 50)
+}
+function svnUpdateLines(): string[] {
+  const n = q.has('consoleflood') ? 20000 : 44
+  const codes = ['U', 'A', 'D', 'C', 'G', 'U', 'U', 'A']
+  const out = ["Updating '.':"]
+  for (let i = 0; i < n; i++) out.push(i === 1 ? 'A    docs/thư mục/tệp mới.txt' : `${codes[i % codes.length]}    src/module${i % 7}/file${String(i).padStart(5, '0')}.c`)
+  out.push('Updated to revision 1289.')
+  return out
+}
+function consoleForOp(repoId: string, kind: string, failed: boolean) {
+  if (repos[repoId]?.kind === 'svn') {
+    const cmd = kind === 'pull' || kind === 'update' ? 'svn update --non-interactive' : `svn ${kind} --non-interactive`
+    consoleProc(repoId, cmd, 'write', true, svnUpdateLines(), { ms: 1000, code: failed ? 1 : 0 })
+    return
+  }
+  const progress = ['Enumerating objects: 12, done.', 'Counting objects: 100% (12/12), done.', 'Receiving objects: 100% (8/8), done.']
+  const extra = kind === 'pull' ? ['Updating b1b3e2a..c4d5e6f', 'Fast-forward', ' src/b.ts | 4 ++--', ' create mode 100644 src/a.ts', ' 2 files changed, 3 insertions(+), 1 deletion(-)'] : []
+  consoleProc(repoId, `git ${kind} origin`, kind === 'fetch' || kind === 'push' ? 'network' : 'write', true, [...progress, ...extra], { ms: 900, code: failed ? 1 : 0 })
 }
 let svnAuthed = false
 const watchErrors: Record<string, string> = {}
@@ -305,7 +349,17 @@ const App = {
   SetLanguage: (l: string) => { language = l; return delay(undefined) },
   OpenInExplorer: (id: string) => { console.info('[mock] explorer', id); return delay(undefined) },
   OpenInTerminal: (id: string) => { console.info('[mock] terminal', id); return delay(undefined) },
-  Status: (id: string) => (statuses[id] ? delay(clone(statuses[id])) : reject('repo_not_open')),
+  Status: (id: string) => {
+    if (!statuses[id]) return reject('repo_not_open')
+    // A background read: only its command and exit line reach the console (like the backend).
+    consoleProc(id, repos[id].kind === 'svn' ? 'svn status --xml' : 'git status --porcelain=v2 -z', 'read', false, [])
+    return delay(clone(statuses[id]))
+  },
+  ConsoleHistory: () => delay(clone(consoleRing)),
+  ConsoleClear: () => {
+    consoleRing.length = 0
+    return delay(undefined)
+  },
   StashList: (id: string) => (repos[id]?.kind === 'git' ? delay(clone(stashes[id] ?? [])) : reject('unsupported')),
   StashSave: (id: string, message: string) => {
     if (repos[id]?.kind !== 'git') return reject('unsupported')

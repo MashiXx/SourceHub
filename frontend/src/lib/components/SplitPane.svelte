@@ -9,6 +9,7 @@
     initial,
     min = 120,
     label,
+    solo = false,
     a,
     b,
   }: {
@@ -20,6 +21,8 @@
     min?: number
     /** Accessible name of the separator; defaults to the `split.<name>` translation. */
     label?: string
+    /** Only the first pane, filling the box (the second pane and separator are not rendered); `a` stays mounted when this toggles. */
+    solo?: boolean
     a: Snippet
     b: Snippet
   } = $props()
@@ -78,9 +81,10 @@
 </script>
 
 <div bind:this={box} class="flex h-full w-full min-h-0 min-w-0 {direction === 'h' ? 'flex-row' : 'flex-col'}">
-  <div class="min-h-0 min-w-0 shrink-0 overflow-hidden" style="{direction === 'h' ? 'width' : 'height'}: {size}px">
+  <div class="min-h-0 min-w-0 overflow-hidden {solo ? 'flex-1' : 'shrink-0'}" style={solo ? '' : `${direction === 'h' ? 'width' : 'height'}: ${size}px`}>
     {@render a()}
   </div>
+  {#if !solo}
   <!-- A focusable separator is an interactive widget (WAI-ARIA window splitter); the linter treats it as static. -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div
@@ -104,6 +108,7 @@
   <div class="min-h-0 min-w-0 flex-1 overflow-hidden">
     {@render b()}
   </div>
+  {/if}
 </div>
 
 <style>

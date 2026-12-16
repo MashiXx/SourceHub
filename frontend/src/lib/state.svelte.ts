@@ -25,6 +25,8 @@ export type View = 'changes' | 'history' | 'stash' | 'merge' | 'fileHistory' | '
 
 export type OpState = TrackedOp
 
+const CONSOLE_KEY = 'sh.consoleOpen'
+
 export const ui = $state<{
   tabs: RepoInfo[]
   activeId: string | null
@@ -50,6 +52,8 @@ export const ui = $state<{
   refsVersion: Record<string, number>
   git: GitInfo | null
   theme: 'system' | 'dark' | 'light'
+  /** Console panel shown (View › Console, Ctrl+Shift+Y); persisted like the zoom. */
+  consoleOpen: boolean
 }>({
   tabs: [],
   activeId: null,
@@ -66,7 +70,25 @@ export const ui = $state<{
   refsVersion: {},
   git: null,
   theme: 'system',
+  consoleOpen: storedFlag(CONSOLE_KEY),
 })
+
+function storedFlag(key: string): boolean {
+  try {
+    return globalThis.localStorage?.getItem(key) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function setConsoleOpen(open: boolean) {
+  ui.consoleOpen = open
+  try {
+    localStorage.setItem(CONSOLE_KEY, open ? '1' : '0')
+  } catch {
+    /* storage unavailable */
+  }
+}
 
 export function activeRepo(): RepoInfo | undefined {
   return ui.tabs.find((t) => t.id === ui.activeId)

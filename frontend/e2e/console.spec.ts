@@ -1,0 +1,128 @@
+// Console panel (View › Console, Ctrl+Shift+Y): live command output from console:lines events
+// (dev-mock fakes the backend's batches), filters, Clear, and a 20 000-line flood.
+import { expect, test, type Page } from '@playwright/test'
+import { open } from './helpers'
+
+// Every mounted repo tab hosts a panel (until the dock layout); only the active tab's is shown.
+const consolePanel = (page: Page) => page.locator('[role="tabpanel"]:not([hidden]) [data-console]')
+
+async function openSvnWithConsole(page: Page, query = 'nosvnauth') {
+  await open(page, query)
+  await page.getByRole('tab', { name: /legacy-svn/ }).click()
+  await page.keyboard.press('Control+Shift+Y')
+  await expect(consolePanel(page)).toBeVisible()
+}
+
+async function runUpdate(page: Page) {
+  await page.getByRole('button', { name: /Update/ }).first().click()
+}
+
+test.describe('console', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => localStorage.removeItem('sh.consoleOpen'))
+  })
+
+  test('Ctrl+Shift+Y opens console', async ({ page }) => {
+    await open(page)
+    await expect(consolePanel(page)).toHaveCount(0)
+    await page.keyboard.press('Control+Shift+Y')
+    await expect(consolePanel(page)).toBeVisible()
+    await expect(consolePanel(page).getByRole('toolbar')).toBeVisible()
+    await expect(consolePanel(page).locator('[data-console-empty]')).toBeVisible()
+    await page.keyboard.press('Control+Shift+Y')
+    await expect(consolePanel(page)).toHaveCount(0)
+  })
+
+  test('svn update streams file lines and ends with ✓', async ({ page }) => {
+    await openSvnWithConsole(page)
+    await runUpdate(page)
+    const panel = consolePanel(page)
+    await expect(panel.locator('[data-kind="cmd"]', { hasText: 'svn update' })).toBeVisible()
+    // Lines arrive while the command runs (before its exit line).
+    await expect(panel.locator('button[data-code]').first()).toBeVisible()
+    await expect(panel.locator('[data-kind="exit"]')).toHaveCount(0)
+    const exit = panel.locator('[data-kind="exit"][data-code="0"]')
+    await expect(exit).toBeVisible({ timeout: 5000 })
+    await expect(exit).toContainText('✓')
+    await expect(exit).toContainText(/Done in/)
+    // Follow is on: the last output line is in view next to the exit line.
+    await expect(panel.getByText('Updated to revision 1289.')).toBeVisible()
+    // File rows are coloured by their status code.
+    await panel.getByRole('searchbox', { name: 'Search the console' }).fill('file00003.c')
+    const conflict = panel.locator('button[data-code="C"]')
+    await expect(conflict).toHaveCount(1)
+    await expect(conflict).toHaveClass(/text-conflict/)
+    // Screen readers get one announcement for the finished command.
+    await expect(panel.getByRole('log')).toHaveText(/svn update --non-interactive: done in/)
+  })
+
+  test('clicking clear empties', async ({ page }) => {
+    await openSvnWithConsole(page)
+    await runUpdate(page)
+    const panel = consolePanel(page)
+    await expect(panel.locator('[data-kind="exit"]')).toBeVisible({ timeout: 5000 })
+    await panel.getByRole('button', { name: 'Clear' }).click()
+    await expect(panel.locator('[data-kind]')).toHaveCount(0)
+    await expect(panel.locator('[data-console-empty]')).toBeVisible()
+    // The backend ring was cleared too: reopening the panel loads nothing back.
+    await page.keyboard.press('Control+Shift+Y')
+    await page.keyboard.press('Control+Shift+Y')
+    await expect(panel.locator('[data-console-empty]')).toBeVisible()
+  })
+
+  test('background toggle reveals status commands', async ({ page }) => {
+    await openSvnWithConsole(page)
+    const panel = consolePanel(page)
+    const background = panel.getByRole('button', { name: 'Background commands' })
+    await expect(background).toHaveAttribute('aria-pressed', 'false')
+    await expect(panel.locator('[data-kind="cmd"]', { hasText: 'svn status' })).toHaveCount(0)
+    await background.click()
+    await expect(background).toHaveAttribute('aria-pressed', 'true')
+    await expect(panel.locator('[data-kind="cmd"]', { hasText: 'svn status' }).first()).toBeVisible()
+    // Scope "This repo" hides the other tabs' git status; "All" shows them.
+    await expect(panel.locator('[data-kind="cmd"]', { hasText: 'git status' })).toHaveCount(0)
+    await panel.getByRole('button', { name: 'All', exact: true }).click()
+    await expect(panel.locator('[data-kind="cmd"]', { hasText: 'git status' }).first()).toBeVisible()
+  })
+
+  test('console streams 20k lines', async ({ page }) => {
+    await openSvnWithConsole(page, 'nosvnauth&consoleflood')
+    await runUpdate(page)
+    const panel = consolePanel(page)
+    await expect(panel.locator('[data-kind="exit"][data-code="0"]')).toBeVisible({ timeout: 15_000 })
+    await expect(panel.getByText('Updated to revision 1289.')).toBeVisible()
+    // The UI stays responsive: a toolbar click is handled within a second.
+    const follow = panel.getByRole('button', { name: 'Follow' })
+    const t0 = Date.now()
+    await follow.click()
+    await expect(follow).toHaveAttribute('aria-pressed', 'false')
+    expect(Date.now() - t0).toBeLessThan(1000)
+  })
+
+  test('console stays responsive while 20k lines stream in', async ({ page }) => {
+    await openSvnWithConsole(page, 'nosvnauth&consoleflood')
+    await runUpdate(page)
+    const panel = consolePanel(page)
+    await expect(panel.locator('button[data-code]').first()).toBeVisible()
+    const background = panel.getByRole('button', { name: 'Background commands' })
+    const t0 = Date.now()
+    await background.click()
+    await expect(background).toHaveAttribute('aria-pressed', 'true')
+    expect(Date.now() - t0).toBeLessThan(1000)
+    // Background status commands are shown now, so look for the update's own last line.
+    await expect(panel.getByText('Updated to revision 1289.')).toBeVisible({ timeout: 15_000 })
+  })
+
+  test('shortcut blocked while a dialog is open', async ({ page }) => {
+    await open(page)
+    await page.keyboard.press('Control+Shift+P')
+    const palette = page.getByRole('dialog')
+    await expect(palette).toBeVisible()
+    await page.keyboard.press('Control+Shift+Y')
+    await expect(consolePanel(page)).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(palette).toBeHidden()
+    await page.keyboard.press('Control+Shift+Y')
+    await expect(consolePanel(page)).toBeVisible()
+  })
+})

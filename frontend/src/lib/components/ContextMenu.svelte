@@ -93,7 +93,7 @@
   oncontextmenu={(e) => e.preventDefault()}
   use:popupMenu={{ trigger: opener, onclose }}
 >
-  {#each items as item (item.label)}
+  {#each items as item, i (i)}
     {#if item.separator}<div class="my-1 h-px bg-line" role="separator"></div>{/if}
     <button
       type="button"

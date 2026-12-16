@@ -61,7 +61,8 @@ func TestCloneRecursiveSubmodules(t *testing.T) {
 	run("-c", "protocol.file.allow=always", "submodule", "add", "-q", filepath.ToSlash(sub), "lib")
 	run("commit", "-q", "-m", "add sub")
 	runner := NewRunner("git")
-	runner.Env = append(runner.Env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=protocol.file.allow", "GIT_CONFIG_VALUE_0=always")
+	fileProtocolOverride = "always" // fixture only: let the clone fetch the local file:// submodule
+	t.Cleanup(func() { fileProtocolOverride = "" })
 	dst := filepath.Join(t.TempDir(), "rec")
 	if err := Clone(context.Background(), runner, src, dst, true, nil); err != nil {
 		t.Fatal(err)
@@ -348,5 +349,50 @@ func TestInitInsideExistingRepoIsAllowed(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(inner, ".git")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A malicious .gitmodules must not make a recursive clone copy a local path
+// (CVE-2022-39253 class): file: is refused for submodules, including when the
+// user's environment sets GIT_ALLOW_PROTOCOL.
+func TestCloneRecursiveRefusesFileSubmodules(t *testing.T) {
+	sub := seededSource(t)
+	src, run := newTestRepo(t)
+	run("-c", "protocol.file.allow=always", "submodule", "add", "-q", filepath.ToSlash(sub), "lib")
+	run("commit", "-q", "-m", "add sub")
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file:https:http:ssh:git")
+	dst := filepath.Join(t.TempDir(), "rec")
+	_ = Clone(context.Background(), NewRunner("git"), src, dst, true, nil) // may fail or leave lib empty
+	if _, err := os.Stat(filepath.Join(dst, "lib", "a.txt")); err == nil {
+		t.Fatal("recursive clone populated a file:// submodule")
+	}
+	// The top-level local-path clone itself still works.
+	ok := filepath.Join(t.TempDir(), "plain")
+	if err := Clone(context.Background(), NewRunner("git"), src, ok, false, nil); err != nil {
+		t.Fatalf("top-level local clone: %v", err)
+	}
+}
+
+func TestProtocolArgsRefuseExt(t *testing.T) {
+	for _, allowFile := range []bool{true, false} {
+		j := strings.Join(protocolArgs(allowFile), " ")
+		if !strings.Contains(j, "protocol.allow=never") || !strings.Contains(j, "protocol.ext.allow=never") || strings.Contains(j, "ext.allow=always") {
+			t.Fatalf("args %q", j)
+		}
+		if !allowFile && !strings.Contains(j, "protocol.file.allow=never") {
+			t.Fatalf("submodule args must pin file off: %q", j)
+		}
+		if got := strings.Contains(j, "protocol.file.allow=user"); got != allowFile {
+			t.Fatalf("allowFile=%v args %q", allowFile, j)
+		}
+	}
+}
+
+func TestRedactErrInRemoteAndWorktreeFallback(t *testing.T) {
+	raw := &execx.CmdError{Args: []string{"remote"}, ExitCode: 1, Stderr: "fatal: unable to access 'https://bob:s3cret@example.com/x.git/': boom"}
+	for _, err := range []error{mapRemoteErr(raw, "o"), mapWorktreeErr(raw, "b", "/p")} {
+		if err == nil || strings.Contains(err.Error(), "s3cret") || !strings.Contains(err.Error(), "example.com") {
+			t.Fatalf("err = %v", err)
+		}
 	}
 }

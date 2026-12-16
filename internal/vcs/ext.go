@@ -291,7 +291,7 @@ type SubmoduleManager interface {
 	// SubmoduleUpdate runs `git submodule update --recursive` for paths ("" /
 	// empty = all), with --init when init is set. Paths must be listed
 	// submodules (submodule_unknown otherwise). Only network transports of the
-	// clone allowlist minus file:// are permitted (see git.submoduleProtocols).
+	// clone allowlist minus file:// are permitted (see git.submoduleAllowFile).
 	SubmoduleUpdate(ctx context.Context, paths []string, init bool, progress func(string)) error
 }
 

@@ -382,7 +382,7 @@ export const commands: Command[] = [
   { id: 'repo.worktreeAdd', group: 'repo', labelKey: 'cmd.repo.worktreeAdd', enabled: () => hasRepo() && noMutation() && caps().worktrees, run: withRepo((r) => openExtrasDialog({ repoId: r.id, mode: 'worktreeAdd' })) },
   { id: 'repo.remoteAdd', group: 'repo', labelKey: 'cmd.repo.remoteAdd', enabled: () => hasRepo() && noMutation() && caps().remotes, run: withRepo((r) => openExtrasDialog({ repoId: r.id, mode: 'remoteAdd' })) },
   { id: 'repo.lfsTrack', group: 'repo', labelKey: 'cmd.repo.lfsTrack', enabled: () => hasRepo() && noMutation() && caps().lfs && lfsAvailable(repoId()!), run: withRepo((r) => openExtrasDialog({ repoId: r.id, mode: 'lfsTrack' })) },
-  { id: 'repo.lfsPull', group: 'repo', labelKey: 'cmd.repo.lfsPull', enabled: () => idle() && noMutation() && caps().lfs && lfsAvailable(repoId()!), run: withRepo((r) => lfsPull(r)) },
+  { id: 'repo.lfsPull', group: 'repo', labelKey: 'cmd.repo.lfsPull', enabled: () => idle() && noMutation() && noOperation() && caps().lfs && lfsAvailable(repoId()!), run: withRepo((r) => lfsPull(r)) },
   {
     id: 'repo.interactiveRebase', group: 'repo', labelKey: 'cmd.repo.interactiveRebase',
     enabled: () => { const id = repoId(); const c = id ? historySelection[id] : null; return hasRepo() && idle() && noMutation() && noOperation() && caps().interactiveRebase && !!c && c.parents.length > 0 },

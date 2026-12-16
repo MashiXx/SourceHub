@@ -24,6 +24,9 @@ const tailLines = 20
 type Runner struct {
 	Bin string
 	Env []string
+	// Unset lists environment variable names removed from the inherited
+	// environment before Env is applied (e.g. a user's GIT_ALLOW_PROTOCOL).
+	Unset []string
 }
 
 // CmdError is returned when the process exits non-zero.
@@ -71,7 +74,24 @@ func ctxError(err error) error {
 func (r Runner) command(ctx context.Context, dir string, args []string) (*exec.Cmd, *procTree) {
 	cmd := exec.CommandContext(ctx, r.Bin, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), r.Env...)
+	env := os.Environ()
+	if len(r.Unset) > 0 {
+		kept := env[:0:0]
+		for _, kv := range env {
+			drop := false
+			for _, n := range r.Unset {
+				if len(kv) > len(n) && kv[len(n)] == '=' && strings.EqualFold(kv[:len(n)], n) {
+					drop = true
+					break
+				}
+			}
+			if !drop {
+				kept = append(kept, kv)
+			}
+		}
+		env = kept
+	}
+	cmd.Env = append(env, r.Env...)
 	return cmd, newProcTree(cmd)
 }
 

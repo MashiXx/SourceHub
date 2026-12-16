@@ -106,6 +106,8 @@ type Capabilities struct {
 	Locks       bool `json:"locks"`
 	Changelists bool `json:"changelists"`
 	Properties  bool `json:"properties"`
+	// RepoBrowser: RepoBrowser (repository browser, revision graph).
+	RepoBrowser bool `json:"repoBrowser"`
 }
 
 // Resolver marks conflicted paths as resolved (SVN: keep the working file).

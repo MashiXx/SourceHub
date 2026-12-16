@@ -2,7 +2,7 @@
   import { dialogT, fadeT } from '../motion'
   // File › Checkout SVN… : URL + target folder (+ optional credentials). The backend checks
   // out synchronously and opens the repo; we then register it as a tab like OpenRepo results.
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import { FolderOpen, LoaderCircle, TriangleAlert } from '@lucide/svelte'
   import { api, errText, type GitInfo } from '../api'
   import { addTab } from '../state.svelte'
@@ -12,10 +12,10 @@
   import { checkoutTarget } from '../vcs-ui'
   import { svnStdinPassword } from '../auth-retry'
 
-  let { onclose }: { onclose: () => void } = $props()
+  let { onclose, initialUrl = '' }: { onclose: () => void; initialUrl?: string } = $props()
 
   let svn = $state<GitInfo | null>(null)
-  let url = $state('')
+  let url = $state(untrack(() => initialUrl))
   let dir = $state('')
   let user = $state('')
   let pass = $state('')

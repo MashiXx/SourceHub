@@ -53,7 +53,8 @@ export interface Command {
 export const host = {
   showShortcuts: () => {},
   showAbout: () => {},
-  showCheckout: () => {},
+  /** Opens the SVN checkout dialog, optionally with the URL filled in. */
+  showCheckout: (_url?: string) => {},
   showClone: (_source?: string) => {},
   showGitHubAccount: () => {},
   showActivity: () => {},
@@ -324,6 +325,8 @@ export const commands: Command[] = [
 
   // View
   { id: 'view.changes', group: 'view', labelKey: 'cmd.view.changes', shortcut: 'Ctrl+1', radio: true, enabled: hasRepo, checked: () => !!repoId() && (ui.view[repoId()!] ?? 'changes') === 'changes', run: () => { const id = repoId(); if (id) ui.view[id] = 'changes' } },
+  { id: 'view.repoBrowser', group: 'view', labelKey: 'cmd.view.repoBrowser', radio: true, enabled: () => hasRepo() && caps().repoBrowser, checked: () => !!repoId() && ui.view[repoId()!] === 'repoBrowser', run: () => { const id = repoId(); if (id) ui.view[id] = 'repoBrowser' } },
+  { id: 'view.revGraph', group: 'view', labelKey: 'cmd.view.revGraph', radio: true, enabled: () => hasRepo() && caps().repoBrowser, checked: () => !!repoId() && ui.view[repoId()!] === 'revGraph', run: () => { const id = repoId(); if (id) ui.view[id] = 'revGraph' } },
   { id: 'view.history', group: 'view', labelKey: 'cmd.view.history', shortcut: 'Ctrl+2', radio: true, enabled: hasRepo, checked: () => !!repoId() && ui.view[repoId()!] === 'history', run: () => { const id = repoId(); if (id) ui.view[id] = 'history' } },
   ...(['system', 'dark', 'light'] as const).map((th): Command => ({
     id: `view.theme.${th}`, group: 'view', labelKey: `cmd.view.theme.${th}`, radio: true, checked: () => ui.theme === th, run: () => setThemeCmd(th),
@@ -470,7 +473,7 @@ export const menus: MenuDef[] = [
   {
     id: 'view', labelKey: 'menu.view', accessKey: 'v',
     items: () => [
-      c('view.changes'), c('view.history'), sep,
+      c('view.changes'), c('view.history'), c('view.repoBrowser'), c('view.revGraph'), sep,
       { kind: 'sub', labelKey: 'menu.view.theme', items: () => [c('view.theme.system'), c('view.theme.dark'), c('view.theme.light')] },
       { kind: 'sub', labelKey: 'menu.view.language', items: () => [c('view.lang.vi'), c('view.lang.en')] },
       { kind: 'sub', labelKey: 'menu.view.diff', items: () => [c('view.diff.split'), c('view.diff.unified')] },

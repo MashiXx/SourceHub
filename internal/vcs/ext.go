@@ -269,3 +269,71 @@ type PropertyEditor interface {
 	SetProperty(ctx context.Context, path, name, value string) error
 	DeleteProperty(ctx context.Context, path, name string) error
 }
+
+// RemoteEntry is one item of a repository folder listing (SVN `svn list`).
+// URL is the entry's full, percent-escaped URL: pass it back to List/Cat as is
+// (the backend appends the revision peg and takes care of "@" in names).
+type RemoteEntry struct {
+	Name   string `json:"name"`
+	Kind   string `json:"kind"` // "file" or "dir"
+	Size   int64  `json:"size"` // files only (0 for folders)
+	Rev    string `json:"rev"`  // revision of the last change
+	Author string `json:"author"`
+	Time   int64  `json:"time"` // unix seconds of the last change
+	Lock   string `json:"lock"` // owner of the repository lock ("" = not locked)
+	URL    string `json:"url"`
+}
+
+// GraphLane is one line of the revision graph: trunk, a branch or a tag.
+// ID is its repository path ("/trunk", "/branches/b1", "/proj/tags/v1").
+type GraphLane struct {
+	ID   string `json:"id"`
+	Kind string `json:"kind"` // "trunk", "branch" or "tag"
+	Name string `json:"name"` // "trunk", "b1", "v1"
+	Base string `json:"base"` // project folder ("" = repository root)
+}
+
+// GraphNode is one point of the revision graph. Kind: "create" (lane started
+// without a copy), "copy" (branch/tag created from From@FromRev), "merge"
+// (svn:mergeinfo gained Revs from lane From), "delete" (lane removed) or
+// "head" (newest revision seen on the lane). Head marks the lane's newest
+// revision on a node of another kind.
+type GraphNode struct {
+	Rev     int64  `json:"rev"`
+	Lane    string `json:"lane"`
+	Kind    string `json:"kind"`
+	Author  string `json:"author"`
+	Time    int64  `json:"time"`
+	Message string `json:"message"` // first line of the log message
+	// From / FromRev: the lane (or, outside any lane, the repository path) a copy or merge
+	// came from, and the revision it was copied at. Revs: merged revisions ("3-4,7").
+	From    string `json:"from"`
+	FromRev int64  `json:"fromRev"`
+	Revs    string `json:"revs"`
+	Head    bool   `json:"head"`
+}
+
+// RevGraph is the graph built from the newest revisions of the repository.
+// Truncated: older revisions exist that were not read (raise the limit).
+type RevGraph struct {
+	Lanes     []GraphLane `json:"lanes"`
+	Nodes     []GraphNode `json:"nodes"`
+	Truncated bool        `json:"truncated"`
+	// Scanned: how many revisions were read; Oldest: the oldest one among them.
+	Scanned int   `json:"scanned"`
+	Oldest  int64 `json:"oldest"`
+}
+
+// RepoBrowser browses the repository itself, without a working copy
+// (Capabilities.RepoBrowser; SVN). rev is "" / "HEAD" or a revision number.
+type RepoBrowser interface {
+	// List lists the folder url at rev: folders first, then files, by name.
+	List(ctx context.Context, url, rev string) ([]RemoteEntry, error)
+	// Cat reads the file url at rev as a FileDiff with New = the content and
+	// Old = "" (Binary / TooLarge / NotUTF8 / image fields as in a diff).
+	// A folder fails with svn_not_file, a missing path with svn_path_not_found.
+	Cat(ctx context.Context, url, rev string) (FileDiff, error)
+	// RevisionGraph builds the branch/tag/merge graph from the newest `limit`
+	// revisions of the whole repository (default 500, at most 5000).
+	RevisionGraph(ctx context.Context, limit int) (RevGraph, error)
+}

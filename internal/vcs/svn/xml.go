@@ -212,6 +212,7 @@ type xLogPath struct {
 	Kind         string `xml:"kind,attr"`
 	CopyFromPath string `xml:"copyfrom-path,attr"`
 	CopyFromRev  int64  `xml:"copyfrom-rev,attr"`
+	PropMods     string `xml:"prop-mods,attr"`
 	Path         string `xml:",chardata"`
 }
 
@@ -257,8 +258,13 @@ type xListEntry struct {
 	Name   string `xml:"name"`
 	Size   string `xml:"size"`
 	Commit struct {
-		Revision int64 `xml:"revision,attr"`
+		Revision int64  `xml:"revision,attr"`
+		Author   string `xml:"author"`
+		Date     string `xml:"date"`
 	} `xml:"commit"`
+	Lock struct {
+		Owner string `xml:"owner"`
+	} `xml:"lock"`
 }
 
 func parseList(out []byte) ([]xListEntry, error) {

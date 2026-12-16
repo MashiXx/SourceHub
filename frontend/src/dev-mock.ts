@@ -11,13 +11,14 @@
 // ?linechanged (StageLines/DiscardLines fail with content_changed), ?notutf8 (every FileDiff is flagged not UTF-8), ?dirtycheckout (CheckoutBranch fails with checkout_would_overwrite), ?corruptsettings (startup notice: settings moved to a backup), ?commitneedschildren (SVN commit needs unmarked rows),
 // ?mergeconflict (the SourceHub tab starts with a merge stopped on conflicts),
 // ?blamefiles (the SourceHub tab lists a .png and a latin1.txt row), ?bigblame (Blame of any .ts file returns 6,000 lines). Blame of *.png / latin1.txt / new tracked files fails like the backend (binary / not UTF-8 / untracked).
+// ?browserfail (SVNList of /trunk/docs fails with a network error until window.__mock.browserOk is set), ?graphfail (SVNRevisionGraph fails once).
 // Errors follow the backend contract: known errors are JSON {"code","params","detail"} (internal/apperr).
 import { mockDiffs } from './dev-mock-data'
 
 const q = new URLSearchParams(location.search)
 const now = Math.floor(Date.now() / 1000)
-const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false, lineStaging: true, historyEdit: true, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: false, ignore: true, svnBranch: false, svnMerge: false, locks: false, changelists: false, properties: false }
-const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false, historyEdit: false, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: true, ignore: true, svnBranch: true, svnMerge: true, locks: true, changelists: true, properties: true }
+const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false, lineStaging: true, historyEdit: true, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: false, ignore: true, svnBranch: false, svnMerge: false, locks: false, changelists: false, properties: false, repoBrowser: false }
+const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true, lineStaging: false, historyEdit: false, conflicts3: true, blame: true, fileHistory: true, fileOps: true, updateToRev: true, ignore: true, svnBranch: true, svnMerge: true, locks: true, changelists: true, properties: true, repoBrowser: true }
 const SVN_ID = 'd:/work/legacy-svn'
 
 const repos: Record<string, any> = {
@@ -585,6 +586,56 @@ const App = {
   StartSwitch: (id: string, url: string, rev: string) => {
     mock.svnCalls.push({ kind: 'switch', id, url, rev })
     return startOp(id, 'switch')
+  },
+  // Repository browser (calls recorded in __mock.svnCalls): a small repository below svnRepoUrl.
+  SVNList: (id: string, url: string, rev: string) => {
+    mock.svnCalls.push({ kind: 'list', id, url, rev })
+    const e = (name: string, kind: 'file' | 'dir', parent: string, size = 0, lock = '') => ({ name, kind, size, rev: String(1200 - name.length), author: 'alice', time: now - 3600 * (name.length + 1), lock, url: `${parent}/${encodeURIComponent(name)}` })
+    const R = svnRepoUrl
+    const tree: Record<string, any[]> = {
+      [R]: [e('branches', 'dir', R), e('tags', 'dir', R), e('trunk', 'dir', R), e('README.txt', 'file', R, 120)],
+      [`${R}/trunk`]: [e('docs', 'dir', `${R}/trunk`), e('empty', 'dir', `${R}/trunk`), e('src', 'dir', `${R}/trunk`), e('big.bin', 'file', `${R}/trunk`, 600 << 20), e('data.bin', 'file', `${R}/trunk`, 2048), e('logo.png', 'file', `${R}/trunk`, 900), e('notes txt.txt', 'file', `${R}/trunk`, 40, 'bob')],
+      [`${R}/trunk/src`]: [e('main.c', 'file', `${R}/trunk/src`, 640), e('util.c', 'file', `${R}/trunk/src`, 300)],
+      [`${R}/trunk/docs`]: [e('guide.md', 'file', `${R}/trunk/docs`, 200)],
+      [`${R}/trunk/empty`]: [],
+      [`${R}/branches`]: [e('feature-x', 'dir', `${R}/branches`), e('release-1.0', 'dir', `${R}/branches`)],
+      [`${R}/tags`]: [e('v1.0', 'dir', `${R}/tags`)],
+    }
+    if (q.has('browserfail') && !(mock as any).browserOk && url === `${R}/trunk/docs`) return Promise.reject('svn: E170013: Unable to connect to a repository at URL')
+    const list = tree[url]
+    if (!list) return reject('svn_path_not_found', { url })
+    return delay(clone(list), 120)
+  },
+  SVNCat: (id: string, url: string, rev: string) => {
+    mock.svnCalls.push({ kind: 'cat', id, url, rev })
+    const name = decodeURIComponent(url.split('/').pop() ?? '')
+    const base = { path: name, old: '', new: '', binary: false, tooLarge: false, notUtf8: false, notRegular: false, oldImage: '', newImage: '', imageKey: '', imageUnchanged: false }
+    if (name === 'big.bin') return delay({ ...base, tooLarge: true })
+    if (name === 'data.bin') return delay({ ...base, binary: true })
+    if (name === 'logo.png') return delay({ ...base, binary: true, newImage: IMG_NEW, imageKey: 'mock-cat' })
+    if (/\/(trunk|branches|tags)\/?$|\/(src|docs|empty)$/.test(url)) return reject('svn_not_file', { url })
+    const d = mockDiffs['internal/app/app.go']
+    return delay({ ...base, new: name.endsWith('.c') ? '#include <stdio.h>\n\nint main(void) {\n  puts("hello");\n  return 0;\n}\n' : `# ${name}\n\nr${rev || 'HEAD'} content of ${name}\n${d ? d.new.split('\n').slice(0, 12).join('\n') : ''}\n` }, 150)
+  },
+  SVNBrowseCancel: (token: string) => { mock.svnCalls.push({ kind: 'cancel', id: '', token }); return delay(undefined, 0) },
+  SVNRevisionGraph: (id: string, limit: number) => {
+    mock.svnCalls.push({ kind: 'graph', id, limit })
+    if (q.has('graphfail') && !(mock as any).graphOk) { (mock as any).graphOk = true; return Promise.reject('svn: E175002: Unable to connect to a repository') }
+    const lane = (laneId: string, kind: string, name: string) => ({ id: laneId, kind, name, base: '' })
+    const n = (rev: number, laneId: string, kind: string, extra: object = {}) => ({ rev, lane: laneId, kind, author: 'alice', time: now - (1300 - rev) * 3600, message: `Change r${rev}`, from: '', fromRev: 0, revs: '', head: false, ...extra })
+    return delay({
+      lanes: [lane('/trunk', 'trunk', 'trunk'), lane('/branches/release-1.0', 'branch', 'release-1.0'), lane('/branches/feature-x', 'branch', 'feature-x'), lane('/tags/v1.0', 'tag', 'v1.0')],
+      nodes: [
+        n(1, '/trunk', 'create'),
+        n(1100, '/branches/release-1.0', 'copy', { from: '/trunk', fromRev: 1099, message: 'Create release branch' }),
+        n(1150, '/branches/feature-x', 'copy', { from: '/trunk', fromRev: 1149, message: 'Start feature x' }),
+        n(1180, '/tags/v1.0', 'copy', { from: '/branches/release-1.0', fromRev: 1170, head: true, message: 'Tag 1.0' }),
+        n(1200, '/branches/release-1.0', 'head', { head: true }),
+        n(1250, '/trunk', 'merge', { from: '/branches/feature-x', revs: '1150-1240', head: true, message: 'Merge feature x' }),
+        n(1240, '/branches/feature-x', 'head', { head: true }),
+      ],
+      truncated: limit < 1000, scanned: Math.min(limit, 1287), oldest: Math.max(1, 1288 - limit),
+    }, 150)
   },
   SVNMergePreview: (id: string, src: string, mode: string, revs: string) => {
     mock.svnCalls.push({ kind: 'preview', id, src, mode, revs })

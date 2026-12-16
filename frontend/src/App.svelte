@@ -46,7 +46,8 @@
 
   host.showShortcuts = () => (modal = 'shortcuts')
   host.showAbout = () => (modal = 'about')
-  host.showCheckout = () => (modal = 'checkout')
+  let checkoutUrl = $state('')
+  host.showCheckout = (url = '') => ((checkoutUrl = url), (modal = 'checkout'))
   let cloneSource = $state('url')
   host.showClone = (source = 'url') => ((cloneSource = source), (modal = 'clone'))
   host.showGitHubAccount = () => (modal = 'github')
@@ -96,7 +97,7 @@
 
 {#if modal === 'shortcuts'}<ShortcutsDialog onclose={() => (modal = null)} />{/if}
 {#if modal === 'about'}<AboutDialog onclose={() => (modal = null)} />{/if}
-{#if modal === 'checkout'}<CheckoutDialog onclose={() => (modal = null)} />{/if}
+{#if modal === 'checkout'}<CheckoutDialog initialUrl={checkoutUrl} onclose={() => (modal = null)} />{/if}
 {#if modal === 'clone'}<CloneDialog initialSource={cloneSource} onclose={() => (modal = null)} />{/if}
 {#if modal === 'github'}<GitHubAccountDialog onclose={() => (modal = null)} />{/if}
 {#if paletteMode}<CommandPalette mode={paletteMode} onclose={() => (paletteMode = null)} />{/if}

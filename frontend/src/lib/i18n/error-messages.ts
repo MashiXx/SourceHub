@@ -6,6 +6,8 @@
 export const errorMessages: { vi: Record<string, string>; en: Record<string, string> } = {
   vi: {
     'err.svn_dest_exists': 'Đích đã tồn tại: {url}',
+    'err.svn_not_file': 'Đây là thư mục, không phải tệp: {url}',
+    'err.svn_path_not_found': 'Không tìm thấy đường dẫn ở revision này: {url}',
     'err.svn_invalid_merge_range': 'Khoảng revision không hợp lệ: {revs}',
     'err.svn_merge_mixed_revision': 'Bản làm việc có nhiều revision khác nhau — hãy cập nhật (Update) rồi thử lại',
     'err.svn_invalid_property': 'Tên thuộc tính không hợp lệ: {name}',
@@ -144,6 +146,8 @@ export const errorMessages: { vi: Record<string, string>; en: Record<string, str
   },
   en: {
     'err.svn_dest_exists': 'The destination already exists: {url}',
+    'err.svn_not_file': 'This is a folder, not a file: {url}',
+    'err.svn_path_not_found': 'The path does not exist at this revision: {url}',
     'err.svn_invalid_merge_range': 'Invalid revision range: {revs}',
     'err.svn_merge_mixed_revision': 'The working copy has mixed revisions — update it and try again',
     'err.svn_invalid_property': 'Invalid property name: {name}',

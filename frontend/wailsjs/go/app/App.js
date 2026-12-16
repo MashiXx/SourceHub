@@ -258,6 +258,14 @@ export function SVNBranchTag(arg1, arg2, arg3, arg4) {
   return window['go']['app']['App']['SVNBranchTag'](arg1, arg2, arg3, arg4);
 }
 
+export function SVNBrowseCancel(arg1) {
+  return window['go']['app']['App']['SVNBrowseCancel'](arg1);
+}
+
+export function SVNCat(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['SVNCat'](arg1, arg2, arg3, arg4);
+}
+
 export function SVNInfo() {
   return window['go']['app']['App']['SVNInfo']();
 }
@@ -266,8 +274,16 @@ export function SVNLayout(arg1) {
   return window['go']['app']['App']['SVNLayout'](arg1);
 }
 
+export function SVNList(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['SVNList'](arg1, arg2, arg3, arg4);
+}
+
 export function SVNMergePreview(arg1, arg2, arg3, arg4) {
   return window['go']['app']['App']['SVNMergePreview'](arg1, arg2, arg3, arg4);
+}
+
+export function SVNRevisionGraph(arg1, arg2, arg3) {
+  return window['go']['app']['App']['SVNRevisionGraph'](arg1, arg2, arg3);
 }
 
 export function SetCredentials(arg1, arg2, arg3, arg4) {

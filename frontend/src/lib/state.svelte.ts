@@ -16,9 +16,11 @@ import { forgetSelection } from './views/changes-store'
 import { forgetStashes } from './stash.svelte'
 import { forgetMergeEditor } from './merge-editor.svelte'
 import { forgetFileViews } from './file-views.svelte'
+import { forgetBrowser } from './repo-browser.svelte'
+import { forgetGraph } from './rev-graph.svelte'
 import { operationOf } from './operation'
 
-export type View = 'changes' | 'history' | 'stash' | 'merge' | 'fileHistory' | 'blame'
+export type View = 'changes' | 'history' | 'stash' | 'merge' | 'fileHistory' | 'blame' | 'repoBrowser' | 'revGraph'
 
 export type OpState = TrackedOp
 
@@ -250,6 +252,8 @@ export function closeTab(id: string) {
   forgetStashes(id)
   forgetMergeEditor(id)
   forgetFileViews(id)
+  forgetBrowser(id)
+  forgetGraph(id)
   statusLoader.forget(id)
   forgetSignIn(id)
   authRetried.delete(id)

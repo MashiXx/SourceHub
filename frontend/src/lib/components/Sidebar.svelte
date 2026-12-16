@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronRight, Cloud, FileDiff, Folder, Archive, GitBranch, History, Tag } from '@lucide/svelte'
+  import { ChevronRight, Cloud, FileDiff, Folder, FolderTree, Archive, GitBranch, GitFork, History, Tag } from '@lucide/svelte'
   import { SvelteSet } from 'svelte/reactivity'
   import { api, errText, type Branch, type RepoInfo, type Stash } from '../api'
   import { ui, type View } from '../state.svelte'
@@ -282,6 +282,16 @@
       <History size={15} class="shrink-0" />
       <span class="truncate">{t('nav.history')}</span>
     </button>
+    {#if caps.repoBrowser}
+      <button class="nav {view === 'repoBrowser' ? 'on' : ''}" onclick={() => setView('repoBrowser')} title={t('nav.browserTip')}>
+        <FolderTree size={15} class="shrink-0" />
+        <span class="truncate">{t('nav.browser')}</span>
+      </button>
+      <button class="nav {view === 'revGraph' ? 'on' : ''}" onclick={() => setView('revGraph')} title={t('nav.graphTip')}>
+        <GitFork size={15} class="shrink-0" />
+        <span class="truncate">{t('nav.graph')}</span>
+      </button>
+    {/if}
   </nav>
 
   <div class="mx-2 h-px bg-line"></div>

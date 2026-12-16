@@ -149,6 +149,9 @@ type App struct {
 	root       context.Context
 	rootCancel context.CancelFunc
 
+	// browse: cancel funcs of running repository-browser reads by token (see browse.go).
+	browse sync.Map
+
 	gitOnce sync.Once
 	gitPath string
 	git     GitInfo

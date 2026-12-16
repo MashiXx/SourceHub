@@ -23,6 +23,8 @@ export type MergeEntry = vcs.MergeEntry
 export type FileLock = vcs.FileLock
 export type ConflictSides = vcs.ConflictSides
 export type BlameLine = vcs.BlameLine
+export type RemoteEntry = vcs.RemoteEntry
+export type RevGraph = vcs.RevGraph
 export type ConflictSide = 'ours' | 'theirs'
 export type ChangeKind =
   | 'modified' | 'added' | 'deleted' | 'renamed' | 'copied' | 'typechange' | 'untracked' | 'conflicted'
@@ -154,6 +156,12 @@ export const api = {
   setProperty: (id: string, path: string, name: string, value: string) => App.SetProperty(id, path, name, value),
   deleteProperty: (id: string, path: string, name: string) => App.DeleteProperty(id, path, name),
   cancelOp: (opId: string) => App.CancelOp(opId),
+  // SVN repository browser and revision graph (caps.repoBrowser). `token` lets svnBrowseCancel stop the read ("" = not cancellable).
+  svnList: (id: string, url: string, rev: string, token = '') => App.SVNList(id, url, rev, token),
+  /** The file at url@rev as a diff with New = its content (binary / tooLarge / image fields as in a diff). */
+  svnCat: (id: string, url: string, rev: string, token = '') => App.SVNCat(id, url, rev, token),
+  svnRevisionGraph: (id: string, limit: number, token = '') => App.SVNRevisionGraph(id, limit, token),
+  svnBrowseCancel: (token: string) => App.SVNBrowseCancel(token),
   // SVN
   svnInfo: () => App.SVNInfo(),
   resolve: (id: string, paths: string[]) => App.Resolve(id, paths),

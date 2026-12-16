@@ -20,7 +20,9 @@ export function refUrl(base: string, name: string): string {
 /** `url@rev` source of a copy; no peg when rev is empty (the newest revision). */
 export function copySource(url: string, rev: string): string {
   const r = rev.trim().replace(/^r/i, '')
-  return r ? `${url}@${r}` : url
+  if (r) return `${url}@${r}`
+  // A last segment holding a literal "@" would be read as a peg: end the URL with an empty one.
+  return /@[^/]*$/.test(url) ? `${url}@` : url
 }
 
 export type RevProblem = 'empty' | 'invalid' | 'order'

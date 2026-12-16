@@ -870,3 +870,17 @@ Bản build universal và file `.dmg` đều tạo thành công. Bộ test Go ch
 Phần Git, theo dõi tệp, hàng đợi và GitHub đều qua hết test trên Mac ngay từ lần đầu.
 
 **Kết quả:** sau khi sửa, toàn bộ test Go (Git, SVN, app, theo dõi tệp, GitHub…) đều qua trên máy Mac của GitHub. Riêng giao diện trên Mac thì vẫn cần bạn tự mở app lên thử.
+
+### Đồng bộ icon file exe và logo thanh tiêu đề (yêu cầu thêm)
+
+**Vấn đề:** bạn thấy icon của file exe khác với logo ở góc trên bên trái cửa sổ.
+**Nguyên nhân:** cả hai cùng một thiết kế, nhưng ở cỡ 16–24px mình dùng một bản rút gọn chỉ còn chữ "S" trơn, bỏ vòng tròn "hub" ở giữa. Windows hiện icon exe ở cỡ 32–256px, tức là bản đầy đủ có vòng hub và hai chấm ở hai đầu, nên nhìn như hai icon khác nhau.
+**Sửa:**
+- Làm lại bản nhỏ (`build/icon/sourcehub-small.svg`) để giữ đủ các nét của bản lớn: chữ S, hai chấm ở hai đầu, và vòng hub trắng có chấm xanh ở giữa.
+- Bản nhỏ mới dùng chung cho các khung 16/20/24px trong `build/windows/icon.ico` và cho logo trên thanh tiêu đề (`AppLogo.svelte`). Các khung 32–256px không đổi.
+- Logo trên thanh tiêu đề tăng từ 16px lên 18px để dễ nhìn hơn.
+
+**Quyết định:** vẫn giữ một bản nhỏ riêng thay vì thu nhỏ thẳng bản lớn.
+**Lý do:** ở 16px, phần bóng sáng và viền mảnh của bản lớn sẽ thành vệt mờ. Bản nhỏ giữ nguyên hình dạng nhưng nét dày hơn một chút.
+
+**Lưu ý:** nếu Explorer vẫn hiện icon cũ cho `SourceHub.exe`, đó là do Windows còn lưu icon cũ trong bộ nhớ đệm, chứ file exe đã mang icon mới. Có hai cách khắc phục: chép exe sang thư mục khác, hoặc chạy `ie4uinit.exe -show`.

@@ -73,7 +73,7 @@
       <div class="h-full w-[78px] shrink-0" aria-hidden="true" data-traffic-lights></div>
     {/if}
     <div class="grid h-full w-[38px] shrink-0 place-items-center pl-0.5">
-      <AppLogo size={16} />
+      <AppLogo size={18} />
     </div>
     <div class="dim h-full">
       <MenuBar />

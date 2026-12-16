@@ -16,10 +16,11 @@
       </linearGradient>
     </defs>
     <rect width="16" height="16" rx="3.75" fill="url(#{uid}-bg)" />
-    <path d="M9.92 3.89A2.5 2.5 0 1 0 8 8A2.5 2.5 0 1 1 6.08 12.11" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" />
-    <circle cx="9.92" cy="3.89" r="1.35" fill="#fff" />
-    <circle cx="6.08" cy="12.11" r="1.35" fill="#fff" />
-    <circle cx="8" cy="8" r="2" fill="#fff" />
+    <path d="M9.92 3.89A2.5 2.5 0 1 0 8 8A2.5 2.5 0 1 1 6.08 12.11" fill="none" stroke="#fff" stroke-width="1.45" stroke-linecap="round" />
+    <circle cx="9.92" cy="3.89" r="1.3" fill="#fff" />
+    <circle cx="6.08" cy="12.11" r="1.3" fill="#fff" />
+    <circle cx="8" cy="8" r="2.3" fill="#fff" />
+    <circle cx="8" cy="8" r="1" fill="#2F52D8" />
   </svg>
 {:else}
   <svg width={size} height={size} viewBox="2 2 60 60" aria-hidden="true" class="shrink-0">

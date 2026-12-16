@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { ArrowDown, ArrowUp, GitBranch, RefreshCw } from '@lucide/svelte'
+  import { ArrowDown, ArrowUp, GitBranch, GitBranchPlus, RefreshCw } from '@lucide/svelte'
   import type { RepoInfo } from '../api'
   import { refreshAll, ui } from '../state.svelte'
   import OpsButtons from './OpsButtons.svelte'
   import ThemeToggle from './ThemeToggle.svelte'
   import { t, tn } from '../i18n/index.svelte'
   import { repoCaps, repoKind, vcsLabels } from '../vcs-ui'
+  import { openRefDialog } from '../ref-actions.svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -32,6 +33,17 @@
 <header class="flex h-[52px] shrink-0 items-center gap-2 bg-surface-0 px-2">
   <div class="flex items-center">
     <OpsButtons {repo} />
+    {#if caps.branchOps}
+      <button
+        class="appbar-btn"
+        title={t('refs.newBranchTip')}
+        disabled={!!ui.mutation[repo.id]}
+        onclick={() => openRefDialog({ repoId: repo.id, mode: 'branch', target: '' })}
+      >
+        <GitBranchPlus size={18} />
+        <span>{t('refs.toolbarBranch')}</span>
+      </button>
+    {/if}
   </div>
 
   <div class="flex-1"></div>

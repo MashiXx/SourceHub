@@ -181,6 +181,8 @@ export namespace vcs {
 	    push: boolean;
 	    fetch: boolean;
 	    branches: boolean;
+	    branchOps: boolean;
+	    tags: boolean;
 	    cleanup: boolean;
 	    resolve: boolean;
 	
@@ -198,6 +200,8 @@ export namespace vcs {
 	        this.push = source["push"];
 	        this.fetch = source["fetch"];
 	        this.branches = source["branches"];
+	        this.branchOps = source["branchOps"];
+	        this.tags = source["tags"];
 	        this.cleanup = source["cleanup"];
 	        this.resolve = source["resolve"];
 	    }

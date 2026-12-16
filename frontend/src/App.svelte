@@ -13,6 +13,8 @@
   import AboutDialog from './lib/components/AboutDialog.svelte'
   import CheckoutDialog from './lib/components/CheckoutDialog.svelte'
   import SignInDialog from './lib/components/SignInDialog.svelte'
+  import BranchDialog from './lib/components/BranchDialog.svelte'
+  import { refDialog } from './lib/ref-actions.svelte'
   import ActivityLog from './lib/components/ActivityLog.svelte'
   import { signIn } from './lib/auth.svelte'
 
@@ -33,7 +35,7 @@
   host.showAbout = () => (modal = 'about')
   host.showCheckout = () => (modal = 'checkout')
   host.showActivity = () => (modal = 'activity')
-  host.modalOpen = () => modal !== null || signIn.current !== null
+  host.modalOpen = () => modal !== null || signIn.current !== null || refDialog.current !== null
 
   applyStoredZoom()
 
@@ -78,6 +80,9 @@
 {#if modal === 'about'}<AboutDialog onclose={() => (modal = null)} />{/if}
 {#if modal === 'checkout'}<CheckoutDialog onclose={() => (modal = null)} />{/if}
 {#if modal === 'activity'}<ActivityLog onclose={() => (modal = null)} />{/if}
+{#if refDialog.current}
+  {#key refDialog.current}<BranchDialog request={refDialog.current} onclose={() => (refDialog.current = null)} />{/key}
+{/if}
 {#if signIn.current}
   {#key signIn.current}<SignInDialog request={signIn.current} />{/key}
 {/if}

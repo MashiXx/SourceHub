@@ -18,6 +18,10 @@ export function Checkout(arg1, arg2, arg3, arg4) {
   return window['go']['app']['App']['Checkout'](arg1, arg2, arg3, arg4);
 }
 
+export function CheckoutBranch(arg1, arg2) {
+  return window['go']['app']['App']['CheckoutBranch'](arg1, arg2);
+}
+
 export function Cleanup(arg1) {
   return window['go']['app']['App']['Cleanup'](arg1);
 }
@@ -34,8 +38,24 @@ export function CommitFiles(arg1, arg2) {
   return window['go']['app']['App']['CommitFiles'](arg1, arg2);
 }
 
+export function CreateBranch(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['CreateBranch'](arg1, arg2, arg3, arg4);
+}
+
+export function CreateTag(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['CreateTag'](arg1, arg2, arg3, arg4);
+}
+
 export function CredentialInfo(arg1) {
   return window['go']['app']['App']['CredentialInfo'](arg1);
+}
+
+export function DeleteBranch(arg1, arg2, arg3) {
+  return window['go']['app']['App']['DeleteBranch'](arg1, arg2, arg3);
+}
+
+export function DeleteTag(arg1, arg2) {
+  return window['go']['app']['App']['DeleteTag'](arg1, arg2);
 }
 
 export function Discard(arg1, arg2) {
@@ -90,8 +110,16 @@ export function PickFolder() {
   return window['go']['app']['App']['PickFolder']();
 }
 
+export function PushTag(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['PushTag'](arg1, arg2, arg3, arg4);
+}
+
 export function RecentRepos() {
   return window['go']['app']['App']['RecentRepos']();
+}
+
+export function RenameBranch(arg1, arg2, arg3) {
+  return window['go']['app']['App']['RenameBranch'](arg1, arg2, arg3);
 }
 
 export function Resolve(arg1, arg2) {
@@ -116,6 +144,10 @@ export function SetLanguage(arg1) {
 
 export function SetTheme(arg1) {
   return window['go']['app']['App']['SetTheme'](arg1);
+}
+
+export function SetUpstream(arg1, arg2, arg3) {
+  return window['go']['app']['App']['SetUpstream'](arg1, arg2, arg3);
 }
 
 export function SettingsNotice() {

@@ -48,6 +48,10 @@ export const errorMessages: { vi: Record<string, string>; en: Record<string, str
     // remotes
     'err.no_upstream': 'Nhánh hiện tại chưa theo dõi nhánh remote nào',
     'err.no_remote': 'Repo chưa có remote',
+    'err.invalid_ref_name': 'Tên "{name}" không hợp lệ cho nhánh/tag',
+    'err.branch_not_merged': 'Nhánh "{name}" chưa được merge — xoá sẽ mất commit. Dùng xoá cưỡng bức nếu chắc chắn',
+    'err.checkout_would_overwrite': 'Không thể chuyển nhánh: thay đổi chưa commit sẽ bị ghi đè. Hãy commit hoặc stash trước',
+    'err.ref_exists': '"{name}" đã tồn tại',
     'err.detached_head': 'Đang ở trạng thái detached HEAD',
     'err.ambiguous_remote': "Repo có nhiều remote nhưng không có 'origin' — hãy đặt upstream cho nhánh",
 
@@ -125,6 +129,10 @@ export const errorMessages: { vi: Record<string, string>; en: Record<string, str
     // remotes
     'err.no_upstream': "The current branch isn't tracking a remote branch",
     'err.no_remote': 'This repository has no remote',
+    'err.invalid_ref_name': '"{name}" is not a valid branch/tag name',
+    'err.branch_not_merged': 'Branch "{name}" is not merged — deleting it would lose commits. Force delete if you are sure',
+    'err.checkout_would_overwrite': 'Cannot switch: uncommitted changes would be overwritten. Commit or stash first',
+    'err.ref_exists': '"{name}" already exists',
     'err.detached_head': 'HEAD is detached',
     'err.ambiguous_remote': "The repository has several remotes but no 'origin' — set an upstream for the branch",
 

@@ -7,6 +7,8 @@
   import { withAuthRetry } from '../auth.svelte'
   import { repoCaps, repoKind } from '../vcs-ui'
   import { slideT } from '../motion'
+  import ContextMenu, { type ContextMenuItem } from './ContextMenu.svelte'
+  import { checkoutBranch, openRefDialog, refMenuItems } from '../ref-actions.svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -97,6 +99,45 @@
   ])
   const sections = $derived(caps.branches ? allSections.filter((s) => s.key !== 'remotes' || showRemotes) : [])
 
+  // ---- ref context menu (right click, Menu key / Shift+F10) and double-click checkout
+  let ctx = $state<{ x: number; y: number; items: ContextMenuItem[]; label: string; from: HTMLElement } | null>(null)
+
+  function openRefMenu(e: MouseEvent | KeyboardEvent, b: Branch, el: HTMLElement) {
+    const items = refMenuItems(repo, b, remote.map((r) => r.name))
+    if (!items.length) return
+    e.preventDefault()
+    e.stopPropagation()
+    let x: number, y: number
+    if (e instanceof MouseEvent && e.type === 'contextmenu' && (e.clientX || e.clientY)) {
+      x = e.clientX
+      y = e.clientY
+    } else {
+      const r = el.getBoundingClientRect()
+      x = r.left + 24
+      y = r.bottom
+    }
+    ctx = { x, y, items, label: b.name, from: el }
+  }
+
+  function openSectionMenu(e: MouseEvent, key: string) {
+    const items: ContextMenuItem[] = []
+    if (key === 'branches' && caps.branchOps)
+      items.push({ label: t('refs.newBranch'), run: () => openRefDialog({ repoId: repo.id, mode: 'branch', target: '' }) })
+    if (key === 'tags' && caps.tags) items.push({ label: t('refs.newTag'), run: () => openRefDialog({ repoId: repo.id, mode: 'tag', target: '' }) })
+    if (!items.length) return
+    e.preventDefault()
+    ctx = { x: e.clientX, y: e.clientY, items, label: t(`sidebar.${key}`), from: e.currentTarget as HTMLElement }
+  }
+
+  function refKey(e: KeyboardEvent, b: Branch) {
+    const el = e.currentTarget as HTMLElement
+    if ((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu') openRefMenu(e, b, el)
+    else if (e.key === 'Enter' && !b.tag && caps.branchOps) {
+      e.preventDefault()
+      void checkoutBranch(repo, b)
+    }
+  }
+
   function toggle(key: string) {
     if (collapsed.has(key)) collapsed.delete(key)
     else collapsed.add(key)
@@ -114,10 +155,16 @@
   {#each nodes as n (n.key)}
     {#if n.branch}
       {@const b = n.branch}
-      <div
-        class="row {b.current ? 'current' : ''}"
+      <button
+        type="button"
+        class="row text-left {b.current ? 'current' : ''}"
         style="padding-left: {pad(depth) + 16}px"
         title={b.upstream ? `${b.name} → ${b.upstream}` : b.name}
+        aria-haspopup={caps.branchOps || caps.tags ? 'menu' : undefined}
+        aria-keyshortcuts="Shift+F10"
+        oncontextmenu={(e) => openRefMenu(e, b, e.currentTarget as HTMLElement)}
+        onkeydown={(e) => refKey(e, b)}
+        ondblclick={() => !b.tag && caps.branchOps && void checkoutBranch(repo, b)}
       >
         {#if section === 'tags'}
           <Tag size={14} class="shrink-0 text-muted" />
@@ -126,7 +173,7 @@
         {/if}
         <span class="truncate">{n.label}</span>
         {#if b.current}<span class="sr-only">{t('sidebar.currentBranch')}</span>{/if}
-      </div>
+      </button>
     {:else}
       {@const open = !collapsed.has(n.key)}
       <button
@@ -178,6 +225,7 @@
         class="sec section-label"
         aria-expanded={open}
         onclick={() => toggle(`sec:${s.key}`)}
+        oncontextmenu={(e) => openSectionMenu(e, s.key)}
       >
         <span class="grid w-4 shrink-0 place-items-center">
           <ChevronRight size={12} class="chev {open ? 'open' : ''}" />
@@ -197,6 +245,10 @@
     {/each}
   </div>
 </aside>
+
+{#if ctx}
+  <ContextMenu x={ctx.x} y={ctx.y} items={ctx.items} label={ctx.label} returnFocus={ctx.from} onclose={() => (ctx = null)} />
+{/if}
 
 <style>
   .nav {

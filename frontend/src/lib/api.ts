@@ -71,6 +71,15 @@ export const api = {
   fileDiff: (id: string, req: { path: string; oldPath?: string; staged?: boolean; commit?: string }) =>
     App.FileDiff(id, { path: req.path, oldPath: req.oldPath ?? '', staged: !!req.staged, commit: req.commit ?? '' } as any),
   branches: (id: string) => App.Branches(id),
+  // Branch & tag management (Git)
+  createBranch: (id: string, name: string, start: string, checkout: boolean) => App.CreateBranch(id, name, start, checkout),
+  checkoutBranch: (id: string, name: string) => App.CheckoutBranch(id, name),
+  renameBranch: (id: string, oldName: string, newName: string) => App.RenameBranch(id, oldName, newName),
+  deleteBranch: (id: string, name: string, force: boolean) => App.DeleteBranch(id, name, force),
+  setUpstream: (id: string, branch: string, upstream: string) => App.SetUpstream(id, branch, upstream),
+  createTag: (id: string, name: string, target: string, message: string) => App.CreateTag(id, name, target, message),
+  deleteTag: (id: string, name: string) => App.DeleteTag(id, name),
+  pushTag: (id: string, remote: string, name: string, del: boolean) => App.PushTag(id, remote, name, del),
   startFetch: (id: string) => App.StartFetch(id),
   startPull: (id: string, rebase: boolean) => App.StartPull(id, rebase),
   startPush: (id: string, forceWithLease: boolean) => App.StartPush(id, forceWithLease),

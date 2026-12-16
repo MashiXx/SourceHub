@@ -194,7 +194,7 @@ func TestCommitErrors(t *testing.T) {
 		t.Fatal(msg, err)
 	}
 	caps := r.Capabilities()
-	if !caps.Staging || !caps.VirtualStaging || caps.Amend || caps.Push || !caps.Fetch || !caps.Resolve || !caps.Cleanup || caps.Stash || caps.Rebase {
+	if !caps.Staging || !caps.VirtualStaging || caps.Amend || caps.Push || !caps.Fetch || !caps.Resolve || !caps.Cleanup || caps.Stash || caps.Rebase || caps.Tags || caps.BranchOps {
 		t.Fatalf("caps %+v", caps)
 	}
 }

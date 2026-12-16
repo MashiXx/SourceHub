@@ -8,14 +8,14 @@
 // window.__mock.diffFail is true), ?discardchanged (DiscardChecked fails with changed_since_confirm),
 // ?oldsvn (svn 1.9: password on the command line), ?watchdegraded (first tab: linked git dir not watched),
 // ?watchstatusfail (WatchStatus itself fails), ?signindelay=<ms> (SetCredentials latency),
-// ?corruptsettings (startup notice: settings moved to a backup), ?commitneedschildren (SVN commit needs unmarked rows).
+// ?dirtycheckout (CheckoutBranch fails with checkout_would_overwrite), ?corruptsettings (startup notice: settings moved to a backup), ?commitneedschildren (SVN commit needs unmarked rows).
 // Errors follow the backend contract: known errors are JSON {"code","params","detail"} (internal/apperr).
 import { mockDiffs } from './dev-mock-data'
 
 const q = new URLSearchParams(location.search)
 const now = Math.floor(Date.now() / 1000)
-const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, cleanup: false, resolve: false }
-const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, cleanup: true, resolve: true }
+const caps = { staging: true, stash: true, rebase: true, virtualStaging: false, amend: true, push: true, fetch: true, branches: true, branchOps: true, tags: true, cleanup: false, resolve: false }
+const svnCaps = { staging: true, stash: false, rebase: false, virtualStaging: true, amend: false, push: false, fetch: true, branches: true, branchOps: false, tags: false, cleanup: true, resolve: true }
 const SVN_ID = 'd:/work/legacy-svn'
 
 const repos: Record<string, any> = {
@@ -69,7 +69,7 @@ const branches: Record<string, any[]> = {
 }
 
 // Test hooks (e2e): toggled/read from the page.
-const mock = { stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[] }
+const mock = { tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[] }
 ;(window as any).__mock = mock
 
 let theme = q.get('theme') || 'system'
@@ -189,6 +189,82 @@ const App = {
   OpenInTerminal: (id: string) => { console.info('[mock] terminal', id); return delay(undefined) },
   Status: (id: string) => (statuses[id] ? delay(clone(statuses[id])) : reject('repo_not_open')),
   Branches: (id: string) => delay(clone(branches[id] ?? [])),
+  // Branch & tag management (git repos). `fix/crlf-handling` is "unmerged" (needs force).
+  CreateBranch: (id: string, name: string, start: string, checkout: boolean) => {
+    const list = branches[id]
+    if (!list || repos[id]?.kind !== 'git') return reject('unsupported')
+    if (!name || name.startsWith('-') || name.includes('..')) return reject('invalid_ref_name', { name })
+    if (list.some((b) => !b.remote && !b.tag && b.name === name)) return reject('ref_exists', { name })
+    if (checkout) list.forEach((b) => (b.current = false))
+    list.push(br(name, { current: checkout }))
+    if (checkout && statuses[id]) statuses[id].branch = name
+    changed(id, true)
+    return delay(undefined)
+  },
+  CheckoutBranch: (id: string, name: string) => {
+    const list = branches[id]
+    if (!list || repos[id]?.kind !== 'git') return reject('unsupported')
+    if (q.has('dirtycheckout')) return reject('checkout_would_overwrite', { name })
+    let target = list.find((b) => !b.remote && !b.tag && b.name === name)
+    if (!target) {
+      const rem = list.find((b) => b.remote && b.name === name)
+      if (!rem) return reject('invalid_ref_name', { name })
+      target = br(name.slice(name.indexOf('/') + 1), { upstream: name })
+      list.push(target)
+    }
+    list.forEach((b) => (b.current = false))
+    target.current = true
+    if (statuses[id]) { statuses[id].branch = target.name; statuses[id].detached = false }
+    changed(id, true)
+    return delay(undefined)
+  },
+  RenameBranch: (id: string, oldName: string, newName: string) => {
+    const b = branches[id]?.find((x) => !x.remote && !x.tag && x.name === oldName)
+    if (!b) return reject('invalid_ref_name', { name: oldName })
+    if (!newName || newName.includes('..')) return reject('invalid_ref_name', { name: newName })
+    b.name = newName
+    if (b.current && statuses[id]) statuses[id].branch = newName
+    changed(id, true)
+    return delay(undefined)
+  },
+  DeleteBranch: (id: string, name: string, force: boolean) => {
+    const list = branches[id]
+    const i = list?.findIndex((x) => !x.remote && !x.tag && x.name === name) ?? -1
+    if (i < 0) return reject('invalid_ref_name', { name })
+    if (name === 'fix/crlf-handling' && !force) return reject('branch_not_merged', { name })
+    list.splice(i, 1)
+    changed(id, true)
+    return delay(undefined)
+  },
+  SetUpstream: (id: string, branch: string, upstream: string) => {
+    const b = branches[id]?.find((x) => !x.remote && !x.tag && x.name === branch)
+    if (!b) return reject('invalid_ref_name', { name: branch })
+    b.upstream = upstream
+    changed(id, true)
+    return delay(undefined)
+  },
+  CreateTag: (id: string, name: string) => {
+    const list = branches[id]
+    if (!list || repos[id]?.kind !== 'git') return reject('unsupported')
+    if (!name || name.startsWith('-') || name.includes('..')) return reject('invalid_ref_name', { name })
+    if (list.some((b) => b.tag && b.name === name)) return reject('ref_exists', { name })
+    list.push(br(name, { tag: true }))
+    changed(id, true)
+    return delay(undefined)
+  },
+  DeleteTag: (id: string, name: string) => {
+    const list = branches[id]
+    const i = list?.findIndex((x) => x.tag && x.name === name) ?? -1
+    if (i < 0) return reject('invalid_ref_name', { name })
+    list.splice(i, 1)
+    changed(id, true)
+    return delay(undefined)
+  },
+  PushTag: (id: string, _remote: string, name: string, del: boolean) => {
+    mock.tagPushes.push({ id, name, del })
+    changed(id, true)
+    return delay(undefined)
+  },
   Stage: (id: string) => { mock.stageCalls++; changed(id, false); return delay(undefined, q.has('slowstage') ? 1500 : 30) },
   Unstage: (id: string) => { mock.stageCalls++; changed(id, false); return delay(undefined, q.has('slowstage') ? 1500 : 30) },
   Discard: (id: string) => { changed(id, false); return delay(undefined) },

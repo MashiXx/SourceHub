@@ -35,3 +35,44 @@ Lý do: theo thỏa thuận trước đó (tối đa 5 vòng, mục tiêu ≥ 8/
 ## Nhật ký theo task
 
 (Mỗi task thêm một mục bên dưới: đã làm gì, quyết định + lý do, kết quả kiểm tra, điều chưa kiểm chứng.)
+
+### Task 1 — Quản lý nhánh và tag (Git)
+
+**Đã làm:**
+- Backend: interface tuỳ chọn `vcs.RefManager` (file mới `internal/vcs/ext.go`), cài đặt cho Git trong `internal/vcs/git/refs.go`: tạo nhánh (có/không checkout), checkout (nhánh remote thì tạo nhánh local theo dõi), đổi tên, xoá (`-d`/`-D`), đặt/bỏ upstream, tạo tag (nhẹ hoặc annotated), xoá tag, push/xoá tag trên remote.
+- 8 binding mới trong `internal/app/refs.go` (`CreateBranch`, `CheckoutBranch`, `RenameBranch`, `DeleteBranch`, `SetUpstream`, `CreateTag`, `DeleteTag`, `PushTag`), mỗi cái phát `repo:changed{refs:true}`.
+- Mã lỗi mới (có chữ vi + en): `invalid_ref_name`, `branch_not_merged`, `checkout_would_overwrite`, `ref_exists`.
+- Giao diện: component `ContextMenu` dùng chung (bàn phím đầy đủ, dựa trên `a11y/menu.ts`); menu chuột phải cho nhánh và tag trong Sidebar (cũng mở được bằng phím Menu / Shift+F10); nhấp đúp nhánh = checkout; nút "Nhánh" trên thanh công cụ; `BranchDialog` (tạo nhánh / tạo tag / đổi tên / đặt upstream); lệnh menu Repository › "Nhánh mới…", "Tag mới…"; chuột phải vào tiêu đề mục Branches/Tags cũng có "mới…".
+- Mock (`dev-mock.ts`) có đủ 8 binding để e2e chạy được.
+
+**Quyết định:** Thêm cờ mới `Capabilities.BranchOps` (thao tác nhánh) và `Capabilities.Tags`, thay vì dùng lại `Branches` — **Lý do:** `Branches` đang `true` cả với SVN (SVN cũng liệt kê nhánh/tag qua thư mục), nên nếu dùng nó thì giao diện SVN sẽ hiện menu "xoá nhánh" mà backend không làm được. Hai cờ mới của SVN là `false` (có test kiểm tra).
+
+**Quyết định:** Đặt interface ở `internal/vcs/ext.go` và binding ở `internal/app/refs.go` (file riêng) — **Lý do:** các task sau cũng thêm interface tuỳ chọn; tách file giúp `app.go` và `types.go` không phình to, và giảm xung đột khi sửa.
+
+**Quyết định:** Kiểm tra tên nhánh/tag bằng `git check-ref-format refs/heads/<tên>` (kèm chặn tên rỗng, bắt đầu bằng `-`, có khoảng trắng) trước khi gọi lệnh ghi — **Lý do:** dùng đúng luật của git thay vì tự viết lại; chặn `-x` để không bao giờ bị hiểu thành tuỳ chọn dòng lệnh. Các tham số khác (start point, tên remote) bắt đầu bằng `-` cũng bị từ chối. Phía giao diện có hàm `refNameProblem` chỉ để báo lỗi tức thì, backend vẫn kiểm tra lại.
+
+**Quyết định:** `CheckoutBranch` quyết định "local / remote / detached" và chạy `git switch` trong cùng một job của hàng đợi ghi — **Lý do:** tránh tình huống trạng thái ref đổi giữa lúc kiểm tra và lúc chạy. Dùng `git switch --track origin/x` cho nhánh remote; tên khác (tag, commit) thì `--detach`.
+
+**Quyết định:** Nhận diện lỗi từ stderr của git (`would be overwritten` → `checkout_would_overwrite`, `not fully merged` → `branch_not_merged`, `already exists` → `ref_exists`); locale đã ép `LC_ALL=C` ở `NewRunner` nên chuỗi này ổn định — **Lý do:** git không có mã lỗi riêng cho các trường hợp này. Lỗi gốc vẫn được giữ trong `detail`.
+
+**Quyết định:** Xoá nhánh luôn thử `-d` trước; nếu `branch_not_merged` thì hiện hộp thoại thứ hai "Xoá cưỡng bức" — **Lý do:** không bao giờ dùng `-D` mà người dùng chưa thấy cảnh báo mất commit. Xoá tag trên remote và xoá nhánh đều có hộp xác nhận kiểu nguy hiểm.
+
+**Quyết định:** Thêm kiểu mutation `refs` vào `MutationGate` và chạy mọi thao tác ref qua `runMutation` — **Lý do:** để không chồng lên stage/commit đang chạy trong cùng repo (đúng quy tắc hiện có "mỗi repo một mutation").
+
+**Quyết định:** Tạo `ContextMenu.svelte` mới thay vì sửa menu nội tuyến của `FileList` — **Lý do:** `FileList` có menu riêng gắn chặt với danh sách ảo hoá và đã được review a11y; refactor nó sang component mới có rủi ro hồi quy mà không thuộc phạm vi task. Component mới dùng cùng `popupMenu` và cùng kiểu dáng (hover, vòng focus). Có thể gộp lại ở lần dọn dẹp sau.
+
+**Quyết định:** Dòng nhánh/tag trong Sidebar đổi từ `<div>` sang `<button>` — **Lý do:** để đi được bằng bàn phím (Tab, Enter = checkout, Shift+F10 = menu) và đọc được bằng screen reader; trước đó các dòng này không focus được.
+
+**Quyết định:** Dùng một `BranchDialog` cho cả tạo nhánh, tạo tag, đổi tên, đặt upstream (chế độ `mode`) — **Lý do:** bốn form gần giống nhau (một ô tên + tuỳ chọn); một component giữ giao diện nhất quán và tránh lặp code. Tag có thêm ô ghi chú (có ghi chú → annotated tag).
+
+**Quyết định:** Không thêm mục Merge/Rebase vào menu — **Lý do:** thuộc Task 5.
+
+**Quyết định:** Chưa gán phím tắt cho "Nhánh mới…"/"Tag mới…" — **Lý do:** tránh đụng phím tắt hiện có; truy cập được từ menu, nút thanh công cụ và chuột phải.
+
+**Kết quả kiểm tra:**
+- Go: test mới trong `internal/vcs/git/refs_test.go` (tạo/checkout, checkout remote tạo tracking, đổi tên, xoá nhánh chưa merge cần force, tên sai, tag annotated + xoá, push/xoá tag remote, set upstream, checkout bị chặn bởi thay đổi chưa commit). Đã thấy RED (không biên dịch được) rồi GREEN.
+- Frontend: `ref-names.test.ts` (20 test); e2e mới `e2e/refs.spec.ts` (tạo nhánh qua dialog, nhấp đúp checkout, Shift+F10 + đổi tên, Esc trả focus, xoá nhánh chưa merge → force, push tag, SVN không có menu, lỗi checkout được dịch).
+
+Toàn bộ cổng kiểm tra qua: `go build/vet/test`, `svelte-check` 0 lỗi/0 cảnh báo, 254 unit test, 65/65 e2e (không phải cập nhật ảnh mẫu: các ảnh chụp hiện có vẫn khớp sau khi thêm nút "Nhánh" trên thanh công cụ).
+
+**Chưa kiểm chứng:** push/xoá tag với remote thật qua HTTPS/SSH có hỏi mật khẩu (test dùng remote bare cục bộ; push tag chạy với `GIT_TERMINAL_PROMPT=0` nên lỗi xác thực sẽ hiện nguyên văn). Chưa chạy thử trong cửa sổ Wails thật — chỉ chạy trên dev-mock trong trình duyệt. `ContextMenu` mới chưa được dùng cho `FileList`.

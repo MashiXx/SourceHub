@@ -12,6 +12,8 @@ export function CancelOp(arg1:string):Promise<void>;
 
 export function Checkout(arg1:string,arg2:string,arg3:string,arg4:string):Promise<app.RepoInfo>;
 
+export function CheckoutBranch(arg1:string,arg2:string):Promise<void>;
+
 export function Cleanup(arg1:string):Promise<void>;
 
 export function CloseRepo(arg1:string):Promise<void>;
@@ -20,7 +22,15 @@ export function Commit(arg1:string,arg2:string,arg3:boolean):Promise<void>;
 
 export function CommitFiles(arg1:string,arg2:string):Promise<Array<vcs.FileChange>>;
 
+export function CreateBranch(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;
+
+export function CreateTag(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
 export function CredentialInfo(arg1:string):Promise<app.CredentialInfo>;
+
+export function DeleteBranch(arg1:string,arg2:string,arg3:boolean):Promise<void>;
+
+export function DeleteTag(arg1:string,arg2:string):Promise<void>;
 
 export function Discard(arg1:string,arg2:Array<vcs.FileChange>):Promise<void>;
 
@@ -48,7 +58,11 @@ export function OpenRepoAs(arg1:string,arg2:vcs.Kind):Promise<app.RepoInfo>;
 
 export function PickFolder():Promise<string>;
 
+export function PushTag(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<void>;
+
 export function RecentRepos():Promise<Array<settings.RecentRepo>>;
+
+export function RenameBranch(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function Resolve(arg1:string,arg2:Array<string>):Promise<void>;
 
@@ -61,6 +75,8 @@ export function SetCredentials(arg1:string,arg2:number,arg3:string,arg4:string):
 export function SetLanguage(arg1:string):Promise<void>;
 
 export function SetTheme(arg1:string):Promise<void>;
+
+export function SetUpstream(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function SettingsNotice():Promise<app.SettingsNotice>;
 

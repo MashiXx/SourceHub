@@ -53,8 +53,13 @@ type Capabilities struct {
 	Push           bool `json:"push"`
 	Fetch          bool `json:"fetch"` // SVN: "check for updates" (no download)
 	Branches       bool `json:"branches"`
-	Cleanup        bool `json:"cleanup"` // implements Cleaner
-	Resolve        bool `json:"resolve"` // implements Resolver
+	// BranchOps: RefManager branch operations (create/checkout/rename/delete/
+	// upstream). Branches only means "has a branch list" (SVN lists branches too).
+	BranchOps bool `json:"branchOps"`
+	// Tags: RefManager tag operations (create/delete/push).
+	Tags    bool `json:"tags"`
+	Cleanup bool `json:"cleanup"` // implements Cleaner
+	Resolve bool `json:"resolve"` // implements Resolver
 }
 
 // Resolver marks conflicted paths as resolved (SVN: keep the working file).

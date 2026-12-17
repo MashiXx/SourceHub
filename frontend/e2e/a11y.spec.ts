@@ -238,9 +238,10 @@ test('Tab order: menu bar → tabs → toolbar → sidebar → lists → commit 
   }
   const order = [
     at(/^menuitem:File$/),
+    at(/^button:Theme$/),
     at(/^tab:SourceHub/),
     at(/^button:Fetch$/),
-    at(/^button:Theme$/),
+    at(/^button:Merge…$/),
     at(/^button:Local Changes/),
     at(/^button:History$/),
     at(/^listbox:Changes$/),

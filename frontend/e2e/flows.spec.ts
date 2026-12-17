@@ -87,6 +87,20 @@ test.describe('workspace', () => {
     await expect(page.locator('header').getByRole('button', { name: 'Stash', exact: true })).toHaveCount(0)
   })
 
+  test('toolbar Merge… opens the merge dialog; Theme lives in the title bar', async ({ page }) => {
+    await open(page)
+    await page.getByRole('button', { name: 'Merge…', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'feature/diff-viewer' }).click()
+    await expect(page.getByRole('dialog', { name: /^Merge into/ })).toBeVisible()
+    await page.keyboard.press('Escape')
+    // Theme moved from the toolbar to the title bar.
+    await expect(page.locator('header').getByRole('button', { name: 'Theme' })).toHaveCount(0)
+    await expect(page.locator('.titlebar').getByRole('button', { name: 'Theme' })).toBeVisible()
+    // Merge is Git only.
+    await page.getByRole('tab', { name: /legacy-svn/ }).click()
+    await expect(page.locator('header').getByRole('button', { name: 'Merge…', exact: true })).toHaveCount(0)
+  })
+
   test('commit with a message', async ({ page }) => {
     await open(page)
     await spy(page, ['Commit'])

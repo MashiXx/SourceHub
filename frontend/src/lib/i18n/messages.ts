@@ -58,6 +58,9 @@ const vi: Record<string, string> = {
   'appbar.commitTip': 'Viết message và commit các tệp đã chọn ({key})',
   'appbar.stash': 'Stash',
   'appbar.stashTip': 'Cất tạm các thay đổi (stash)',
+  'appbar.merge': 'Merge…',
+  'appbar.mergeTip': 'Gộp một nhánh vào nhánh hiện tại',
+  'appbar.mergeNone': 'Không có nhánh nào khác để gộp',
 
   // Theme
   'theme.label': 'Giao diện',
@@ -936,6 +939,9 @@ const en: Record<string, string> = {
   'appbar.commitTip': 'Write the message and commit the ticked files ({key})',
   'appbar.stash': 'Stash',
   'appbar.stashTip': 'Put the changes aside (stash)',
+  'appbar.merge': 'Merge…',
+  'appbar.mergeTip': 'Merge a branch into the current one',
+  'appbar.mergeNone': 'No other branch to merge',
 
   'theme.label': 'Theme',
   'theme.tip': 'Theme: {name}',

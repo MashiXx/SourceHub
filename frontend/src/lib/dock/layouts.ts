@@ -106,16 +106,16 @@ function build(root: Node, orientation: 'HORIZONTAL' | 'VERTICAL', size: DockSiz
 const clampW = (size: DockSize, w: number, rest = 240) => Math.max(120, Math.min(w, size.width - rest))
 
 /**
- * Classic: today's look. Sidebar 240 px | changes 380 px | the diff with the history under it (own
- * groups, so picking a view never covers the other one). The explorer panels come back as tabs of
- * those groups (Folders by the changes list, Files by the history, the taller group under the diff), the console at the bottom, the
- * projects panel on the left (list navigation only).
+ * Classic: today's look. Sidebar 240 px | changes 380 px | the diff (60 %) with the history under it
+ * (40 %; own groups, so picking a view never covers the other one). The explorer panels come back as
+ * tabs of those groups (Folders by the changes list, Files by the history), the console at the bottom,
+ * the projects panel on the left (list navigation only).
  */
 function classic(size: DockSize = DEFAULT_SIZE): SavedLayout {
   const side = 240
   const list = clampW(size, 380, side + 200)
   const right = size.width - side - list
-  const diffH = Math.round(size.height * 0.4)
+  const diffH = Math.round(size.height * 0.6)
   const root = branch(
     size.height,
     leaf('g-sidebar', ['sidebar'], side),

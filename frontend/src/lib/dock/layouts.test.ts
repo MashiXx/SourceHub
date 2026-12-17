@@ -25,6 +25,7 @@ describe('layouts', () => {
     expect([side.data.views, list.data.views]).toEqual([['sidebar'], ['changes']])
     expect((right.data as Leaf[]).map((n) => [n.data.id, n.data.views])).toEqual([['g-diff', ['diff']], ['g-history', ['history']]])
     expect([side.size, list.size, right.size]).toEqual([240, 380, 660])
+    expect((right.data as Leaf[]).map((n) => n.size)).toEqual([384, 256]) // diff 60 % | history 40 %
     expect(Object.keys(l.hidden).sort()).toEqual(['commit-detail', 'console', 'dirs', 'files', 'projects'])
   })
 

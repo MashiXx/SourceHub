@@ -41,12 +41,15 @@ export type HistoryRow<T> = { kind: 'worktree'; count: number } | { kind: 'commi
 
 /**
  * The History list's rows: a leading "Working Tree" row while there are uncommitted changes, then the
- * commits, the first `ahead` of which are marked unpushed. (`behind` is accepted for the incoming
+ * commits, those whose hash is in `unpushed` marked as such. (`behind` is accepted for the incoming
  * marks, which are detected separately.)
  */
-export function historyRows<T>(commits: readonly T[], opts: { dirty: number; ahead: number; behind: number }): HistoryRow<T>[] {
+export function historyRows<T extends HasHash>(
+  commits: readonly T[],
+  opts: { dirty: number; unpushed: ReadonlySet<string>; behind: number },
+): HistoryRow<T>[] {
   const rows: HistoryRow<T>[] = []
   if (opts.dirty > 0) rows.push({ kind: 'worktree', count: opts.dirty })
-  commits.forEach((commit, i) => rows.push({ kind: 'commit', commit, unpushed: i < opts.ahead }))
+  for (const commit of commits) rows.push({ kind: 'commit', commit, unpushed: opts.unpushed.has(commit.hash) })
   return rows
 }

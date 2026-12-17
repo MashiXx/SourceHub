@@ -107,7 +107,12 @@ test.describe('workspace', () => {
     const list = page.getByRole('listbox', { name: 'Commit history' })
     const row = page.getByRole('button', { name: 'Uncommitted changes (5)' })
     await expect(row).toBeVisible()
-    await expect(list.locator('[role="option"][data-unpushed]')).toHaveCount(2)
+    // Marks follow the backend's unpushed hashes, not the first rows (the mock's are rows 1 and 4).
+    const marked = list.locator('[role="option"][data-unpushed]')
+    await expect(marked).toHaveCount(2)
+    await expect(marked.nth(0)).toContainText('feat(app): watch repositories')
+    await expect(marked.nth(1)).toContainText('fix(svn): keep the commit selection')
+    await expect(list.getByRole('option', { name: /Merge branch 'feature\/diff-viewer'/ })).not.toHaveAttribute('data-unpushed')
     await row.click()
     await expect(page.getByRole('listbox', { name: 'Changes', exact: true })).toBeVisible()
     await page.getByRole('tab', { name: /legacy-svn/ }).click()

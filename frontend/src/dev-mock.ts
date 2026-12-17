@@ -801,6 +801,8 @@ const App = {
     return delay(undefined)
   },
   HeadMessage: () => delay(''),
+  // Unpushed commits: two non-adjacent ones, so marks follow hashes, not the first rows.
+  UnpushedCommits: (id: string) => delay(id === 'd:/mashicode/sourcehub' && statuses[id].ahead > 0 ? [log[0].hash, log[3].hash] : []),
   Log: (id: string, lq: { skip: number; limit: number; search?: string; searchKind?: string }) => {
     if (id === SVN_ID && lq.skip === 0 && !lq.search)
       return delay(clone(log.slice(0, 6)).map((c: any, i: number) => ({ ...c, hash: String(1287 - i), shortHash: `r${1287 - i}`, parents: i < 5 ? [String(1286 - i)] : [], refs: i === 0 ? ['HEAD'] : [] })))

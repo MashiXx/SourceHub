@@ -172,6 +172,12 @@ type FileHistorian interface {
 	FileLog(ctx context.Context, path string, q LogQuery) ([]Commit, error)
 }
 
+// UnpushedLister lists the commits HEAD has that its upstream lacks (Git). No upstream or a
+// detached HEAD yields an empty list, not an error. The list is capped (newest first).
+type UnpushedLister interface {
+	UnpushedHashes(ctx context.Context) ([]string, error)
+}
+
 // Updater updates the working copy to a revision (SVN; Capabilities.UpdateToRev).
 type Updater interface {
 	// Update runs `svn update`; rev "" or "HEAD" = newest, else a revision

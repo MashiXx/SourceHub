@@ -267,6 +267,8 @@ export function Submodules(arg1:string):Promise<Array<vcs.Submodule>>;
 
 export function UnlockFiles(arg1:string,arg2:Array<string>,arg3:boolean):Promise<void>;
 
+export function UnpushedCommits(arg1:string):Promise<Array<string>>;
+
 export function Unstage(arg1:string,arg2:Array<string>):Promise<void>;
 
 export function WatchStatus(arg1:string):Promise<string>;

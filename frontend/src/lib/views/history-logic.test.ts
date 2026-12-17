@@ -68,16 +68,22 @@ describe('appendPage', () => {
 })
 
 describe('historyRows', () => {
-  const o = { dirty: 0, ahead: 0, behind: 0 }
+  const none = new Set<string>()
+  const o = { dirty: 0, unpushed: none, behind: 0 }
   it('adds a worktree row only when dirty', () => {
     expect(historyRows(cs('a'), o).map((r) => r.kind)).toEqual(['commit'])
     const rows = historyRows(cs('a'), { ...o, dirty: 5 })
     expect(rows[0]).toEqual({ kind: 'worktree', count: 5 })
     expect(rows).toHaveLength(2)
   })
-  it('marks the first ahead commits unpushed', () => {
-    const rows = historyRows(cs('a', 'b', 'c'), { ...o, ahead: 2 })
-    expect(rows.map((r) => r.kind === 'commit' && r.unpushed)).toEqual([true, true, false])
-    expect(historyRows(cs('a'), { ...o, ahead: 5 }).filter((r) => r.kind === 'commit' && r.unpushed)).toHaveLength(1)
+  it('shows the worktree row even without commits', () => {
+    expect(historyRows(cs(), { ...o, dirty: 2 })).toEqual([{ kind: 'worktree', count: 2 }])
+  })
+  it('marks the commits whose hash is unpushed, wherever they are in the list', () => {
+    const rows = historyRows(cs('a', 'b', 'c', 'd'), { ...o, unpushed: new Set(['b', 'd', 'zz']) })
+    expect(rows.map((r) => r.kind === 'commit' && r.unpushed)).toEqual([false, true, false, true])
+  })
+  it('marks nothing without an unpushed set (detached HEAD, no upstream)', () => {
+    expect(historyRows(cs('a', 'b'), o).some((r) => r.kind === 'commit' && r.unpushed)).toBe(false)
   })
 })

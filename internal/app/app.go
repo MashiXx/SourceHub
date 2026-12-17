@@ -825,6 +825,23 @@ func (a *App) Log(id string, q vcs.LogQuery) (cs []vcs.Commit, err error) {
 	return
 }
 
+// UnpushedCommits returns the hashes of the commits HEAD has that its upstream lacks (Git).
+// Repositories without the capability (SVN), without an upstream or on a detached HEAD give none.
+func (a *App) UnpushedCommits(id string) (hs []string, err error) {
+	err = a.withRepo(id, readOnly, func(ctx context.Context, r vcs.Repository) (e error) {
+		u, ok := r.(vcs.UnpushedLister)
+		if !ok {
+			return nil
+		}
+		hs, e = u.UnpushedHashes(ctx)
+		return
+	})
+	if hs == nil {
+		hs = []string{}
+	}
+	return
+}
+
 func (a *App) CommitFiles(id, hash string) (fs []vcs.FileChange, err error) {
 	err = a.withRepo(id, readOnly, func(ctx context.Context, r vcs.Repository) (e error) {
 		fs, e = r.CommitFiles(ctx, hash)

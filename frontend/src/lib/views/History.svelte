@@ -42,21 +42,34 @@
   const graphW = $derived(graphLanes * GRAPH_LANE_W)
   const cols = $derived(`${graph ? graphW + 'px ' : ''}minmax(0,1fr) 160px 104px 72px`)
 
-  // Git only: dirty tree on top and unpushed marks. Hidden while searching (the list is filtered) and
-  // without an upstream / on a detached HEAD (ahead is then 0, so nothing is marked).
+  // Git only: dirty tree on top and unpushed marks. The unpushed hashes come from the backend
+  // (`@{upstream}..HEAD`): this list also holds other branches, so "the first n rows" would be wrong.
   const status = $derived(ui.status[repo.id])
   const gitOnly = $derived(repoCaps(repo).push)
+  let unpushed = $state<ReadonlySet<string>>(new Set())
+  let unpushedGen = 0
+  $effect(() => {
+    const id = repo.id
+    void ui.refsVersion[id]
+    const st = ui.status[id]
+    const want = gitOnly && !!st && !!st.upstream && !st.detached && st.ahead > 0
+    void st?.ahead
+    const gen = ++unpushedGen
+    if (!want) {
+      unpushed = new Set()
+      return
+    }
+    api.unpushedCommits(id).then(
+      (hs) => { if (gen === unpushedGen) unpushed = new Set(hs ?? []) },
+      () => { if (gen === unpushedGen) unpushed = new Set() }, // marks are optional: degrade quietly
+    )
+  })
   const extras = $derived(
-    gitOnly && !searching
-      ? historyRows(commits, {
-          dirty: (status?.staged?.length ?? 0) + (status?.unstaged?.length ?? 0),
-          ahead: status && !status.detached && status.upstream ? status.ahead : 0,
-          behind: 0,
-        })
+    gitOnly
+      ? historyRows(commits, { dirty: searching ? 0 : (status?.staged?.length ?? 0) + (status?.unstaged?.length ?? 0), unpushed, behind: 0 })
       : [],
   )
   const worktree = $derived(extras[0]?.kind === 'worktree' ? extras[0] : null)
-  const unpushedCount = $derived(extras.filter((r) => r.kind === 'commit' && r.unpushed).length)
 
   let term = $state(untrack(() => pager.query.search))
   let kind = $state<SearchKind>(untrack(() => pager.query.kind))
@@ -226,9 +239,9 @@
       aria-selected={sel}
       aria-posinset={i + 1}
       aria-setsize={commits.length}
-      data-unpushed={i < unpushedCount ? '' : undefined}
+      data-unpushed={unpushed.has(c.hash) ? '' : undefined}
       class="grid h-7 cursor-default items-center gap-3 px-3 {sel ? 'bg-selection text-selection-fg' : 'hover:bg-hover'}"
-      class:unpushed={i < unpushedCount}
+      class:unpushed={unpushed.has(c.hash)}
       style="grid-template-columns: {cols}"
       onclick={() => {
         pager.selectedHash = c.hash
@@ -252,7 +265,7 @@
             <span class="truncate">{chip.label}</span>
           </span>
         {/each}
-        {#if i < unpushedCount}<span class="sr-only">{t('history.unpushed')}: </span>{/if}
+        {#if unpushed.has(c.hash)}<span class="sr-only">{t('history.unpushed')}: </span>{/if}
         <span class="truncate {!sel && (c.parents?.length ?? 0) > 1 ? 'text-muted' : ''}" title={c.subject}>{c.subject}</span>
       </div>
       <div class="truncate text-[12px] text-muted" title="{c.author} <{c.email}>">{c.author}</div>
@@ -312,6 +325,18 @@
       <div class="truncate">{t('history.date')}</div>
       <div class="truncate">{t('history.commit')}</div>
     </div>
+    {#if worktree}
+      <button
+        type="button"
+        class="worktree-row grid h-7 w-full shrink-0 cursor-default items-center gap-3 border-b border-line bg-surface-2 px-3 text-left hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+        style="grid-template-columns: {cols}"
+        title={t('history.worktreeTitle')}
+        onclick={() => (ui.view[repo.id] = 'changes')}
+      >
+        {#if graph}<span class="worktree-dot" aria-hidden="true"></span>{/if}
+        <span class="truncate font-medium text-modified">{t('history.worktree', { n: worktree.count })}</span>
+      </button>
+    {/if}
     {#if error && commits.length}
       <div class="flex shrink-0 items-start gap-2 border-b border-line bg-surface-2 px-3 py-2 text-[12px]" role="alert">
         <TriangleAlert size={14} class="mt-px shrink-0 text-deleted" aria-hidden="true" />
@@ -342,18 +367,6 @@
         {searching ? t('history.search.none', { term: pager.query.search }) : t('history.empty')}
       </div>
     {:else}
-      {#if worktree}
-        <button
-          type="button"
-          class="worktree-row grid h-7 w-full shrink-0 cursor-default items-center gap-3 border-b border-line bg-surface-2 px-3 text-left hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
-          style="grid-template-columns: {cols}"
-          title={t('history.worktreeTitle')}
-          onclick={() => (ui.view[repo.id] = 'changes')}
-        >
-          {#if graph}<span class="worktree-dot" aria-hidden="true"></span>{/if}
-          <span class="truncate font-medium text-modified">{t('history.worktree', { n: worktree.count })}</span>
-        </button>
-      {/if}
       <div
         bind:this={listEl}
         class="relative min-h-0 flex-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"

@@ -3,6 +3,7 @@ module sourcehub
 go 1.26.0
 
 require (
+	github.com/fsnotify/fsevents v0.2.0
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/wailsapp/wails/v2 v2.17.2
 	golang.org/x/sys v0.48.0

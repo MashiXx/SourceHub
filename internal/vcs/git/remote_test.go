@@ -412,3 +412,20 @@ func TestRemoteHeadsReportsNewCommit(t *testing.T) {
 		t.Fatal("unreachable remote should error")
 	}
 }
+
+func TestRemoteHeadsNeverPrompts(t *testing.T) {
+	r := Open(execx.Runner{Bin: "git"}, t.TempDir())
+	rr, args := r.lsRemoteCmd("origin", "refs/heads/main")
+	env := strings.Join(rr.Env, "\n")
+	for _, want := range []string{"GIT_ASKPASS=", "SSH_ASKPASS=", "GCM_INTERACTIVE=never", "GIT_TERMINAL_PROMPT=0"} {
+		if !strings.Contains(env+"\n", want+"\n") {
+			t.Errorf("env lacks %s: %v", want, rr.Env)
+		}
+	}
+	line := strings.Join(args, " ")
+	for _, want := range []string{"core.askPass=", "credential.interactive=never", "ls-remote --heads origin refs/heads/main"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("args lack %q: %v", want, args)
+		}
+	}
+}

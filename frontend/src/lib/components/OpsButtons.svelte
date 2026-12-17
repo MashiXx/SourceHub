@@ -146,11 +146,12 @@
         {#if fresh && behind === 0}
           <span
             class="absolute -top-1.5 left-[calc(50%+4px)] grid h-4 place-items-center rounded-full bg-badge px-1 text-[10px] leading-none font-semibold text-on-badge ring-2 ring-surface-0"
-            title={t('ops.incomingTip')}>{t('ops.incoming')}</span
+            title={t('ops.incomingTip')} aria-hidden="true">{t('ops.incoming')}</span
           >
         {/if}
       </span>
       <span class="cap">{t(labels.pullCaption)}</span>
+      {#if fresh && behind === 0}<span class="sr-only">{t('ops.incomingSr')}</span>{/if}
     </button>
     {#if modes}
       <button

@@ -119,6 +119,7 @@ test.describe('Tab out of popup menus moves focus to the adjacent control', () =
 
   test('theme menu', async ({ page }) => {
     await open(page)
+    await expect(page.getByRole('tab').first()).toBeVisible() // the tabs are the control after Theme: measure with them in place
     const btn = page.getByRole('button', { name: 'Theme' }).first()
     const { next, prev } = await neighbours(page, btn)
     for (const [key, want] of [['Tab', next], ['Shift+Tab', prev]] as const) {

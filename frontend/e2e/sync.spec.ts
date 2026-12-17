@@ -127,6 +127,20 @@ test.describe('first pull and Synchronize', () => {
 })
 
 test.describe('background detection of incoming changes', () => {
+  /** Records the repo id of every RemoteHeads call from page load on (window.__asked). */
+  const askedSpy = (page: import('@playwright/test').Page) =>
+    page.addInitScript(() => {
+      const w = window as any
+      w.__asked = []
+      const t = setInterval(() => {
+        const a = w.go?.app?.App
+        if (!a || a.__spied) return
+        a.__spied = true
+        const orig = a.RemoteHeads
+        a.RemoteHeads = (...args: unknown[]) => (w.__asked.push(args[0]), orig(...args))
+        clearInterval(t)
+      }, 0)
+    })
   const sourcehub = (page: import('@playwright/test').Page) => page.getByRole('tab', { name: /SourceHub/i })
 
   test('a new commit on the remote marks the tab and the Pull button until a fetch', async ({ page }) => {
@@ -141,20 +155,22 @@ test.describe('background detection of incoming changes', () => {
   })
 
   test('nothing new on the remote: no mark; SVN tabs are never asked', async ({ page }) => {
+    await askedSpy(page)
     await open(page, '', { clock: false })
-    await spy(page, ['RemoteHeads'])
     await expect(sourcehub(page)).toBeVisible()
+    // The Git tab was asked, so the spy works; the SVN tab never is.
+    await expect.poll(() => page.evaluate(() => (window as any).__asked)).toContain('d:/mashicode/sourcehub')
     await expect(sourcehub(page).locator('[data-incoming]')).toHaveCount(0)
     await page.getByRole('tab', { name: /legacy-svn/ }).click()
     await expect(page.locator('[data-incoming]')).toHaveCount(0)
-    const asked = (await calls(page, 'RemoteHeads')).map((c) => c[0])
-    expect(asked).not.toContain('d:/work/legacy-svn')
+    expect(await page.evaluate(() => (window as any).__asked)).not.toContain('d:/work/legacy-svn')
   })
 
   test('an unreachable remote is ignored quietly', async ({ page }) => {
+    await askedSpy(page)
     await open(page, 'incomingfail', { clock: false })
+    await expect.poll(() => page.evaluate(() => (window as any).__asked)).toContain('d:/mashicode/sourcehub') // the failing call happened
     await expect(sourcehub(page)).toBeVisible()
-    await page.waitForTimeout(500)
     await expect(page.locator('[data-incoming]')).toHaveCount(0)
     await expect(page.getByRole('status').filter({ hasText: /fail|error/i })).toHaveCount(0)
   })

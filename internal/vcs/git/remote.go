@@ -274,9 +274,8 @@ func (r *Repo) RemoteHeads(ctx context.Context) (map[string]string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, remoteHeadsTimeout)
 	defer cancel()
-	rr := r.runner
-	rr.Env = append(append([]string{}, rr.Env...), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never")
-	out, err := rr.Run(ctx, r.root, withBase([]string{"ls-remote", "--heads", remote, ref})...)
+	rr, args := r.lsRemoteCmd(remote, ref)
+	out, err := rr.Run(ctx, r.root, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -287,4 +286,12 @@ func (r *Repo) RemoteHeads(ctx context.Context) (map[string]string, error) {
 		}
 	}
 	return empty, nil
+}
+
+// lsRemoteCmd is the runner and arguments of the background ls-remote: never prompts (see
+// execx.NoPrompt; GIT_TERMINAL_PROMPT=0 is already in the runner's environment).
+func (r *Repo) lsRemoteCmd(remote, ref string) (execx.Runner, []string) {
+	rr, pre := execx.NoPrompt(r.runner, true)
+	rr.Env = append(rr.Env, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0")
+	return rr, withBase(append(pre, "ls-remote", "--heads", remote, ref))
 }

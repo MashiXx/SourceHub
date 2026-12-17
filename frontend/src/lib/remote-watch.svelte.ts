@@ -38,7 +38,7 @@ async function poll(id: string) {
     const h = await api.remoteHeads(id)
     if ((epoch.get(id) ?? 0) !== ep || !eligible(id)) return
     if (h?.remote && h?.tracking && h.remote !== h.tracking) incoming[id] = true
-    else delete incoming[id]
+    else if (incoming[id]) delete incoming[id]
   } catch {
     /* offline, auth needed, timeout: background detection never nags */
   } finally {

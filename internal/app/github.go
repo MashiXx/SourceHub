@@ -79,12 +79,7 @@ func (a *App) credRunner(silent bool) (github.GitRunner, error) {
 		return nil, a.gitErr
 	}
 	r := git.NewRunner(a.gitPath)
-	r.Env = append(r.Env, "GIT_ASKPASS=", "SSH_ASKPASS=")
-	pre := []string{"-c", "core.askPass="}
-	if silent {
-		r.Env = append(r.Env, "GCM_INTERACTIVE=never")
-		pre = append(pre, "-c", "credential.interactive=never")
-	}
+	r, pre := execx.NoPrompt(r, silent)
 	return credGit{Runner: r, pre: pre}, nil
 }
 

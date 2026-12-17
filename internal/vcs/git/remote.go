@@ -45,7 +45,24 @@ func (r *Repo) pullNow(ctx context.Context, o vcs.PullOptions, progress func(str
 	if o.Rebase {
 		mode = "--rebase"
 	}
-	return r.streamNow(ctx, progress, "pull", "--progress", mode)
+	return mapPullErr(r.streamNow(ctx, progress, "pull", "--progress", mode))
+}
+
+// mapPullErr turns "local changes would be overwritten" into a structured code
+// so the UI can offer to stash, pull and restore.
+func mapPullErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	var ce *execx.CmdError
+	if !errors.As(err, &ce) {
+		return err
+	}
+	msg := err.Error()
+	if strings.Contains(msg, "would be overwritten") || strings.Contains(msg, "Please commit your changes or stash them") {
+		return apperr.Wrap("pull_would_overwrite", err)
+	}
+	return err
 }
 
 // Push pushes the current branch, always with an explicit

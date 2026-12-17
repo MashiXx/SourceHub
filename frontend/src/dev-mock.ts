@@ -9,7 +9,7 @@
 // window.__mock.diffFail is true), ?discardchanged (DiscardChecked fails with changed_since_confirm),
 // ?oldsvn (svn 1.9: password on the command line), ?watchdegraded (first tab: linked git dir not watched),
 // ?watchstatusfail (WatchStatus itself fails), ?signindelay=<ms> (SetCredentials latency),
-// ?linechanged (StageLines/DiscardLines fail with content_changed), ?notutf8 (every FileDiff is flagged not UTF-8), ?dirtycheckout (CheckoutBranch fails with checkout_would_overwrite), ?corruptsettings (startup notice: settings moved to a backup), ?commitneedschildren (SVN commit needs unmarked rows),
+// ?linechanged (StageLines/DiscardLines fail with content_changed), ?notutf8 (every FileDiff is flagged not UTF-8), ?dirtycheckout (CheckoutBranch fails with checkout_would_overwrite), ?dirtypull (Pull fails with pull_would_overwrite until stashed), ?corruptsettings (startup notice: settings moved to a backup), ?commitneedschildren (SVN commit needs unmarked rows),
 // ?mergeconflict (the SourceHub tab starts with a merge stopped on conflicts),
 // ?blamefiles (the SourceHub tab lists a .png and a latin1.txt row), ?bigblame (Blame of any .ts file returns 6,000 lines). Blame of *.png / latin1.txt / new tracked files fails like the backend (binary / not UTF-8 / untracked).
 // ?gitextras: the SourceHub repo has two submodules (one not initialised), a linked worktree and Git LFS with a tracked pattern, and origin has a separate push URL; without it there are none (the sidebar shows no such sections). ?lfsmissing: git-lfs is not installed. ?wtdirty: removing the linked worktree first fails with worktree_dirty. Calls are logged in window.__mock.extraCalls.
@@ -191,6 +191,11 @@ function startOp(repoId: string, kind: 'fetch' | 'pull' | 'push' | 'update' | 's
     const url = 'https://svn.example.com/legacy/trunk'
     consoleProc(repoId, 'svn update --non-interactive', 'write', true, [], { ms: 350, code: 1 })
     setTimeout(() => finishOp(repoId, kind, opId, appErr('svn_auth_required', { url }, `svn: E170013: Unable to connect to a repository at URL '${url}'`)), 400)
+    return delay(opId)
+  }
+  if (kind === 'pull' && q.has('dirtypull') && !mock.dirtyStashed) {
+    // ?dirtypull: the working tree is dirty until it is stashed (then the pull goes through).
+    setTimeout(() => finishOp(repoId, kind, opId, appErr('pull_would_overwrite')), 100)
     return delay(opId)
   }
   consoleForOp(repoId, kind, q.has('opfail'))

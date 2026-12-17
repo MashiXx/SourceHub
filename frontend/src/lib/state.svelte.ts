@@ -1,8 +1,9 @@
 // Global UI state shared by all views.
 import { api, errText, onEvent, type GitInfo, type RepoInfo, type Status } from './api'
-import { choose } from './dialogs.svelte'
+import { choose, confirm } from './dialogs.svelte'
+import { withAutoStash } from './auto-stash'
 import { toast } from './toast.svelte'
-import { applyLanguage, errorCode, t, tn, type Lang } from './i18n/index.svelte'
+import { applyLanguage, errorCode, t, tn, translateError, type Lang } from './i18n/index.svelte'
 import { OpsTracker, type DoneEvent, type OpKind, type TrackedOp } from './ops-tracker'
 import { Refresher } from './refresher'
 import { repoCaps, updateCheckSummary, vcsLabels } from './vcs-ui'
@@ -406,8 +407,55 @@ function recordLastOp(p: DoneEvent) {
   }
 }
 
+/** Pull runs a caller drives to the end (auto-stash): resolved with the op's error ('' on success). */
+const pullWaiters = new Map<string, (error: string) => void>()
+
+/** Start a pull and wait for it to finish; throws the op's error (or when it could not start). */
+async function pullAndWait(id: string, rebase: boolean): Promise<void> {
+  const done = new Promise<string>((resolve) => pullWaiters.set(id, resolve))
+  try {
+    if (!(await startOp(id, 'pull', { rebase }))) throw new Error(t('ops.alreadyRunning', { name: opName('pull', id) }))
+  } catch (e) {
+    pullWaiters.delete(id)
+    throw e
+  }
+  const err = await done
+  if (err) throw new Error(err)
+}
+
+/** A pull blocked by local changes: ask, then stash, pull again and restore (nothing is lost when a step fails). */
+async function offerStashPull(p: DoneEvent) {
+  const repo = repoById(p.repoId)
+  if (!repo || refuseDuringOperation(p.repoId)) return
+  const go = await confirm({
+    title: t('refs.autoStash.title'),
+    message: t('pull.autoStash.message'),
+    okLabel: t('pull.autoStash.ok'),
+  })
+  if (!go) return
+  const name = opName('pull', p.repoId)
+  try {
+    const rebase = pullMode.value === 'rebase' && repoCaps(repo).rebase
+    if (await withAutoStash(repo, 'pull', () => pullAndWait(p.repoId, rebase))) toast('success', t('ops.done', { name }))
+  } catch (e) {
+    toast('error', t('ops.failed', { name }), translateError(errText(e)))
+  }
+}
+
 function opFinished(p: DoneEvent) {
+  const waiter = p.kind === 'pull' ? pullWaiters.get(p.repoId) : undefined
+  if (waiter) {
+    pullWaiters.delete(p.repoId)
+    recordLastOp(p)
+    waiter(p.error)
+    return
+  }
   const name = opName(p.kind, p.repoId)
+  if (p.kind === 'pull' && p.error && errorCode(p.error) === 'pull_would_overwrite' && isOpen(p.repoId) && repoCaps(repoById(p.repoId)).stash) {
+    recordLastOp(p)
+    void offerStashPull(p)
+    return
+  }
   const retried = authRetried.delete(p.repoId)
   const url = p.error ? authRequiredUrl(p.error) : null
   if (url !== null && !retried && isOpen(p.repoId) && (p.kind === 'fetch' || p.kind === 'pull' || p.kind === 'update' || p.kind === 'switch' || p.kind === 'merge')) {

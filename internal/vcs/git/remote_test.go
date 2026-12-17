@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"sourcehub/internal/apperr"
 	"sourcehub/internal/execx"
 	"sourcehub/internal/vcs"
 )
@@ -336,5 +337,23 @@ func TestPushAmbiguousRemote(t *testing.T) {
 	run("remote", "add", "alpha", newBare(t))
 	if err := openTest(t, dir).Push(bg, vcs.PushOptions{}, nil); !errors.Is(err, ErrAmbiguousRemote) {
 		t.Fatalf("err = %v, want ErrAmbiguousRemote", err)
+	}
+}
+
+func TestPullDirtyTreeCode(t *testing.T) {
+	bare := seededRemote(t)
+	dirA, runA := cloneOf(t, bare)
+	dirB, runB := cloneOf(t, bare)
+	commitFile(t, dirB, runB, "a.txt", "from B\n", "B edits a")
+	runB("push", "-q")
+	runA("fetch", "-q")
+	writeFile(t, dirA, "a.txt", "local edit\n") // uncommitted change to a file the pull touches
+
+	err := openTest(t, dirA).Pull(bg, vcs.PullOptions{}, nil)
+	if got := apperr.Code(err); got != "pull_would_overwrite" {
+		t.Fatalf("Pull code = %q (err %v), want pull_would_overwrite", got, err)
+	}
+	if got := strings.TrimSpace(runA("show", ":a.txt")); got != "a" {
+		t.Fatalf("index changed: %q", got)
 	}
 }

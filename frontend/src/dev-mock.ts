@@ -213,6 +213,12 @@ function finishOp(repoId: string, kind: string, opId: string, error: string) {
   opTimers.delete(opId)
   if (running.get(repoId)?.opId !== opId) return
   running.delete(repoId)
+  const st = statuses[repoId]
+  if (!error && kind === 'pull' && st && repos[repoId]?.kind === 'git' && (st.behind > 0 || (q.has('incoming') && !mock.fetchedIncoming))) {
+    // A Git pull that brings commits: merged in, so HEAD moves and nothing is behind any more.
+    st.behind = 0
+    st.headShort = 'c0ffee1'
+  }
   if (!error && (kind === 'fetch' || kind === 'pull')) mock.fetchedIncoming = true
   if (!error && kind === 'switch' && statuses[repoId]) statuses[repoId].branch = mock.svnCalls.filter((c) => c.kind === 'switch').pop()?.url?.split('/').pop() ?? statuses[repoId].branch
   if (!error && (kind === 'pull' || kind === 'update') && statuses[repoId] && repos[repoId]?.kind === 'svn') statuses[repoId].behind = 0

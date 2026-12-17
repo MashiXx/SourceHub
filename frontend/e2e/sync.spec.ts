@@ -34,6 +34,19 @@ test.describe('pull with local changes', () => {
     await expect(toasts.getByText('Pull completed')).toHaveCount(0) // the status bar's last-op text is separate
   })
 
+  test('a stash-pull that fails partway says the changes stay in the stash', async ({ page }) => {
+    // The pull after the stash fails (?opfail) and popping the stash back conflicts (?stashconflict).
+    await open(page, 'dirtypull&opfail&stashconflict')
+    await spy(page, ['StashApply'])
+    await page.getByRole('button', { name: 'Pull', exact: true }).click()
+    const dlg = page.getByRole('alertdialog').or(page.getByRole('dialog'))
+    await dlg.getByRole('button', { name: 'Stash and pull' }).click()
+    const toasts = page.locator('div[aria-live="polite"], div[aria-live="assertive"]')
+    await expect(toasts.getByText('Pull failed').first()).toBeVisible()
+    await expect(toasts.getByText('Pull did not finish, and your changes stay in the stash').first()).toBeVisible()
+    expect(await calls(page, 'StashApply')).toHaveLength(1) // the restore was tried
+  })
+
   test('declining the auto-stash leaves everything as it was', async ({ page }) => {
     await open(page, 'dirtypull')
     await spy(page, ['StashSave'])
@@ -107,14 +120,29 @@ test.describe('first pull and Synchronize', () => {
     expect(await calls(page, 'StartPush')).toEqual([])
   })
 
-  test('Synchronize with nothing to do runs nothing', async ({ page }) => {
+  test('Synchronize when in sync pulls (nothing comes) and pushes nothing', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('sh.pullMode', 'merge'))
     await open(page, 'syncnoop', { clock: false })
     await spy(page, ['StartPull', 'StartPush'])
     await page.getByRole('button', { name: 'Push options' }).click()
     await page.getByRole('menuitem', { name: 'Synchronize' }).click()
     await expect(page.getByText('Already in sync').first()).toBeVisible()
-    expect(await calls(page, 'StartPull')).toEqual([])
+    expect(await calls(page, 'StartPull')).toHaveLength(1) // the behind count may be stale: always pull
     expect(await calls(page, 'StartPush')).toEqual([])
+  })
+
+  test('Synchronize pulls commits the last fetch did not see', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('sh.pullMode', 'merge'))
+    await open(page, 'incoming&syncnoop', { clock: false })
+    const tab = page.getByRole('tab', { name: /SourceHub/i })
+    await expect(tab.locator('[data-incoming]')).toBeVisible()
+    await spy(page, ['StartPull', 'StartPush'])
+    await page.getByRole('button', { name: 'Push options' }).click()
+    await page.getByRole('menuitem', { name: 'Synchronize' }).click()
+    await expect(page.getByText('Synchronize completed').first()).toBeVisible()
+    expect(await calls(page, 'StartPull')).toHaveLength(1)
+    expect(await calls(page, 'StartPush')).toEqual([])
+    await expect(tab.locator('[data-incoming]')).toHaveCount(0)
   })
 
   test('SVN tabs have no Synchronize', async ({ page }) => {

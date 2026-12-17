@@ -1,9 +1,9 @@
 import { errText, type RepoInfo } from './api'
-import { withAutoStash } from './auto-stash'
+import { withAutoStash, type AutoStashResult } from './auto-stash'
 import { choose, confirm } from './dialogs.svelte'
 import { errorCode, t, translateError } from './i18n/index.svelte'
 import { isPullModeChosen, pullMode, setPullMode } from './pull-mode.svelte'
-import { opAndWait, opName, refresh, refuseDuringOperation, ui } from './state.svelte'
+import { isCurrent, opAndWait, opName, refresh, refuseDuringOperation, tabGeneration, ui, type OpWait } from './state.svelte'
 import { toast } from './toast.svelte'
 import { hasPullModes, repoCaps } from './vcs-ui'
 
@@ -32,43 +32,57 @@ export function canSynchronize(repo: RepoInfo | undefined | null): boolean {
   return !!s && !!s.upstream && !s.detached
 }
 
+/** What tells whether a pull brought commits: HEAD and the ahead/behind counts. */
+const syncMark = (id: string) => {
+  const s = ui.status[id]
+  return s ? `${s.headShort}|${s.ahead}|${s.behind}` : ''
+}
+
 /**
- * Pull (when behind) then push (when ahead). Stops at the first failure and says which step
- * failed; commits already pulled stay. A pull blocked by local changes offers the auto-stash.
+ * Pull, then push when ahead. The pull always runs (a no-op when up to date): the behind count is
+ * only as fresh as the last fetch, so the remote may have commits it does not show yet. Stops at the
+ * first failure and says which step failed; commits already pulled stay. A pull blocked by local
+ * changes offers the auto-stash. Stops quietly when a step was refused or canceled, or the tab closed.
  */
 export async function synchronize(repo: RepoInfo): Promise<void> {
   if (!canSynchronize(repo) || refuseDuringOperation(repo.id)) return
   const id = repo.id
+  const gen = tabGeneration(id)
+  const live = () => isCurrent(id, gen)
   const fail = (kind: 'pull' | 'push', e: unknown) => toast('error', t('ops.failed', { name: opName(kind, id) }), translateError(errText(e)))
 
-  let pulled = false
-  if ((ui.status[id]?.behind ?? 0) > 0) {
-    const rebase = await pullRebaseFlag(repo)
-    if (rebase === null) return
+  const rebase = await pullRebaseFlag(repo)
+  if (rebase === null || !live()) return
+  const before = syncMark(id)
+  let pulled: OpWait | AutoStashResult
+  try {
+    pulled = await opAndWait(id, 'pull', { rebase })
+  } catch (e) {
+    if (errorCode(errText(e)) !== 'pull_would_overwrite' || !repoCaps(repo).stash || !live()) return fail('pull', e)
+    const go = await confirm({ title: t('refs.autoStash.title'), message: t('pull.autoStash.message'), okLabel: t('pull.autoStash.ok') })
+    if (!go || !live()) return
     try {
-      await opAndWait(id, 'pull', { rebase })
-    } catch (e) {
-      if (errorCode(errText(e)) !== 'pull_would_overwrite' || !repoCaps(repo).stash) return fail('pull', e)
-      const go = await confirm({ title: t('refs.autoStash.title'), message: t('pull.autoStash.message'), okLabel: t('pull.autoStash.ok') })
-      if (!go) return
-      try {
-        if ((await withAutoStash(repo, 'pull', () => opAndWait(id, 'pull', { rebase }))) === 'busy') return
-      } catch (e2) {
-        return fail('pull', e2)
-      }
+      pulled = await withAutoStash(repo, { stash: 'pull', label: opName('pull', id) }, () => opAndWait(id, 'pull', { rebase }))
+    } catch (e2) {
+      return fail('pull', e2)
     }
-    pulled = true
-    await refresh(id)
   }
+  // 'kept' pulled too (the stash notice was shown); anything else but 'done' stopped and said why.
+  if ((pulled !== 'done' && pulled !== 'kept') || !live()) return
+  await refresh(id)
+  if (!live()) return
+  const brought = syncMark(id) !== before
 
   let pushed = false
   if ((ui.status[id]?.ahead ?? 0) > 0) {
+    let r: OpWait
     try {
-      await opAndWait(id, 'push')
+      r = await opAndWait(id, 'push')
     } catch (e) {
       return fail('push', e)
     }
+    if (r !== 'done' || !live()) return
     pushed = true
   }
-  toast(pulled || pushed ? 'success' : 'info', t(pulled || pushed ? 'ops.syncDone' : 'ops.syncUpToDate'))
+  toast(brought || pushed ? 'success' : 'info', t(brought || pushed ? 'ops.syncDone' : 'ops.syncUpToDate'))
 }

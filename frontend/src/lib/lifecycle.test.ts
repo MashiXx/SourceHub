@@ -29,6 +29,11 @@ const api = {
   restoreTabs: vi.fn(async () => []),
   settingsNotice: vi.fn(async () => ({ backupPath: '', readOnly: false, readError: '' })),
   setLanguage: vi.fn(async () => {}),
+  startPull: vi.fn(async (_id: string, _rebase: boolean) => 'op-pull'),
+  startPush: vi.fn(async (_id: string, _force: boolean) => 'op-push'),
+  stashSave: vi.fn(async (_id: string, _msg: string, _untracked: boolean, _keep: boolean) => {}),
+  stashList: vi.fn(async (_id: string): Promise<any[]> => [{ ref: 'stash@{0}', hash: 'h1' }]),
+  stashApply: vi.fn(async (_id: string, _ref: string, _hash: string, _pop: boolean) => {}),
 }
 
 vi.mock('./api', () => ({
@@ -43,7 +48,8 @@ vi.mock('../../wailsjs/runtime/runtime', () => ({}))
 
 const { MutationGate } = await import('./mutation')
 const state = await import('./state.svelte')
-const { ui, addTab, closeTab, runMutation, isCurrent, tabGeneration, startApp } = state
+const { ui, addTab, closeTab, runMutation, isCurrent, tabGeneration, startApp, opAndWait } = state
+const { withAutoStash } = await import('./auto-stash')
 const { toasts, activity, toast, dismiss, MAX_TOASTS, MAX_ACTIVITY, clearActivity } = await import('./toast.svelte')
 const { requestSignIn, submitSignIn, signIn } = await import('./auth.svelte')
 const { command } = await import('./commands')
@@ -238,6 +244,67 @@ describe('stale async feedback', () => {
     await flush()
     await flush()
     expect(toasts.list.filter((t) => t.kind === 'success')).toEqual([])
+  })
+})
+
+describe('operations a caller waits for (auto-stash, Synchronize)', () => {
+  const texts = () => toasts.list.map((t) => t.title)
+
+  it('closing the tab ends the wait; a pull of the reopened tab is not routed to it', async () => {
+    addTab(info('g', 1))
+    await flush()
+    const waited = opAndWait('g', 'pull', { rebase: false })
+    await flush()
+    closeTab('g')
+    expect(await waited).toBe('closed')
+    addTab(info('g', 2))
+    await flush()
+    api.startPull.mockResolvedValueOnce('op-pull-2')
+    expect(await state.startOp('g', 'pull', { rebase: false })).toBe(true)
+    handlers.get('op:done')!({ opId: 'op-pull-2', repoId: 'g', kind: 'pull', error: '' })
+    await flush()
+    expect(texts()).toContain('Pull completed') // handled as a plain pull
+  })
+
+  it('a refused start returns quietly: the refusal is said once, not again as a failure', async () => {
+    addTab(info('g', 1))
+    await flush()
+    expect(await state.startOp('g', 'push')).toBe(true)
+    expect(await opAndWait('g', 'pull', { rebase: false })).toBe('refused')
+    expect(texts().filter((x) => /already running/.test(x))).toHaveLength(1)
+    expect(texts().some((x) => /failed/i.test(x))).toBe(false)
+    handlers.get('op:done')!({ opId: 'op-push', repoId: 'g', kind: 'push', error: '' })
+  })
+
+  it('a canceled op is said once and ends the wait', async () => {
+    addTab(info('g', 1))
+    await flush()
+    const waited = opAndWait('g', 'push')
+    await flush()
+    handlers.get('op:done')!({ opId: 'op-push', repoId: 'g', kind: 'push', error: 'canceled' })
+    expect(await waited).toBe('canceled')
+    expect(texts().filter((x) => /canceled/i.test(x))).toHaveLength(1)
+  })
+
+  it('auto-stash: a tab closed during the pull leaves the stash alone and says where the changes are', async () => {
+    addTab(info('g', 1))
+    await flush()
+    const r = withAutoStash(ui.tabs[0], { stash: 'pull', label: 'Pull' }, () => opAndWait('g', 'pull', { rebase: false }))
+    for (let i = 0; i < 5; i++) await flush()
+    expect(api.startPull).toHaveBeenCalledTimes(1)
+    closeTab('g')
+    expect(await r).toBe('stopped')
+    expect(api.stashApply).not.toHaveBeenCalled()
+    expect(texts()).toContain('Pull stopped because the tab was closed; your changes stay in the stash')
+  })
+
+  it('auto-stash: a failed step whose restore conflicts says the changes stay in the stash', async () => {
+    addTab(info('g', 1))
+    await flush()
+    api.stashApply.mockRejectedValueOnce('stash_conflict')
+    await expect(withAutoStash(ui.tabs[0], { stash: 'pull', label: 'Pull' }, () => Promise.reject(new Error('conflicts')))).rejects.toThrow('conflicts')
+    expect(api.stashApply).toHaveBeenCalledTimes(1)
+    expect(texts()).toContain('Pull did not finish, and your changes stay in the stash (restoring them conflicts)')
   })
 })
 

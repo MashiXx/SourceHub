@@ -74,6 +74,19 @@ test.describe('workspace', () => {
     expect((await waitCalls(page, 'Stage', 2))[1]).toEqual(['d:/mashicode/sourcehub', ['thư mục/tệp mới.txt']])
   })
 
+  test('toolbar: Commit goes to the commit message, Stash opens the stash dialog (Git only)', async ({ page }) => {
+    await open(page)
+    await sidebarNav(page, 'History').click()
+    await page.getByRole('button', { name: 'Commit', exact: true }).first().click()
+    await expect(page.getByRole('textbox', { name: 'Commit message' })).toBeFocused()
+    await page.getByRole('button', { name: 'Stash', exact: true }).click()
+    await expect(page.getByRole('dialog', { name: 'Stash changes' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    // SVN has no stash: no button.
+    await page.getByRole('tab', { name: /legacy-svn/ }).click()
+    await expect(page.locator('header').getByRole('button', { name: 'Stash', exact: true })).toHaveCount(0)
+  })
+
   test('commit with a message', async ({ page }) => {
     await open(page)
     await spy(page, ['Commit'])

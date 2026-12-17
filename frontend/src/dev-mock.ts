@@ -149,7 +149,7 @@ const remotes: Record<string, any[]> = {
 const lfsState: Record<string, { installed: boolean; tracked: string[]; files: number }> = {
   [SRC]: { installed: gitExtras && !q.has('lfsmissing'), tracked: gitExtras ? ['*.psd'] : [], files: gitExtras ? 3 : 0 },
 }
-const mock = { pickFolder: null as string | null, historyCalls: [] as string[], rebaseCalls: [] as { base: string; items: any[] }[], stashStaleDone: false, tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[], conflictCalls: [] as any[], svnCalls: [] as { kind: string; id: string; [k: string]: any }[], fileCalls: [] as { kind: string; id: string; paths?: string[]; from?: string; to?: string; keepLocal?: boolean; rev?: string }[], extraCalls: [] as { kind: string; id: string; [k: string]: any }[], explorerCalls: [] as { kind: string; id: string; [k: string]: any }[], layoutSaves: 0 }
+const mock = { pickFolder: null as string | null, historyCalls: [] as string[], rebaseCalls: [] as { base: string; items: any[] }[], stashStaleDone: false, dirtyStashed: false, tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[], conflictCalls: [] as any[], svnCalls: [] as { kind: string; id: string; [k: string]: any }[], fileCalls: [] as { kind: string; id: string; paths?: string[]; from?: string; to?: string; keepLocal?: boolean; rev?: string }[], extraCalls: [] as { kind: string; id: string; [k: string]: any }[], explorerCalls: [] as { kind: string; id: string; [k: string]: any }[], layoutSaves: 0 }
 ;(window as any).__mock = mock
 
 let theme = q.get('theme') || 'system'
@@ -546,6 +546,7 @@ const App = {
     if (repos[id]?.kind !== 'git') return reject('unsupported')
     const list = (stashes[id] ??= [])
     list.unshift(mkStash(Math.random().toString(16).slice(2).padEnd(40, '0'), message, statuses[id]?.branch ?? 'main', 0))
+    mock.dirtyStashed = true
     stashRefs(id)
     changed(id, true)
     return delay(undefined)
@@ -584,7 +585,8 @@ const App = {
   CheckoutBranch: (id: string, name: string) => {
     const list = branches[id]
     if (!list || repos[id]?.kind !== 'git') return reject('unsupported')
-    if (q.has('dirtycheckout')) return reject('checkout_would_overwrite', { name })
+    // ?dirtycheckout: the working tree is dirty until it is stashed (then the switch goes through).
+    if (q.has('dirtycheckout') && !mock.dirtyStashed) return reject('checkout_would_overwrite', { name })
     let target = list.find((b) => !b.remote && !b.tag && b.name === name)
     if (!target) {
       const rem = list.find((b) => b.remote && b.name === name)

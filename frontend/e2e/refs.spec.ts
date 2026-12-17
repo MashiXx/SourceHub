@@ -79,10 +79,30 @@ test.describe('branches & tags', () => {
     await expect(page.getByRole('menu')).toHaveCount(0)
   })
 
-  test('checkout blocked by local changes shows the translated error', async ({ page }) => {
+  test('checkout blocked by local changes offers stash, switch and restore (SmartGit-style)', async ({ page }) => {
     await open(page, 'dirtycheckout')
+    await spy(page, ['StashSave', 'CheckoutBranch', 'StashApply'])
     await page.getByRole('button', { name: 'develop', exact: true }).first().dblclick()
-    await expect(page.getByText(/uncommitted changes would be overwritten/).first()).toBeVisible()
+    const dlg = page.getByRole('alertdialog').or(page.getByRole('dialog'))
+    await expect(dlg).toContainText('develop')
+    await dlg.getByRole('button', { name: 'Stash and switch' }).click()
+    await expect(page.getByText('Switched to develop; your changes are back').first()).toBeVisible()
+    const save = await calls(page, 'StashSave')
+    expect(save[0][1]).toContain('develop')
+    expect(save[0][2]).toBe(true) // untracked files too
+    expect(await calls(page, 'CheckoutBranch')).toHaveLength(2) // refused, then after the stash
+    const apply = await calls(page, 'StashApply')
+    expect(apply[0][3]).toBe(true) // popped
+  })
+
+  test('declining the auto-stash leaves everything as it was', async ({ page }) => {
+    await open(page, 'dirtycheckout')
+    await spy(page, ['StashSave'])
+    await page.getByRole('button', { name: 'develop', exact: true }).first().dblclick()
+    const dlg = page.getByRole('alertdialog').or(page.getByRole('dialog'))
+    await dlg.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dlg).toHaveCount(0)
+    expect(await calls(page, 'StashSave')).toEqual([])
   })
 
   test('remote branch with an existing local namesake offers "Check out local branch"', async ({ page }) => {

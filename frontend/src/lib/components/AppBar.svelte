@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { GitBranchPlus, RefreshCw } from '@lucide/svelte'
+  import { Archive, GitBranchPlus, GitCommitHorizontal, RefreshCw } from '@lucide/svelte'
   import type { RepoInfo } from '../api'
   import { refreshAll, ui } from '../state.svelte'
   import OpsButtons from './OpsButtons.svelte'
@@ -7,10 +7,15 @@
   import { t } from '../i18n/index.svelte'
   import { repoCaps } from '../vcs-ui'
   import { openRefDialog } from '../ref-actions.svelte'
+  import { command, shortcutText } from '../commands'
 
   let { repo }: { repo: RepoInfo } = $props()
 
   const caps = $derived(repoCaps(repo))
+  // The daily loop on the toolbar (SmartGit): Commit (to the commit message) and Stash, as the menu commands.
+  const commitCmd = command('repo.commit')
+  const stashCmd = command('repo.stash')
+  const busy = $derived(!!ui.mutation[repo.id])
   let spinning = $state(false)
 
   async function doRefresh() {
@@ -34,6 +39,17 @@
         <span>{t('refs.toolbarBranch')}</span>
       </button>
     {/if}
+    <span class="appbar-sep" aria-hidden="true"></span>
+    <button class="appbar-btn" title={t('appbar.commitTip', { key: shortcutText(commitCmd.shortcut ?? '') })} disabled={busy} onclick={() => commitCmd.run()}>
+      <GitCommitHorizontal size={18} />
+      <span>{t('appbar.commit')}</span>
+    </button>
+    {#if caps.stash}
+      <button class="appbar-btn" title={t('appbar.stashTip')} disabled={busy} onclick={() => stashCmd.run()}>
+        <Archive size={18} />
+        <span>{t('appbar.stash')}</span>
+      </button>
+    {/if}
   </div>
 
   <div class="flex-1"></div>
@@ -48,6 +64,12 @@
 </header>
 
 <style>
+  .appbar-sep {
+    width: 1px;
+    height: 28px;
+    margin: 0 4px;
+    background: var(--border-panel);
+  }
   /* Toolbar button: 18px icon above a 12px caption. Shared with ThemeToggle (and mirrored by OpsButtons). */
   :global(.appbar-btn) {
     display: flex;

@@ -41,10 +41,68 @@ async function run(repo: RepoInfo, fn: () => Promise<unknown>, failTitle: string
   return ok
 }
 
-export function checkoutBranch(repo: RepoInfo, b: Branch): Promise<boolean> {
-  if (b.tag || b.current) return Promise.resolve(false)
-  if (refuseDuringOperation(repo.id)) return Promise.resolve(false)
-  return run(repo, () => api.checkoutBranch(repo.id, b.name), t('refs.err.checkout', { name: b.name }))
+/** Checks out `name`; 'dirty' when local changes block it and stash can help (nothing is toasted then). */
+async function tryCheckout(repo: RepoInfo, name: string): Promise<'ok' | 'dirty' | 'failed'> {
+  let ok = false
+  try {
+    await runMutation(repo.id, 'refs', async () => {
+      await api.checkoutBranch(repo.id, name)
+      ok = true
+    })
+  } catch (e) {
+    if (errorCode(errText(e)) === 'checkout_would_overwrite' && repoCaps(repo).stash) return 'dirty'
+    toast('error', t('refs.err.checkout', { name }), translateError(errText(e)))
+  }
+  return ok ? 'ok' : 'failed'
+}
+
+export async function checkoutBranch(repo: RepoInfo, b: Branch): Promise<boolean> {
+  if (b.tag || b.current) return false
+  if (refuseDuringOperation(repo.id)) return false
+  const r = await tryCheckout(repo, b.name)
+  if (r !== 'dirty') return r === 'ok'
+  // SmartGit-style: offer to put the changes aside, switch, and bring them back.
+  const go = await confirm({
+    title: t('refs.autoStash.title'),
+    message: t('refs.autoStash.message', { name: b.name }),
+    okLabel: t('refs.autoStash.ok'),
+  })
+  return go ? autoStashCheckout(repo, b.name) : false
+}
+
+/**
+ * Stash (with untracked files), check out, pop — one reservation, so nothing runs in between. A
+ * failed checkout puts the changes back; a pop that conflicts keeps the stash and says so.
+ */
+async function autoStashCheckout(repo: RepoInfo, name: string): Promise<boolean> {
+  let switched = false
+  let kept = ''
+  try {
+    await runMutation(repo.id, 'refs', async () => {
+      await api.stashSave(repo.id, `SourceHub: auto-stash before switching to ${name}`, true, false)
+      const top = (await api.stashList(repo.id))[0]
+      try {
+        await api.checkoutBranch(repo.id, name)
+      } catch (e) {
+        if (top) await api.stashApply(repo.id, top.ref, top.hash, true).catch(() => {})
+        throw e
+      }
+      switched = true
+      if (!top) return
+      try {
+        await api.stashApply(repo.id, top.ref, top.hash, true)
+      } catch (e) {
+        kept = translateError(errText(e))
+      }
+    })
+  } catch (e) {
+    toast('error', t('refs.err.checkout', { name }), translateError(errText(e)))
+    return false
+  }
+  if (!switched) return false
+  if (kept) toast('info', t('refs.autoStash.kept', { name }), kept, 12000)
+  else toast('success', t('refs.autoStash.done', { name }))
+  return true
 }
 
 export async function deleteBranch(repo: RepoInfo, b: Branch): Promise<void> {

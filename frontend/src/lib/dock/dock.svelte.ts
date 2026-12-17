@@ -406,6 +406,19 @@ export function createDock() {
     }
   }
 
+  /**
+   * Puts a panel on screen without it counting as a tab click: the repo's view does not follow, so
+   * the view's other panels stay where they are (e.g. the explorer's Diff without Changes).
+   */
+  function showQuietly(id: PanelId, opts: { focus?: boolean; inactive?: boolean } = {}) {
+    quiet++
+    try {
+      show(id, opts)
+    } finally {
+      quiet--
+    }
+  }
+
   /** Maximizes the group of `id` to the whole dock (History, Blame, Graph at full width); again restores. */
   function toggleMaximize(id: PanelId) {
     const p = api?.getPanel(id)
@@ -532,6 +545,7 @@ export function createDock() {
     isOnScreen,
     toggle,
     show,
+    showQuietly,
     hide,
     showAll,
     reset,

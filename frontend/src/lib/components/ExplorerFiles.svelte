@@ -13,6 +13,8 @@
   import { repoCaps, repoKind } from '../vcs-ui'
   import { fileOpsItems } from '../file-ops.svelte'
   import { fileViewMenu, setFocus, showInChanges } from '../file-views.svelte'
+  import { saveSelection } from '../views/changes-store.svelte'
+  import { dock } from '../dock/dock.svelte'
   import { rangeSelect } from '../views/changes-logic'
   import { fileIcon, FILE_GROUPS, type FileGroup } from '../filetypes'
   import {
@@ -185,9 +187,15 @@
       toast('error', t('explorer.revealFailed'), translateError(errText(e)))
     }
   }
+  /**
+   * The file's diff in the Diff panel, the explorer staying as it is: the selection is shared with
+   * the Changes list (which, when opened, shows the same file), but the view does not switch to it.
+   */
   function showDiff(r: Row) {
     const f = statusRow(r.path)
-    showInChanges(repo.id, r.path, !!f?.staged)
+    if (!f || !dock.attached) return showInChanges(repo.id, r.path, !!f?.staged)
+    saveSelection(repo.id, { path: f.path, staged: !!f.staged })
+    dock.showQuietly('diff')
   }
 
   /** Double-click / Enter: the diff of a changed file, else the file with its default app. */

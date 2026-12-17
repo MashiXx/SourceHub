@@ -175,9 +175,16 @@ test.describe('project explorer', () => {
   test('double-click opens diff', async ({ page }) => {
     const errors = await openExplorer(page)
     await fileRow(page, /^app\.go/).dblclick()
+    // Only the Diff panel comes up: the explorer stays (Folders is not swapped for Changes).
+    await expect(page.locator('.cm-editor').first()).toBeVisible()
+    await expect(page.locator('.dv-tab.dv-active-tab', { hasText: 'Diff' })).toBeVisible()
+    await expect(page.locator('.dv-tab.dv-active-tab', { hasText: 'Folders' })).toBeVisible()
+    await expect(page.locator('.dv-tab.dv-active-tab', { hasText: 'Changes' })).toHaveCount(0)
+    await expect(sidebarNav(page, 'Explorer')).toHaveClass(/\bon\b/)
+    // The Changes list (when opened) has the same file selected.
+    await page.locator('.dv-tab', { hasText: 'Changes' }).click()
     const opt = page.getByRole('listbox', { name: 'Unstaged files', exact: true }).getByRole('option', { name: /app\.go/ })
     await expect(opt).toHaveAttribute('aria-selected', 'true')
-    await expect(page.locator('.cm-editor').first()).toBeVisible()
     // An unchanged file opens with its default app.
     await sidebarNav(page, 'Explorer').click()
     await page.getByRole('searchbox', { name: 'Filter by name' }).fill('readme')

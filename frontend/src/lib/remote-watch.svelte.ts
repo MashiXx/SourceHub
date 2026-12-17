@@ -3,10 +3,13 @@
 // its branch has a commit the tracking ref lacks. Quiet by design: failures (offline, auth) are
 // ignored, no toasts and no prompts. Fetch/Pull (and Synchronize) clear the mark.
 import { api } from './api'
+import { keyedLimiter } from './limiter'
 import { ui } from './state.svelte'
 
 export const POLL_MS = 5 * 60_000
 export const FOCUS_GAP_MS = 60_000
+/** ls-remote processes at once: many open tabs are asked a couple at a time, not all together. */
+export const MAX_POLLS = 2
 
 /** repoId → the upstream has commits that were not fetched yet. */
 export const incoming = $state<Record<string, boolean>>({})
@@ -15,7 +18,7 @@ const lastPoll = new Map<string, number>()
 const lastKey = new Map<string, string>()
 const epoch = new Map<string, number>()
 const seenOp = new Map<string, unknown>()
-const inFlight = new Set<string>()
+const limiter = keyedLimiter(MAX_POLLS)
 
 /** Pollable: a Git tab on a branch with an upstream, and no remote op running on it. */
 function eligible(id: string): boolean {
@@ -29,9 +32,13 @@ function clear(id: string) {
   delete incoming[id]
 }
 
-async function poll(id: string) {
-  if (!eligible(id) || inFlight.has(id)) return
-  inFlight.add(id)
+/** Queues a check of the tab (no-op when it is not pollable or already queued / being asked). */
+function poll(id: string) {
+  if (eligible(id)) limiter.run(id, () => ask(id))
+}
+
+async function ask(id: string) {
+  if (!eligible(id)) return // closed or busy while it waited in the queue
   lastPoll.set(id, Date.now())
   const ep = epoch.get(id) ?? 0
   try {
@@ -41,8 +48,6 @@ async function poll(id: string) {
     else if (incoming[id]) delete incoming[id]
   } catch {
     /* offline, auth needed, timeout: background detection never nags */
-  } finally {
-    inFlight.delete(id)
   }
 }
 
@@ -50,10 +55,11 @@ function pollAll(minGapMs: number) {
   const now = Date.now()
   for (const id of Object.keys(incoming)) if (!ui.tabs.some((t) => t.id === id)) delete incoming[id]
   for (const id of [...lastPoll.keys()]) if (!ui.tabs.some((t) => t.id === id)) forget(id)
-  for (const t of ui.tabs) if (now - (lastPoll.get(t.id) ?? 0) >= minGapMs) void poll(t.id)
+  for (const t of ui.tabs) if (now - (lastPoll.get(t.id) ?? 0) >= minGapMs) poll(t.id)
 }
 
 function forget(id: string) {
+  limiter.drop(id)
   lastPoll.delete(id)
   lastKey.delete(id)
   epoch.delete(id)
@@ -73,7 +79,7 @@ export function startRemoteWatch(): () => void {
         const key = `${ui.status[t.id]?.upstream ?? ''}|${ui.status[t.id]?.detached ?? ''}`
         if (lastKey.get(t.id) === key) continue
         lastKey.set(t.id, key)
-        void poll(t.id)
+        poll(t.id)
       }
     })
     // A finished fetch or pull brought the commits in.

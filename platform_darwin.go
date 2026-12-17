@@ -13,14 +13,16 @@ import (
 
 // platformOptions: on macOS the window is NOT frameless. Wails' Frameless
 // removes the Titled/Closable style bits, which also removes the traffic
-// lights. TitleBarHiddenInset keeps them and lets the web view draw under the
+// lights. TitleBarHidden keeps them and lets the web view draw under the
 // title bar; the frontend (TitleBar.svelte, data-os=darwin) reserves ~78px for
-// them and hides its own min/max/close buttons. With Menu == nil Wails builds
-// the default App/Edit/Window menu (⌘Q, ⌘C/⌘V, ⌘M, ...) for non-frameless windows.
+// them and hides its own min/max/close buttons. Not TitleBarHiddenInset: its
+// toolbar makes the title area ~52px tall and centres the lights there, below
+// the app's 34px bar. With Menu == nil Wails builds the default App/Edit/Window
+// menu (⌘Q, ⌘C/⌘V, ⌘M, ...) for non-frameless windows.
 func platformOptions(o *options.App) {
 	o.Frameless = false
 	o.Mac = &mac.Options{
-		TitleBar: mac.TitleBarHiddenInset(),
+		TitleBar: mac.TitleBarHidden(),
 		About: &mac.AboutInfo{
 			Title:   "SourceHub",
 			Message: "Git + SVN client",

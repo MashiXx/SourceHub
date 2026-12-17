@@ -69,7 +69,7 @@
 >
   <div class="flex h-full min-w-0 items-center">
     {#if isMac()}
-      <!-- Room for the native traffic lights (TitleBarHiddenInset draws them over the web view). -->
+      <!-- Room for the native traffic lights (TitleBarHidden draws them over the web view). -->
       <div class="h-full w-[78px] shrink-0" aria-hidden="true" data-traffic-lights></div>
     {/if}
     <div class="grid h-full w-[38px] shrink-0 place-items-center pl-0.5">

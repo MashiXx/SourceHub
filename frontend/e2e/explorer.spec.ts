@@ -109,6 +109,22 @@ test.describe('project explorer', () => {
     expect(errors).toEqual([])
   })
 
+  test('turning Modified off warns that changed files are hidden; Show turns it back on', async ({ page }) => {
+    const errors = await openExplorer(page)
+    const note = page.locator('[data-explorer-hidden]:visible')
+    await expect(note).toHaveCount(0)
+    await expect(files(page)).not.toHaveClass(/filtered-changes/)
+    await stateBtn(page, 'Modified').click()
+    await expect(note).toContainText('changed file')
+    await expect(note).toContainText('hidden by the filter')
+    await expect(files(page)).toHaveClass(/filtered-changes/)
+    await note.getByRole('button', { name: 'Show' }).click()
+    await expect(stateBtn(page, 'Modified')).toHaveAttribute('aria-pressed', 'true')
+    await expect(note).toHaveCount(0)
+    await expect(files(page)).not.toHaveClass(/filtered-changes/)
+    expect(errors).toEqual([])
+  })
+
   test('sorting by Local State', async ({ page }) => {
     const errors = await openExplorer(page)
     await dirs(page).getByRole('treeitem', { name: /^internal,/ }).click()

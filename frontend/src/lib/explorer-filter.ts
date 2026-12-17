@@ -268,6 +268,30 @@ export function applyFilter(rows: readonly Row[], f: ExplorerFilter): Row[] {
   return rows.filter((r) => keep(r) && stateShown(f, r))
 }
 
+/** Changed rows (modified, added, deleted, untracked, conflicted...) the state, type or name filter hides. */
+export function hiddenChanged(rows: readonly Row[], f: ExplorerFilter): number {
+  const keep = typeAndName(f)
+  let n = 0
+  for (const r of rows) if (isChange(r.local) && !(keep(r) && stateShown(f, r))) n++
+  return n
+}
+
+/** Minimal change that shows every hidden changed row: its state buttons on, name and type filters cleared if they hide one. */
+export function revealHidden(rows: readonly Row[], f: ExplorerFilter) {
+  const keep = typeAndName(f)
+  let byType = false
+  for (const r of rows) {
+    if (!isChange(r.local) || (keep(r) && stateShown(f, r))) continue
+    if (!keep(r)) byType = true
+    setButton(f, buttonOf(r.local), true)
+  }
+  if (byType) {
+    f.query = ''
+    f.groups = null
+    f.exts = null
+  }
+}
+
 /** Rows each toggle button would show, after the type and name filters (not the toggles). */
 export function countStates(rows: readonly Row[], f: ExplorerFilter): Record<StateButton, number> {
   const c = Object.fromEntries(STATE_BUTTONS.map((b) => [b, 0])) as Record<StateButton, number>

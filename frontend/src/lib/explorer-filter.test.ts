@@ -5,6 +5,9 @@ import {
   extsPresent,
   filesUnder,
   findDir,
+  hiddenChanged,
+  revealHidden,
+  rowsUnder,
   flattenDirs,
   stateCounts,
   sortRows,
@@ -194,5 +197,35 @@ describe('sortRows', () => {
 describe('extsPresent', () => {
   it('lists the extensions of the files, most frequent first', () => {
     expect(extsPresent(entries)).toEqual(['ts', 'md', 'go', 'log', 'png'])
+  })
+})
+
+describe('hiddenChanged', () => {
+  const rows = rowsUnder(entries, '', noRemote)
+  it('counts modified/added/untracked rows the filter hides', () => {
+    expect(hiddenChanged(rows, all())).toBe(0)
+    const f = all()
+    f.states.modified = false
+    f.states.renamed = false
+    f.states.replaced = false
+    expect(hiddenChanged(rows, f)).toBe(1)
+    f.states.added = false
+    f.states.untracked = false
+    expect(hiddenChanged(rows, f)).toBe(3)
+  })
+  it('ignores unchanged and ignored rows, and counts name-filtered changes', () => {
+    const f = all()
+    f.states.unchanged = false
+    expect(hiddenChanged(rows, f)).toBe(0)
+    expect(hiddenChanged(rows, all({ query: 'guide' }))).toBe(4)
+  })
+  it('revealHidden turns the hidden states on and clears name and type filters', () => {
+    const f = all({ query: 'guide', groups: ['image'] })
+    f.states.untracked = false
+    revealHidden(rows, f)
+    expect(f.query).toBe('')
+    expect(f.groups).toBeNull()
+    expect(f.states.untracked).toBe(true)
+    expect(hiddenChanged(rows, f)).toBe(0)
   })
 })

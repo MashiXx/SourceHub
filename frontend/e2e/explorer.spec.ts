@@ -36,7 +36,7 @@ test.describe('project explorer', () => {
     expect(await explorerCalls(page, 'tree')).toHaveLength(1)
     const internal = dirs(page).getByRole('treeitem', { name: /^internal,/ })
     await expect(internal).toHaveAccessibleName('internal, 10 files, has changes')
-    await expect(internal).toContainText('(10)')
+    await expect(internal.locator('.count')).toHaveText('10')
     await expect(dirs(page).getByRole('treeitem', { name: /^assets,/ })).toHaveAccessibleName(/assets, 5 files, has changes/)
     await internal.click()
     await expect(internal).toHaveAttribute('aria-selected', 'true')

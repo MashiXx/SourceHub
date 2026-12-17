@@ -174,9 +174,10 @@
     white-space: pre;
     text-align: left;
   }
+  /* A command starts a block: a short accent mark at the left edge and the bold command text, no
+     full-width rule or band (repeated for every background command they made the log look striped). */
   .row.cmd {
-    border-top: 1px solid var(--border);
-    background: var(--surface-2);
+    box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 70%, transparent);
   }
   .row.out {
     padding-left: 24px;

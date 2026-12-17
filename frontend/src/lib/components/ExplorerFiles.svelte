@@ -4,7 +4,8 @@
   // with sortable, resizable columns, a name filter, state toggle buttons with counts, a file type
   // menu and the Remote refresh button. Self-contained: reads the shared explorer store.
   import { untrack } from 'svelte'
-  import { ChevronDown, ChevronUp, Funnel, LoaderCircle, Lock, RefreshCw, Search, TriangleAlert } from '@lucide/svelte'
+  import { ChevronDown, ChevronUp, CloudDownload, Funnel, LoaderCircle, Lock, RefreshCw, Search, TriangleAlert } from '@lucide/svelte'
+  import { changeColor } from '../format'
   import { api, errText, type FileChange, type RepoInfo } from '../api'
   import { errorCode, t, tn, translateError } from '../i18n/index.svelte'
   import { toast } from '../toast.svelte'
@@ -114,15 +115,27 @@
 
   const localLabel = (local: string) => t(`explorer.local.${local || 'none'}`)
   const remoteLabel = (r: Row) => (r.remote ? t(`explorer.remote.${r.remote.state}`) : '')
-  const stateColor = (local: string) => {
-    switch (local) {
-      case 'modified': case 'replaced': return 'var(--modified)'
-      case 'added': return 'var(--added)'
-      case 'deleted': case 'missing': case 'conflicted': return 'var(--deleted)'
-      case 'renamed': return 'var(--renamed)'
-      case 'untracked': return 'var(--untracked)'
-      default: return 'var(--text-muted)'
-    }
+  /**
+   * Colour + glyph per local state. The glyph (same letters as the Changes list) keeps states that
+   * share a colour apart (deleted/missing/conflicted, modified/replaced) and works without colour.
+   * Unchanged / not-here-yet get no badge, so the changed files stand out.
+   */
+  const STATE_META: Record<string, { color: string; glyph: string }> = {
+    modified: { color: 'var(--modified)', glyph: 'M' },
+    replaced: { color: 'var(--modified)', glyph: '~' },
+    added: { color: 'var(--added)', glyph: 'A' },
+    deleted: { color: 'var(--deleted)', glyph: 'D' },
+    missing: { color: 'var(--deleted)', glyph: '−' },
+    conflicted: { color: 'var(--conflict)', glyph: '!' },
+    renamed: { color: 'var(--renamed)', glyph: 'R' },
+    untracked: { color: 'var(--untracked)', glyph: '?' },
+    ignored: { color: 'var(--text-muted)', glyph: 'I' },
+  }
+  const stateColor = (local: string) => STATE_META[local]?.color ?? 'var(--text-muted)'
+  /** Filter chip colour (the dot; the border/fill when on). */
+  const CHIP_COLOR: Record<string, string> = {
+    unchanged: 'var(--text-muted)', modified: 'var(--modified)', added: 'var(--added)', untracked: 'var(--untracked)',
+    ignored: 'var(--text-muted)', missing: 'var(--deleted)', conflicted: 'var(--conflict)', remote: 'var(--accent)',
   }
   const colLabel = (c: ColumnId) => t(`explorer.col.${c}`)
 
@@ -415,6 +428,7 @@
 {#snippet row(i: number)}
   {@const r = rows[i]}
   {@const sel = selected.has(r.path)}
+  {@const meta = STATE_META[r.local]}
   {@const ic = fileIcon(r.name, r.dir)}
   {@const last = !svn && r.revTime !== undefined ? st?.last.get(r.path) : undefined}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -435,8 +449,13 @@
       <ic.icon size={14} class="shrink-0" style="color: {ic.colorVar}" aria-hidden="true" />
       <span class="truncate {r.local === 'ignored' || !r.local ? 'text-muted' : ''}">{r.name}</span>
     </div>
-    <div role="gridcell" class="cell" style="color: {sel ? 'inherit' : stateColor(r.local)}">{localLabel(r.local)}</div>
-    <div role="gridcell" class="cell" style={r.remote && !sel ? 'color: var(--accent)' : ''}>{remoteLabel(r)}{#if r.remote?.rev && svn}<span class="text-muted">&nbsp;r{r.remote.rev}</span>{/if}</div>
+    <div role="gridcell" class="cell gap-1.5 {r.local === 'conflicted' ? 'font-semibold' : ''}" style="color: {sel ? 'inherit' : stateColor(r.local)}">
+      {#if meta}<span class="sbadge" style="color: {meta.color}" aria-hidden="true">{meta.glyph}</span>{:else}<span class="sbadge blank" aria-hidden="true"></span>{/if}
+      <span class="truncate {r.local ? '' : 'italic'}">{localLabel(r.local)}</span>
+    </div>
+    <div role="gridcell" class="cell gap-1" style={r.remote && !sel ? `color: ${changeColor(r.remote.state)}` : ''}>
+      {#if r.remote}<CloudDownload size={12} class="shrink-0" style={sel ? '' : 'color: var(--accent)'} aria-hidden="true" />{/if}{remoteLabel(r)}{#if r.remote?.rev && svn}<span class="text-muted">&nbsp;r{r.remote.rev}</span>{/if}
+    </div>
     <div role="gridcell" class="cell tabular-nums" title={last ? t('explorer.lastRevTip', { rev: last.rev, author: last.author, subject: last.subject }) : undefined}>{r.lastRev}</div>
     <div role="gridcell" class="cell text-muted">{r.relDir}</div>
     {#if svn}
@@ -471,12 +490,13 @@
           <button
             type="button"
             class="stbtn {on ? 'on' : ''}"
+            style="--state: {CHIP_COLOR[b]}"
             aria-pressed={on}
             title={t('explorer.stateTip', { label: t(`explorer.state.${b}`), n })}
             data-state={b}
             onclick={() => toggleState(b)}
           >
-            {t(`explorer.state.${b}`)} <span class="tabular-nums opacity-80">{n}</span>
+            <span class="sdot" aria-hidden="true"></span>{t(`explorer.state.${b}`)} <span class="tabular-nums opacity-80">{n}</span>
           </button>
         {/each}
       </div>
@@ -695,15 +715,36 @@
     white-space: nowrap;
     text-overflow: ellipsis;
   }
+  /* Status badge in the Local State column: the Changes list's chip (contrast-tested letters on chip-bg). */
+  .sbadge {
+    display: inline-flex;
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 4px;
+    background: var(--chip-bg);
+    box-shadow: inset 0 0 0 1px var(--chip-border);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
+  }
+  .sbadge.blank {
+    background: none;
+    box-shadow: none;
+  }
+  /* State filter chips: a dot in the state's colour; on = the state's border and a light tint of it. */
   .stbtn {
     display: inline-flex;
-    height: 22px;
+    height: 24px;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
     border-radius: 9999px;
     border: 1px solid var(--border);
-    padding: 0 8px;
-    font-size: 11.5px;
+    padding: 0 9px 0 8px;
+    font-size: 12px;
     color: var(--text-muted);
     background: transparent;
   }
@@ -711,9 +752,19 @@
     background: var(--hover);
   }
   .stbtn.on {
-    border-color: var(--accent);
-    background: var(--accent-soft);
+    border-color: color-mix(in srgb, var(--state) 65%, var(--border));
+    background: color-mix(in srgb, var(--state) 12%, var(--surface-1));
     color: var(--text);
+  }
+  .sdot {
+    width: 7px;
+    height: 7px;
+    flex-shrink: 0;
+    border-radius: 9999px;
+    box-shadow: inset 0 0 0 1.5px var(--state);
+  }
+  .stbtn.on .sdot {
+    background: var(--state);
   }
   .stbtn:focus-visible,
   .mi:focus-visible {

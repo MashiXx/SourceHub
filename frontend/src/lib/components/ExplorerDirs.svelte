@@ -3,7 +3,7 @@
   // each folder "(n)" and a dot when something below changed. Selecting a folder lists its files
   // (recursively) in ExplorerFiles. Self-contained: reads the shared explorer store.
   import { untrack } from 'svelte'
-  import { ChevronRight, Folder, FolderOpen, LoaderCircle, TriangleAlert } from '@lucide/svelte'
+  import { ChevronRight, Folder, FolderDot, FolderOpen, FolderOpenDot, LoaderCircle, TriangleAlert } from '@lucide/svelte'
   import { api, errText, type FileChange, type RepoInfo } from '../api'
   import { t, translateError } from '../i18n/index.svelte'
   import { toast } from '../toast.svelte'
@@ -127,6 +127,7 @@
 {#snippet row(i: number)}
   {@const r = rows[i]}
   {@const sel = st?.dir === r.node.path}
+  {@const Icon = r.node.changed ? (r.expanded ? FolderOpenDot : FolderDot) : r.expanded ? FolderOpen : Folder}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div
     id={rowId(i)}
@@ -136,14 +137,15 @@
     aria-selected={sel}
     aria-expanded={r.hasChildren ? r.expanded : undefined}
     aria-label={t('explorer.dirCount', { name: label(r), n: r.node.count }) + (r.node.changed ? `, ${t('explorer.dirChanged')}` : '')}
-    class="drow {sel ? 'sel' : ''}"
-    style="padding-left: {6 + r.depth * 16}px"
+    class="drow {sel ? 'sel' : ''} {r.depth === 0 ? 'root' : ''}"
     title={r.node.path || repo.name}
     data-dir={r.node.path}
     onclick={() => pick(r)}
     ondblclick={() => toggle(r)}
     oncontextmenu={(e) => openMenu(e, r, e.currentTarget as HTMLElement)}
   >
+    <!-- One indent guide per ancestor, under that ancestor's chevron. -->
+    {#each { length: r.depth } as _}<span class="guide" aria-hidden="true"></span>{/each}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <span
       class="grid w-4 shrink-0 place-items-center text-muted"
@@ -155,10 +157,10 @@
     >
       {#if r.hasChildren}<ChevronRight size={12} class="chev {r.expanded ? 'open' : ''}" aria-hidden="true" />{/if}
     </span>
-    {#if r.expanded}<FolderOpen size={14} class="shrink-0" style="color: var(--graph-2)" aria-hidden="true" />{:else}<Folder size={14} class="shrink-0" style="color: var(--graph-2)" aria-hidden="true" />{/if}
-    <span class="truncate {r.depth === 0 ? 'font-medium' : ''}">{label(r)}</span>
-    <span class="shrink-0 text-[11px] tabular-nums text-muted" aria-hidden="true">({r.node.count})</span>
-    {#if r.node.changed}<span class="dot shrink-0" aria-hidden="true"></span>{/if}
+    <!-- Something below changed: the folder icon carries a dot (shape, not only colour) in the modified colour. -->
+    <Icon size={14} class="shrink-0" style="color: {r.node.changed ? 'var(--modified)' : 'var(--text-muted)'}" aria-hidden="true" />
+    <span class="truncate">{label(r)}</span>
+    <span class="count" title={t('explorer.dirFiles', { n: r.node.count })} aria-hidden="true">{r.node.count}</span>
   </div>
 {/snippet}
 
@@ -202,7 +204,8 @@
     height: 26px;
     align-items: center;
     gap: 6px;
-    padding-right: 8px;
+    padding-left: 6px;
+    padding-right: 10px;
     font-size: 12.5px;
     color: var(--text);
     cursor: default;
@@ -215,11 +218,33 @@
     background: var(--selection);
     color: var(--selection-text);
   }
-  .dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 9999px;
-    background: var(--modified);
+  .drow.root {
+    font-weight: 600;
+  }
+  /* 16 px per level (10 px + the row's 6 px gap), the line under the parent's chevron centre. */
+  .guide {
+    align-self: stretch;
+    width: 10px;
+    flex-shrink: 0;
+    background: linear-gradient(var(--guide), var(--guide)) no-repeat 7.5px 0 / 1px 100%;
+    --guide: color-mix(in srgb, var(--border-strong) 35%, transparent);
+  }
+  .drow:hover .guide,
+  .drow.sel .guide {
+    --guide: color-mix(in srgb, var(--border-strong) 55%, transparent);
+  }
+  /* Files below the folder, right-aligned so the column reads as one. */
+  .count {
+    margin-left: auto;
+    padding-left: 8px;
+    flex-shrink: 0;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+  }
+  .drow.sel .count {
+    color: inherit;
+    opacity: 0.8;
   }
   [data-explorer-dirs] :global(.chev) {
     transition: transform 120ms ease;

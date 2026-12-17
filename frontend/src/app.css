@@ -3,6 +3,11 @@
 @import "@fontsource/jetbrains-mono/400.css";
 @import "@fontsource/jetbrains-mono/600.css";
 
+/* dockview puts a runtime class named `visible` on every .dv-view. Tailwind's `visible` utility
+   (visibility: visible) would match it and override the `invisible` the workspace wears while no
+   repo is open, so the dock's separators (z-index 5) bled through the welcome screen. */
+@source not inline("visible");
+
 /*
  * Design tokens. Two themes built as a pair on one idea: a quiet frame around one raised workspace.
  *

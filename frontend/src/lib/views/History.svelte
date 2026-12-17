@@ -17,6 +17,8 @@
   import { GRAPH_LANE_W } from './graph-layout'
   import { t, translateError } from '../i18n/index.svelte'
   import { commitOptionId } from '../a11y/labels'
+  import { repoCaps } from '../vcs-ui'
+  import { historyRows } from './history-logic'
 
   const uid = $props.id()
   /** `detail`: show the selected commit under the list (off while the commit-detail panel is in the dock). */
@@ -39,6 +41,22 @@
   const graphLanes = $derived(Math.min(12, Math.max(2, graph?.state.maxLanes ?? 1)))
   const graphW = $derived(graphLanes * GRAPH_LANE_W)
   const cols = $derived(`${graph ? graphW + 'px ' : ''}minmax(0,1fr) 160px 104px 72px`)
+
+  // Git only: dirty tree on top and unpushed marks. Hidden while searching (the list is filtered) and
+  // without an upstream / on a detached HEAD (ahead is then 0, so nothing is marked).
+  const status = $derived(ui.status[repo.id])
+  const gitOnly = $derived(repoCaps(repo).push)
+  const extras = $derived(
+    gitOnly && !searching
+      ? historyRows(commits, {
+          dirty: (status?.staged?.length ?? 0) + (status?.unstaged?.length ?? 0),
+          ahead: status && !status.detached && status.upstream ? status.ahead : 0,
+          behind: 0,
+        })
+      : [],
+  )
+  const worktree = $derived(extras[0]?.kind === 'worktree' ? extras[0] : null)
+  const unpushedCount = $derived(extras.filter((r) => r.kind === 'commit' && r.unpushed).length)
 
   let term = $state(untrack(() => pager.query.search))
   let kind = $state<SearchKind>(untrack(() => pager.query.kind))
@@ -208,7 +226,9 @@
       aria-selected={sel}
       aria-posinset={i + 1}
       aria-setsize={commits.length}
+      data-unpushed={i < unpushedCount ? '' : undefined}
       class="grid h-7 cursor-default items-center gap-3 px-3 {sel ? 'bg-selection text-selection-fg' : 'hover:bg-hover'}"
+      class:unpushed={i < unpushedCount}
       style="grid-template-columns: {cols}"
       onclick={() => {
         pager.selectedHash = c.hash
@@ -232,6 +252,7 @@
             <span class="truncate">{chip.label}</span>
           </span>
         {/each}
+        {#if i < unpushedCount}<span class="sr-only">{t('history.unpushed')}: </span>{/if}
         <span class="truncate {!sel && (c.parents?.length ?? 0) > 1 ? 'text-muted' : ''}" title={c.subject}>{c.subject}</span>
       </div>
       <div class="truncate text-[12px] text-muted" title="{c.author} <{c.email}>">{c.author}</div>
@@ -321,6 +342,18 @@
         {searching ? t('history.search.none', { term: pager.query.search }) : t('history.empty')}
       </div>
     {:else}
+      {#if worktree}
+        <button
+          type="button"
+          class="worktree-row grid h-7 w-full shrink-0 cursor-default items-center gap-3 border-b border-line bg-surface-2 px-3 text-left hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+          style="grid-template-columns: {cols}"
+          title={t('history.worktreeTitle')}
+          onclick={() => (ui.view[repo.id] = 'changes')}
+        >
+          {#if graph}<span class="worktree-dot" aria-hidden="true"></span>{/if}
+          <span class="truncate font-medium text-modified">{t('history.worktree', { n: worktree.count })}</span>
+        </button>
+      {/if}
       <div
         bind:this={listEl}
         class="relative min-h-0 flex-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
@@ -368,6 +401,17 @@
 {/if}
 
 <style>
+  /* Unpushed commits: an orange (amber) mark on the row's left edge. */
+  .unpushed {
+    box-shadow: inset 3px 0 0 var(--modified);
+  }
+  .worktree-dot {
+    justify-self: center;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--modified);
+  }
   /* Ref chips: neutral fill, semantic text + icon (readable on plain, hover and selected rows). */
   .ref-chip {
     display: inline-flex;

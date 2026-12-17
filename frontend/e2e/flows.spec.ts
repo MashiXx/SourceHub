@@ -102,6 +102,20 @@ test.describe('workspace', () => {
     await expect(page.getByRole('textbox', { name: 'Commit message' })).toHaveValue('')
   })
 
+  test('History shows uncommitted changes on top and unpushed commits', async ({ page }) => {
+    await open(page)
+    const list = page.getByRole('listbox', { name: 'Commit history' })
+    const row = page.getByRole('button', { name: 'Uncommitted changes (5)' })
+    await expect(row).toBeVisible()
+    await expect(list.locator('[role="option"][data-unpushed]')).toHaveCount(2)
+    await row.click()
+    await expect(page.getByRole('listbox', { name: 'Changes', exact: true })).toBeVisible()
+    await page.getByRole('tab', { name: /legacy-svn/ }).click()
+    await expect(page.getByRole('listbox', { name: 'Commit history' })).toBeVisible()
+    await expect(page.getByRole('listbox', { name: 'Commit history' }).locator('[data-unpushed]')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /Uncommitted changes/ })).toHaveCount(0)
+  })
+
   test('history pages in more commits while scrolling', async ({ page }) => {
     await open(page, 'bigrepo')
     await spy(page, ['Log'])

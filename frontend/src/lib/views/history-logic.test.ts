@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appendPage, mergeFirstPage } from './history-logic'
+import { appendPage, historyRows, mergeFirstPage } from './history-logic'
 
 const cs = (...hs: string[]) => hs.map((hash) => ({ hash }))
 const hashes = (l: { hash: string }[]) => l.map((c) => c.hash).join(',')
@@ -64,5 +64,20 @@ describe('mergeFirstPage', () => {
 describe('appendPage', () => {
   it('skips already-listed commits', () => {
     expect(hashes(appendPage(cs('a', 'b'), cs('b', 'c')))).toBe('a,b,c')
+  })
+})
+
+describe('historyRows', () => {
+  const o = { dirty: 0, ahead: 0, behind: 0 }
+  it('adds a worktree row only when dirty', () => {
+    expect(historyRows(cs('a'), o).map((r) => r.kind)).toEqual(['commit'])
+    const rows = historyRows(cs('a'), { ...o, dirty: 5 })
+    expect(rows[0]).toEqual({ kind: 'worktree', count: 5 })
+    expect(rows).toHaveLength(2)
+  })
+  it('marks the first ahead commits unpushed', () => {
+    const rows = historyRows(cs('a', 'b', 'c'), { ...o, ahead: 2 })
+    expect(rows.map((r) => r.kind === 'commit' && r.unpushed)).toEqual([true, true, false])
+    expect(historyRows(cs('a'), { ...o, ahead: 5 }).filter((r) => r.kind === 'commit' && r.unpushed)).toHaveLength(1)
   })
 })

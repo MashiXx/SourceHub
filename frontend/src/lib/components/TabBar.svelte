@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { GitBranch, Plus, X } from '@lucide/svelte'
+  import { ArrowDown, GitBranch, Plus, X } from '@lucide/svelte'
   import { closeTab, openFolderDialog, ui } from '../state.svelte'
   import type { RepoInfo } from '../api'
   import { t as tr } from '../i18n/index.svelte'
   import { tabDomIds, tabKeyTarget } from '../tabs'
   import { tick } from 'svelte'
   import { growT } from '../motion'
+  import { incoming } from '../remote-watch.svelte'
 
   function branchLabel(id: string): { text: string; kind: 'branch' | 'detached' | 'empty' | 'none' } {
     const s = ui.status[id]
@@ -78,7 +79,7 @@
         tabindex={active || (!ui.activeId && t === ui.tabs[0]) ? 0 : -1}
         aria-selected={active}
         aria-controls={ids.panel}
-        aria-label={[t.name, (t.kind || 'git').toUpperCase(), b.text].filter(Boolean).join(', ')}
+        aria-label={[t.name, (t.kind || 'git').toUpperCase(), b.text, incoming[t.id] ? tr('tabs.incoming') : ''].filter(Boolean).join(', ')}
         title={t.root}
         onclick={() => (ui.activeId = t.id)}
         onkeydown={(e) => onTabKey(e, t)}
@@ -97,6 +98,12 @@
           >
             <GitBranch size={12} class="shrink-0" />
             <span class="truncate">{b.text}</span>
+          </span>
+        {/if}
+        {#if incoming[t.id]}
+          <span class="incoming-dot flex shrink-0 items-center text-added" data-incoming title={tr('tabs.incoming')}>
+            <ArrowDown size={12} strokeWidth={3} aria-hidden="true" />
+            <span class="sr-only">{tr('tabs.incoming')}</span>
           </span>
         {/if}
         <button

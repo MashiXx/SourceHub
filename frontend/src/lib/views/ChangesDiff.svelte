@@ -14,7 +14,8 @@
   import { imageKeyFor, reuseImages } from '../image-cache'
   import { savedSelection } from './changes-store.svelte'
   import { t, tn } from '../i18n/index.svelte'
-  import { repoCaps, vcsLabels } from '../vcs-ui'
+  import { repoCaps, repoKind, vcsLabels } from '../vcs-ui'
+  import { openConflict, takeSide } from '../merge-editor.svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -26,7 +27,7 @@
   const unsure = $derived(statusUnsure(repo.id))
   const sel = $derived(savedSelection(repo.id))
   const mutation = $derived(ui.mutation[repo.id])
-  const busy = $derived(!!mutation)
+  const busy = $derived(!!mutation || !!ui.ops[repo.id])
 
   let diff = $state<FileDiff | null>(null)
   let diffLoading = $state(false)
@@ -139,10 +140,74 @@
         : api.stageLines(id, path, r.action === 'stage' ? (r.diff.old ?? '') : (r.diff.new ?? ''), r.content),
     )
   }
+
+  /** The selected row, when it is an unstaged conflicted file: shows the quick-action bar. */
+  const conflicted = $derived.by(() => {
+    const s = sel
+    if (!s || s.staged) return null
+    const f = unstaged.find((x) => x.path === s.path)
+    return f?.kind === 'conflicted' ? f.path : null
+  })
+  const isSvn = $derived(repoKind(repo) === 'svn')
+  const canMerge3 = $derived(repoCaps(repo).conflicts3)
+
+  async function take(path: string, side: 'ours' | 'theirs') {
+    const id = repo.id
+    const gen = tabGeneration(id)
+    let sides
+    try {
+      sides = await api.conflictSides(id, path)
+    } catch (e) {
+      if (isCurrent(id, gen)) toast('error', t('merge.err.resolve', { path }), errText(e))
+      return
+    }
+    if (!isCurrent(id, gen)) return
+    const label = t(isSvn ? (side === 'ours' ? 'merge.role.mine' : 'merge.role.repository') : side === 'ours' ? 'merge.role.current' : 'merge.role.incoming')
+    // A side without the file deletes it: same wording as the merge editor.
+    const deletes = side === 'ours' ? !sides.hasOurs : !sides.hasTheirs
+    const ok = await confirm({
+      title: t(deletes ? 'merge.deleteTitle' : 'merge.useSideTitle'),
+      message: t(deletes ? 'merge.deleteMessage' : 'merge.useSideMessage', { path, side: label }),
+      okLabel: t(deletes ? 'merge.deleteOk' : 'merge.useSideOk'),
+      danger: deletes,
+    })
+    if (!ok || !isCurrent(id, gen)) return
+    const done = await run('resolving', t('merge.err.resolve', { path }), () => takeSide(repo, path, side, sides))
+    if (done && isCurrent(id, gen)) toast('success', t('merge.resolved', { path }))
+  }
+
+  /** SVN: svn resolve. Git: staging the file marks it resolved. */
+  async function markResolved(path: string) {
+    const id = repo.id
+    const gen = tabGeneration(id)
+    const done = isSvn
+      ? await run('resolving', t('changes.resolveFailed'), () => api.resolve(id, [path]))
+      : await run('staging', t(L.stageFailed), () => api.stage(id, [path]))
+    if (done && isCurrent(id, gen)) toast('success', tn('changes.resolved', 1))
+  }
+
+  const barBtn =
+    'inline-flex h-6 shrink-0 items-center rounded-[6px] border border-line bg-surface-1 px-2 text-[12px] font-medium text-fg hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]'
 </script>
 
-{#if diffError && sel}
-  <DiffError path={sel.path} error={diffError.error} retrying={diffLoading} onretry={() => diffRetry++} />
-{:else}
-  <DiffView {diff} loading={diffLoading} lines={lineStaging} />
+<div class="flex h-full min-h-0 w-full flex-col">
+{#if conflicted}
+  <div role="toolbar" aria-label={t('conflict.bar')} class="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-line bg-surface-2 px-2 py-1">
+    {#if canMerge3}
+      <button type="button" class={barBtn} onclick={() => void openConflict(repo, conflicted)}>{t('conflict.openEditor')}</button>
+    {/if}
+    {#if canMerge3}
+      <button type="button" class={barBtn} disabled={busy} onclick={() => void take(conflicted, 'ours')}>{t(isSvn ? 'conflict.takeMine' : 'conflict.takeOurs')}</button>
+      <button type="button" class={barBtn} disabled={busy} onclick={() => void take(conflicted, 'theirs')}>{t(isSvn ? 'conflict.takeRepository' : 'conflict.takeTheirs')}</button>
+    {/if}
+    <button type="button" class={barBtn} disabled={busy} onclick={() => void markResolved(conflicted)}>{t('conflict.markResolved')}</button>
+  </div>
 {/if}
+<div class="min-h-0 flex-1">
+  {#if diffError && sel}
+    <DiffError path={sel.path} error={diffError.error} retrying={diffLoading} onretry={() => diffRetry++} />
+  {:else}
+    <DiffView {diff} loading={diffLoading} lines={lineStaging} />
+  {/if}
+</div>
+</div>

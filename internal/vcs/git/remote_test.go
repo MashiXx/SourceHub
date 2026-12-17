@@ -3,10 +3,12 @@ package git
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
+	"sourcehub/internal/apperr"
 	"sourcehub/internal/execx"
 	"sourcehub/internal/vcs"
 )
@@ -336,5 +338,94 @@ func TestPushAmbiguousRemote(t *testing.T) {
 	run("remote", "add", "alpha", newBare(t))
 	if err := openTest(t, dir).Push(bg, vcs.PushOptions{}, nil); !errors.Is(err, ErrAmbiguousRemote) {
 		t.Fatalf("err = %v, want ErrAmbiguousRemote", err)
+	}
+}
+
+func TestPullDirtyTreeCode(t *testing.T) {
+	bare := seededRemote(t)
+	dirA, runA := cloneOf(t, bare)
+	dirB, runB := cloneOf(t, bare)
+	commitFile(t, dirB, runB, "a.txt", "from B\n", "B edits a")
+	runB("push", "-q")
+	runA("fetch", "-q")
+	writeFile(t, dirA, "a.txt", "local edit\n") // uncommitted change to a file the pull touches
+
+	err := openTest(t, dirA).Pull(bg, vcs.PullOptions{}, nil)
+	if got := apperr.Code(err); got != "pull_would_overwrite" {
+		t.Fatalf("Pull code = %q (err %v), want pull_would_overwrite", got, err)
+	}
+	if got := strings.TrimSpace(runA("show", ":a.txt")); got != "a" {
+		t.Fatalf("index changed: %q", got)
+	}
+}
+
+func TestPullRebaseDirtyTreeCode(t *testing.T) {
+	bare := seededRemote(t)
+	dirA, runA := cloneOf(t, bare)
+	dirB, runB := cloneOf(t, bare)
+	commitFile(t, dirB, runB, "b.txt", "from B\n", "B adds b")
+	runB("push", "-q")
+	runA("fetch", "-q")
+	writeFile(t, dirA, "a.txt", "local edit\n") // unstaged change; rebase refuses any dirty tree
+
+	err := openTest(t, dirA).Pull(bg, vcs.PullOptions{Rebase: true}, nil)
+	if got := apperr.Code(err); got != "pull_would_overwrite" {
+		t.Fatalf("Pull --rebase code = %q (err %v), want pull_would_overwrite", got, err)
+	}
+}
+
+func TestRemoteHeadsReportsNewCommit(t *testing.T) {
+	origin := newBare(t)
+	dir, run := newTestRepo(t)
+	run("commit", "-q", "--allow-empty", "-m", "base")
+	run("remote", "add", "origin", origin)
+	run("push", "-q", "-u", "origin", "main")
+	r := openTest(t, dir)
+	base := strings.TrimSpace(run("rev-parse", "HEAD"))
+	hs, err := r.RemoteHeads(bg)
+	if err != nil || hs["remote"] != base || hs["tracking"] != base {
+		t.Fatalf("in sync: %v %v", hs, err)
+	}
+	// Someone else pushes a new commit to origin/main.
+	other := t.TempDir()
+	gitIn(t, other)("clone", "-q", origin, ".")
+	gitIn(t, other)("commit", "-q", "--allow-empty", "-m", "theirs")
+	gitIn(t, other)("push", "-q", "origin", "main")
+	theirs := strings.TrimSpace(gitIn(t, other)("rev-parse", "HEAD"))
+	hs, err = r.RemoteHeads(bg)
+	if err != nil || hs["remote"] != theirs || hs["tracking"] != base {
+		t.Fatalf("new commit: %v %v (want remote %s tracking %s)", hs, err, theirs, base)
+	}
+	// No upstream / detached HEAD: quietly empty.
+	run("switch", "-q", "-c", "other")
+	if hs, err := r.RemoteHeads(bg); err != nil || len(hs) != 0 {
+		t.Fatalf("no upstream: %v %v", hs, err)
+	}
+	run("switch", "-q", "--detach", "main")
+	if hs, err := r.RemoteHeads(bg); err != nil || len(hs) != 0 {
+		t.Fatalf("detached: %v %v", hs, err)
+	}
+	// Unreachable remote: an error, not a hang.
+	run("switch", "-q", "main")
+	run("remote", "set-url", "origin", filepath.Join(origin, "missing"))
+	if _, err := r.RemoteHeads(bg); err == nil {
+		t.Fatal("unreachable remote should error")
+	}
+}
+
+func TestRemoteHeadsNeverPrompts(t *testing.T) {
+	r := Open(execx.Runner{Bin: "git"}, t.TempDir())
+	rr, args := r.lsRemoteCmd("origin", "refs/heads/main")
+	env := strings.Join(rr.Env, "\n")
+	for _, want := range []string{"GIT_ASKPASS=", "SSH_ASKPASS=", "GCM_INTERACTIVE=never", "GIT_TERMINAL_PROMPT=0"} {
+		if !strings.Contains(env+"\n", want+"\n") {
+			t.Errorf("env lacks %s: %v", want, rr.Env)
+		}
+	}
+	line := strings.Join(args, " ")
+	for _, want := range []string{"core.askPass=", "credential.interactive=never", "ls-remote --heads origin refs/heads/main"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("args lack %q: %v", want, args)
+		}
 	}
 }

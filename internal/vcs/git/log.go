@@ -243,3 +243,22 @@ func diffTreeKind(c byte) vcs.ChangeKind {
 		return vcs.Modified
 	}
 }
+
+// unpushedMax caps how many unpushed commits UnpushedHashes returns.
+const unpushedMax = 1000
+
+// UnpushedHashes lists the commits reachable from HEAD but not from its upstream, newest first.
+// A detached HEAD or a branch without an upstream has none (no error).
+func (r *Repo) UnpushedHashes(ctx context.Context) ([]string, error) {
+	if _, err := r.read(ctx, "symbolic-ref", "-q", "HEAD"); err != nil {
+		return []string{}, nil // detached HEAD
+	}
+	if _, err := r.read(ctx, "rev-parse", "--verify", "-q", "@{upstream}"); err != nil {
+		return []string{}, nil // no upstream (or it is gone)
+	}
+	out, err := r.read(ctx, "rev-list", "--max-count="+strconv.Itoa(unpushedMax), "@{upstream}..HEAD", "--")
+	if err != nil {
+		return nil, err
+	}
+	return strings.Fields(string(out)), nil
+}

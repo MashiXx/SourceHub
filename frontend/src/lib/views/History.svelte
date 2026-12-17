@@ -17,6 +17,8 @@
   import { GRAPH_LANE_W } from './graph-layout'
   import { t, translateError } from '../i18n/index.svelte'
   import { commitOptionId } from '../a11y/labels'
+  import { repoCaps } from '../vcs-ui'
+  import { historyRows } from './history-logic'
 
   const uid = $props.id()
   /** `detail`: show the selected commit under the list (off while the commit-detail panel is in the dock). */
@@ -39,6 +41,35 @@
   const graphLanes = $derived(Math.min(12, Math.max(2, graph?.state.maxLanes ?? 1)))
   const graphW = $derived(graphLanes * GRAPH_LANE_W)
   const cols = $derived(`${graph ? graphW + 'px ' : ''}minmax(0,1fr) 160px 104px 72px`)
+
+  // Git only: dirty tree on top and unpushed marks. The unpushed hashes come from the backend
+  // (`@{upstream}..HEAD`): this list also holds other branches, so "the first n rows" would be wrong.
+  const status = $derived(ui.status[repo.id])
+  const gitOnly = $derived(repoCaps(repo).push)
+  let unpushed = $state<ReadonlySet<string>>(new Set())
+  let unpushedGen = 0
+  $effect(() => {
+    const id = repo.id
+    void ui.refsVersion[id]
+    const st = ui.status[id]
+    const want = gitOnly && !!st && !!st.upstream && !st.detached && st.ahead > 0
+    void st?.ahead
+    const gen = ++unpushedGen
+    if (!want) {
+      unpushed = new Set()
+      return
+    }
+    api.unpushedCommits(id).then(
+      (hs) => { if (gen === unpushedGen) unpushed = new Set(hs ?? []) },
+      () => { if (gen === unpushedGen) unpushed = new Set() }, // marks are optional: degrade quietly
+    )
+  })
+  const extras = $derived(
+    gitOnly
+      ? historyRows(commits, { dirty: searching ? 0 : (status?.staged?.length ?? 0) + (status?.unstaged?.length ?? 0), unpushed, behind: 0 })
+      : [],
+  )
+  const worktree = $derived(extras[0]?.kind === 'worktree' ? extras[0] : null)
 
   let term = $state(untrack(() => pager.query.search))
   let kind = $state<SearchKind>(untrack(() => pager.query.kind))
@@ -208,7 +239,9 @@
       aria-selected={sel}
       aria-posinset={i + 1}
       aria-setsize={commits.length}
+      data-unpushed={unpushed.has(c.hash) ? '' : undefined}
       class="grid h-7 cursor-default items-center gap-3 px-3 {sel ? 'bg-selection text-selection-fg' : 'hover:bg-hover'}"
+      class:unpushed={unpushed.has(c.hash)}
       style="grid-template-columns: {cols}"
       onclick={() => {
         pager.selectedHash = c.hash
@@ -232,6 +265,7 @@
             <span class="truncate">{chip.label}</span>
           </span>
         {/each}
+        {#if unpushed.has(c.hash)}<span class="sr-only">{t('history.unpushed')}: </span>{/if}
         <span class="truncate {!sel && (c.parents?.length ?? 0) > 1 ? 'text-muted' : ''}" title={c.subject}>{c.subject}</span>
       </div>
       <div class="truncate text-[12px] text-muted" title="{c.author} <{c.email}>">{c.author}</div>
@@ -291,6 +325,18 @@
       <div class="truncate">{t('history.date')}</div>
       <div class="truncate">{t('history.commit')}</div>
     </div>
+    {#if worktree}
+      <button
+        type="button"
+        class="worktree-row grid h-7 w-full shrink-0 cursor-default items-center gap-3 border-b border-line bg-surface-2 px-3 text-left hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+        style="grid-template-columns: {cols}"
+        title={t('history.worktreeTitle')}
+        onclick={() => (ui.view[repo.id] = 'changes')}
+      >
+        {#if graph}<span class="worktree-dot" aria-hidden="true"></span>{/if}
+        <span class="truncate font-medium text-modified">{t('history.worktree', { n: worktree.count })}</span>
+      </button>
+    {/if}
     {#if error && commits.length}
       <div class="flex shrink-0 items-start gap-2 border-b border-line bg-surface-2 px-3 py-2 text-[12px]" role="alert">
         <TriangleAlert size={14} class="mt-px shrink-0 text-deleted" aria-hidden="true" />
@@ -368,6 +414,17 @@
 {/if}
 
 <style>
+  /* Unpushed commits: an orange (amber) mark on the row's left edge. */
+  .unpushed {
+    box-shadow: inset 3px 0 0 var(--modified);
+  }
+  .worktree-dot {
+    justify-self: center;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--modified);
+  }
   /* Ref chips: neutral fill, semantic text + icon (readable on plain, hover and selected rows). */
   .ref-chip {
     display: inline-flex;

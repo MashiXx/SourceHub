@@ -5,7 +5,12 @@ import { expect, test } from '@playwright/test'
 import { calls, open, sidebarNav, spy, waitCalls } from './helpers'
 
 const blame = (page: import('@playwright/test').Page) => page.locator('[data-blame]')
-const fileRow = (page: import('@playwright/test').Page, name: string | RegExp) => page.getByRole('option', { name })
+// The Changes list (the History panel beside the Diff lists commit files too).
+const fileRow = (page: import('@playwright/test').Page, name: string | RegExp) => page.getByRole('listbox', { name: 'Changes', exact: true }).getByRole('option', { name })
+
+// Classic gives the History panel the lower part of the dock: maximize it where a test needs the
+// commit's file list (the commit detail is cramped otherwise).
+const maximizeHistory = (page: import('@playwright/test').Page) => page.locator('.dv-tab[data-tab-panel-id="history"]').dblclick()
 
 test.describe('blame', () => {
   test('row context menu opens Blame; gutter groups lines, uncommitted lines say so', async ({ page }) => {
@@ -92,6 +97,7 @@ test.describe('historical files', () => {
     // Select a file in Local Changes, then a file of a commit in History.
     await fileRow(page, /app\.go/).click()
     await sidebarNav(page, 'History').click()
+    await maximizeHistory(page)
     await page.getByRole('listbox', { name: 'Commit history' }).getByRole('option').first().click()
     const files = page.getByRole('listbox', { name: /files/i }).last()
     await files.getByRole('option', { name: /App\.svelte/ }).click()
@@ -107,6 +113,7 @@ test.describe('historical files', () => {
     await open(page)
     await spy(page, ['Blame'])
     await sidebarNav(page, 'History').click()
+    await maximizeHistory(page)
     await page.getByRole('listbox', { name: 'Commit history' }).getByRole('option').first().click()
     await page.getByRole('listbox', { name: /files/i }).last().getByRole('option', { name: /app\.go/ }).click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Blame' }).click()

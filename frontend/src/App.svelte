@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
   import { tabDomIds } from './lib/tabs'
+  import { startRemoteWatch } from './lib/remote-watch.svelte'
   import { setConsoleOpen, startApp, ui } from './lib/state.svelte'
   import { applyStoredZoom, handleShortcut, host, type PaletteMode } from './lib/commands'
   import TitleBar from './lib/components/TitleBar.svelte'
@@ -98,6 +99,7 @@
   onMount(() => {
     void loadProjects()
     startApp().finally(() => (ready = true))
+    return startRemoteWatch()
   })
 
   // All app shortcuts live in lib/commands.ts (shared with the menu bar).

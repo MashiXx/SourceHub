@@ -9,7 +9,7 @@ const groups = (page: Page) =>
 const groupOf = (page: Page, id: string) => page.locator('.dv-groupview', { has: page.locator(`[data-tab-panel-id="${id}"]`) })
 const box = async (l: ReturnType<Page['locator']>) => (await l.boundingBox())!
 const dockBox = (page: Page) => box(page.locator('main.dock-host'))
-const CLASSIC = [['sidebar'], ['changes'], ['diff', 'history']]
+const CLASSIC = [['sidebar'], ['changes'], ['diff'], ['history']]
 const SMARTSVN = [['dirs', 'sidebar', 'changes', 'history'], ['files'], ['diff'], ['console']]
 
 async function waitClassic(page: Page) {
@@ -274,9 +274,9 @@ test.describe('layouts', () => {
     await page.keyboard.press('Enter')
     const moving = page.getByRole('dialog', { name: 'Move the History panel to' })
     await expect(moving).toBeVisible()
-    // Every side of each other visible panel; no "tab with Diff" (it already is one).
+    // Every side of each other visible panel, and a tab with each (History has its own group).
     await expect(moving.getByRole('option', { name: 'Tab with Navigation' })).toBeVisible()
-    await expect(moving.getByRole('option', { name: 'Tab with Diff' })).toHaveCount(0)
+    await expect(moving.getByRole('option', { name: 'Tab with Diff' })).toBeVisible()
     await moving.getByRole('combobox').fill('below changes')
     await expect(moving.getByRole('option').first()).toHaveText('Below Changes')
     await page.keyboard.press('Enter')

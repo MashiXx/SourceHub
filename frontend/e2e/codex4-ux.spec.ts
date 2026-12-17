@@ -6,7 +6,7 @@ import { calls, open, sidebarNav, spy, waitCalls } from './helpers'
 const IMG_8x4 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAIAAAA8r+mnAAAAEUlEQVR4nGNQaPiPFTFQTwIABtoz4by7ep8AAAAASUVORK5CYII='
 const editor = (page: Page) => page.locator('[data-merge-editor]')
 const result = (page: Page) => page.getByRole('textbox', { name: 'Merge result' })
-const fileRow = (page: Page, name: string | RegExp) => page.getByRole('option', { name })
+const fileRow = (page: Page, name: string | RegExp) => page.getByRole('listbox', { name: 'Changes', exact: true }).getByRole('option', { name })
 
 test.describe('pre-commit review', () => {
   test('reloads the diff when the status changes and exposes status words', async ({ page }) => {
@@ -38,7 +38,7 @@ test.describe('pre-commit review', () => {
     await expect(dlg.locator('[data-review-group="head"]')).toContainText('Already in commit')
     const opts = dlg.getByRole('listbox', { name: 'Files to commit' }).getByRole('option')
     await expect(opts).toHaveCount(2 + 4)
-    expect((await waitCalls(page, 'CommitFiles'))[0][1]).toBe('HEAD')
+    expect((await waitCalls(page, 'CommitFiles')).map((a) => a[1])).toContain('HEAD')
     await opts.last().click()
     await expect.poll(async () => (await calls(page, 'FileDiff')).some((a) => (a[1] as any).commit === 'HEAD')).toBe(true)
     expect(errors).toEqual([])

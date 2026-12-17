@@ -17,11 +17,11 @@ test.describe('workspace', () => {
   test('select a file → its diff is shown', async ({ page }) => {
     await open(page)
     await page.getByRole('listbox', { name: 'Changes', exact: true }).getByRole('option', { name: /app\.go/ }).click()
-    await expect(page.getByRole('main').getByText('internal/app/app.go', { exact: true })).toBeVisible()
-    await expect(page.locator('.cm-editor').first()).toBeVisible()
+    await expect(page.locator('[data-dock-panel="diff"]').getByText('internal/app/app.go', { exact: true })).toBeVisible()
+    await expect(page.locator('[data-dock-panel="diff"] .cm-editor').first()).toBeVisible()
     // The mock's app.go diff: an import added on the new side, the old logger import changed on the old side.
-    await expect(page.locator('.cm-merge-b .cm-changedLine').filter({ hasText: '"sourcehub/internal/watch"' })).toBeVisible()
-    await expect(page.locator('.cm-merge-a .cm-changedLine').filter({ hasText: '"log"' })).toBeVisible()
+    await expect(page.locator('[data-dock-panel="diff"] .cm-merge-b .cm-changedLine').filter({ hasText: '"sourcehub/internal/watch"' })).toBeVisible()
+    await expect(page.locator('[data-dock-panel="diff"] .cm-merge-a .cm-changedLine').filter({ hasText: '"log"' })).toBeVisible()
   })
 
   test('stage / unstage from the keyboard (Space / Enter on the listbox)', async ({ page }) => {
@@ -87,6 +87,20 @@ test.describe('workspace', () => {
     await expect(page.locator('header').getByRole('button', { name: 'Stash', exact: true })).toHaveCount(0)
   })
 
+  test('toolbar Merge… opens the merge dialog; Theme lives in the title bar', async ({ page }) => {
+    await open(page)
+    await page.getByRole('button', { name: 'Merge…', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'feature/diff-viewer' }).click()
+    await expect(page.getByRole('dialog', { name: /^Merge into/ })).toBeVisible()
+    await page.keyboard.press('Escape')
+    // Theme moved from the toolbar to the title bar.
+    await expect(page.locator('header').getByRole('button', { name: 'Theme' })).toHaveCount(0)
+    await expect(page.locator('.titlebar').getByRole('button', { name: 'Theme' })).toBeVisible()
+    // Merge is Git only.
+    await page.getByRole('tab', { name: /legacy-svn/ }).click()
+    await expect(page.locator('header').getByRole('button', { name: 'Merge…', exact: true })).toHaveCount(0)
+  })
+
   test('commit with a message', async ({ page }) => {
     await open(page)
     await spy(page, ['Commit'])
@@ -100,6 +114,25 @@ test.describe('workspace', () => {
     expect(args[0]).toBe('d:/mashicode/sourcehub')
     expect(args[1]).toBe('feat: e2e commit')
     await expect(page.getByRole('textbox', { name: 'Commit message' })).toHaveValue('')
+  })
+
+  test('History shows uncommitted changes on top and unpushed commits', async ({ page }) => {
+    await open(page)
+    const list = page.getByRole('listbox', { name: 'Commit history' })
+    const row = page.getByRole('button', { name: 'Uncommitted changes (5)' })
+    await expect(row).toBeVisible()
+    // Marks follow the backend's unpushed hashes, not the first rows (the mock's are rows 1 and 4).
+    const marked = list.locator('[role="option"][data-unpushed]')
+    await expect(marked).toHaveCount(2)
+    await expect(marked.nth(0)).toContainText('feat(app): watch repositories')
+    await expect(marked.nth(1)).toContainText('fix(svn): keep the commit selection')
+    await expect(list.getByRole('option', { name: /Merge branch 'feature\/diff-viewer'/ })).not.toHaveAttribute('data-unpushed')
+    await row.click()
+    await expect(page.getByRole('listbox', { name: 'Changes', exact: true })).toBeVisible()
+    await page.getByRole('tab', { name: /legacy-svn/ }).click()
+    await expect(page.getByRole('listbox', { name: 'Commit history' })).toBeVisible()
+    await expect(page.getByRole('listbox', { name: 'Commit history' }).locator('[data-unpushed]')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /Uncommitted changes/ })).toHaveCount(0)
   })
 
   test('history pages in more commits while scrolling', async ({ page }) => {

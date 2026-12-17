@@ -20,7 +20,7 @@ const DIRECTIONS: readonly Direction[] = ['left', 'right', 'above', 'below', 'wi
  */
 export type HiddenSpot = { group?: string; position?: Direction; refPanel?: PanelId; size?: number }
 
-export const LAYOUT_VERSION = 1
+export const LAYOUT_VERSION = 2
 
 /**
  * `hidden` lists only the hidden panels (a panel is either in `dock.panels` or here). A panel that is
@@ -106,20 +106,27 @@ function build(root: Node, orientation: 'HORIZONTAL' | 'VERTICAL', size: DockSiz
 const clampW = (size: DockSize, w: number, rest = 240) => Math.max(120, Math.min(w, size.width - rest))
 
 /**
- * Classic: today's look. Sidebar 240 px | changes 380 px | diff, with the history as a tab of the
- * diff's group (its full-width modes need the room) — the Changes/History views just activate tabs.
- * The explorer panels come back as tabs of those two groups (Folders by the changes list, Files by the
- * diff), the console at the bottom, the projects panel on the left (list navigation only).
+ * Classic: today's look. Sidebar 240 px | changes 380 px | the diff (60 %) with the history under it
+ * (40 %; own groups, so picking a view never covers the other one). The explorer panels come back as
+ * tabs of those groups (Folders by the changes list, Files by the history), the console at the bottom,
+ * the projects panel on the left (list navigation only).
  */
 function classic(size: DockSize = DEFAULT_SIZE): SavedLayout {
   const side = 240
   const list = clampW(size, 380, side + 200)
-  const root = branch(size.height, leaf('g-sidebar', ['sidebar'], side), leaf('g-changes', ['changes'], list), leaf('g-diff', ['diff', 'history'], size.width - side - list, 'diff'))
+  const right = size.width - side - list
+  const diffH = Math.round(size.height * 0.6)
+  const root = branch(
+    size.height,
+    leaf('g-sidebar', ['sidebar'], side),
+    leaf('g-changes', ['changes'], list),
+    branch(right, leaf('g-diff', ['diff'], diffH), leaf('g-history', ['history'], size.height - diffH)),
+  )
   return build(root, 'HORIZONTAL', size, 'g-changes', {
     projects: { position: 'left', size: 260 },
-    'commit-detail': { group: 'g-diff', refPanel: 'history', position: 'within' },
+    'commit-detail': { group: 'g-history', refPanel: 'history', position: 'within' },
     dirs: { group: 'g-changes', refPanel: 'changes', position: 'within' },
-    files: { group: 'g-diff', refPanel: 'diff', position: 'within' },
+    files: { group: 'g-history', refPanel: 'history', position: 'within' },
     console: { position: 'below', size: 240 },
   })
 }
@@ -259,12 +266,14 @@ export function validateLayout(x: unknown): SavedLayout | null {
 }
 
 /**
- * Brings a layout of another version to LAYOUT_VERSION, or null. Version 1 is the first one: nothing
- * older exists and a newer one (written by a later app) is not understood, so both give null and the
- * caller falls back to Classic.
+ * Brings a layout of another version to LAYOUT_VERSION, or null. Version 1 -> 2 changed only the
+ * Classic preset (History got its own group under the Diff): a version-1 layout that was Classic
+ * (named 'preset:classic') gives null so the caller falls back to the new Classic; any other version-1
+ * layout is the same shape and is kept. A newer one (written by a later app) is not understood.
  */
-export function migrateLayout(_x: Record<string, unknown>): SavedLayout | null {
-  return null
+export function migrateLayout(x: Record<string, unknown>): SavedLayout | null {
+  if (x.version !== 1 || x.name === 'preset:classic') return null
+  return validateLayout({ ...x, version: LAYOUT_VERSION })
 }
 
 /** Parses layout JSON as stored in layouts.json; null when it is not valid JSON or not a usable layout. */

@@ -9,7 +9,8 @@
 // window.__mock.diffFail is true), ?discardchanged (DiscardChecked fails with changed_since_confirm),
 // ?oldsvn (svn 1.9: password on the command line), ?watchdegraded (first tab: linked git dir not watched),
 // ?watchstatusfail (WatchStatus itself fails), ?signindelay=<ms> (SetCredentials latency),
-// ?linechanged (StageLines/DiscardLines fail with content_changed), ?notutf8 (every FileDiff is flagged not UTF-8), ?dirtycheckout (CheckoutBranch fails with checkout_would_overwrite), ?corruptsettings (startup notice: settings moved to a backup), ?commitneedschildren (SVN commit needs unmarked rows),
+// ?linechanged (StageLines/DiscardLines fail with content_changed), ?notutf8 (every FileDiff is flagged not UTF-8), ?dirtycheckout (CheckoutBranch fails with checkout_would_overwrite), ?dirtypull (Pull fails with pull_would_overwrite until stashed), ?corruptsettings (startup notice: settings moved to a backup), ?commitneedschildren (SVN commit needs unmarked rows),
+// ?incoming (the SourceHub remote has a commit not fetched yet: RemoteHeads differs from the tracking ref until a fetch/pull), ?incomingfail (RemoteHeads fails, as offline),
 // ?mergeconflict (the SourceHub tab starts with a merge stopped on conflicts),
 // ?blamefiles (the SourceHub tab lists a .png and a latin1.txt row), ?bigblame (Blame of any .ts file returns 6,000 lines). Blame of *.png / latin1.txt / new tracked files fails like the backend (binary / not UTF-8 / untracked).
 // ?gitextras: the SourceHub repo has two submodules (one not initialised), a linked worktree and Git LFS with a tracked pattern, and origin has a separate push URL; without it there are none (the sidebar shows no such sections). ?lfsmissing: git-lfs is not installed. ?wtdirty: removing the linked worktree first fails with worktree_dirty. Calls are logged in window.__mock.extraCalls.
@@ -149,7 +150,9 @@ const remotes: Record<string, any[]> = {
 const lfsState: Record<string, { installed: boolean; tracked: string[]; files: number }> = {
   [SRC]: { installed: gitExtras && !q.has('lfsmissing'), tracked: gitExtras ? ['*.psd'] : [], files: gitExtras ? 3 : 0 },
 }
-const mock = { pickFolder: null as string | null, historyCalls: [] as string[], rebaseCalls: [] as { base: string; items: any[] }[], stashStaleDone: false, dirtyStashed: false, tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[], conflictCalls: [] as any[], svnCalls: [] as { kind: string; id: string; [k: string]: any }[], fileCalls: [] as { kind: string; id: string; paths?: string[]; from?: string; to?: string; keepLocal?: boolean; rev?: string }[], extraCalls: [] as { kind: string; id: string; [k: string]: any }[], explorerCalls: [] as { kind: string; id: string; [k: string]: any }[], layoutSaves: 0 }
+// ?syncpullonly (first repo: behind 1, ahead 0) / ?syncnoop (in sync): Synchronize's other paths.
+if (q.has('syncpullonly') || q.has('syncnoop')) Object.assign(statuses['d:/mashicode/sourcehub'], { ahead: 0, behind: q.has('syncnoop') ? 0 : 1 })
+const mock = { pickFolder: null as string | null, historyCalls: [] as string[], rebaseCalls: [] as { base: string; items: any[] }[], stashStaleDone: false, fetchedIncoming: false, dirtyStashed: false, tagPushes: [] as { id: string; name: string; del: boolean }[], stageCalls: 0, diffFail: q.has('diffail'), discardCalls: 0, credentials: [] as { id: string; generation: number; user: string }[], lineCalls: [] as { kind: string; id: string; path: string; expected: string; content: string }[], conflictCalls: [] as any[], svnCalls: [] as { kind: string; id: string; [k: string]: any }[], fileCalls: [] as { kind: string; id: string; paths?: string[]; from?: string; to?: string; keepLocal?: boolean; rev?: string }[], extraCalls: [] as { kind: string; id: string; [k: string]: any }[], explorerCalls: [] as { kind: string; id: string; [k: string]: any }[], layoutSaves: 0 }
 ;(window as any).__mock = mock
 
 let theme = q.get('theme') || 'system'
@@ -193,6 +196,11 @@ function startOp(repoId: string, kind: 'fetch' | 'pull' | 'push' | 'update' | 's
     setTimeout(() => finishOp(repoId, kind, opId, appErr('svn_auth_required', { url }, `svn: E170013: Unable to connect to a repository at URL '${url}'`)), 400)
     return delay(opId)
   }
+  if (kind === 'pull' && q.has('dirtypull') && !mock.dirtyStashed) {
+    // ?dirtypull: the working tree is dirty until it is stashed (then the pull goes through).
+    setTimeout(() => finishOp(repoId, kind, opId, appErr('pull_would_overwrite')), 100)
+    return delay(opId)
+  }
   consoleForOp(repoId, kind, q.has('opfail'))
   const lines = ['Enumerating objects: 12, done.', 'Counting objects: 100% (12/12), done.', 'Receiving objects: 100% (8/8), done.']
   const timers = lines.map((line, i) => setTimeout(() => emit('op:progress', { opId, repoId, line }), 300 * (i + 1)))
@@ -205,6 +213,13 @@ function finishOp(repoId: string, kind: string, opId: string, error: string) {
   opTimers.delete(opId)
   if (running.get(repoId)?.opId !== opId) return
   running.delete(repoId)
+  const st = statuses[repoId]
+  if (!error && kind === 'pull' && st && repos[repoId]?.kind === 'git' && (st.behind > 0 || (q.has('incoming') && !mock.fetchedIncoming))) {
+    // A Git pull that brings commits: merged in, so HEAD moves and nothing is behind any more.
+    st.behind = 0
+    st.headShort = 'c0ffee1'
+  }
+  if (!error && (kind === 'fetch' || kind === 'pull')) mock.fetchedIncoming = true
   if (!error && kind === 'switch' && statuses[repoId]) statuses[repoId].branch = mock.svnCalls.filter((c) => c.kind === 'switch').pop()?.url?.split('/').pop() ?? statuses[repoId].branch
   if (!error && (kind === 'pull' || kind === 'update') && statuses[repoId] && repos[repoId]?.kind === 'svn') statuses[repoId].behind = 0
   emit('op:done', { opId, repoId, kind, error })
@@ -794,6 +809,10 @@ const App = {
     return delay(undefined)
   },
   HeadMessage: () => delay(''),
+  // Unpushed commits: two non-adjacent ones, so marks follow hashes, not the first rows.
+  // ?incoming: the remote has a commit the tracking ref lacks until a fetch/pull finishes (SVN: never).
+  RemoteHeads: (id: string) => q.has('incomingfail') ? Promise.reject(appErr('git_auth_failed')) : delay(id === 'd:/mashicode/sourcehub' && statuses[id].upstream ? { remote: q.has('incoming') && !mock.fetchedIncoming ? 'e5f60718' : 'b1b3e2a0', tracking: 'b1b3e2a0' } : {}),
+  UnpushedCommits: (id: string) => delay(id === 'd:/mashicode/sourcehub' && statuses[id].ahead > 0 ? [log[0].hash, log[3].hash] : []),
   Log: (id: string, lq: { skip: number; limit: number; search?: string; searchKind?: string }) => {
     if (id === SVN_ID && lq.skip === 0 && !lq.search)
       return delay(clone(log.slice(0, 6)).map((c: any, i: number) => ({ ...c, hash: String(1287 - i), shortHash: `r${1287 - i}`, parents: i < 5 ? [String(1286 - i)] : [], refs: i === 0 ? ['HEAD'] : [] })))
@@ -1091,6 +1110,7 @@ const App = {
       path, base: binary ? '' : base, ours: binary ? '' : ours, theirs: binary ? '' : theirs,
       working: binary ? '' : ((window as any).__workingOverride?.[path] ?? partly) || 'HEADER\n<<<<<<< HEAD\nalpha OURS\n=======\nalpha THEIRS\n>>>>>>> feature\nkeep 1\nkeep 2\n<<<<<<< HEAD\nbeta OURS\n=======\nbeta THEIRS\n>>>>>>> feature\nkeep 3\ntail\n',
       hasBase: true, hasOurs: true, hasTheirs: true, hasWorking: true, binary, workingHash: 'h-' + path,
+      ...((window as any).__sidesOverride?.[path] ?? {}), // e.g. { hasOurs: false } = deleted on our side
       operation: svn ? 'update' : (s.operation ?? ''),
       oursLabel: svn ? 'r1287' : 'HEAD (main)', theirsLabel: svn ? 'r1289' : 'feature/diff-viewer',
     })

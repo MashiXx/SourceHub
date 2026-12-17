@@ -1148,3 +1148,31 @@ Nếu sai thì tốn: diff nhỏ.
 - Unit test: lệnh khóa (trạng thái checked, localStorage, tắt "Move panel to…") và menu View ▸ Layout.
 - E2E: `statusbar.spec.ts` (tiến độ nằm dưới dock, kết quả cuối, chip nhánh với Git và SVN) và `dock.spec.ts` (khi khóa thì không kéo được, không có ✕, Delete không làm gì, vẫn resize được, khóa còn sau reload, mở khóa thì kéo lại được).
 - `refs.spec.ts` trước đây tìm nhánh mới qua chip nhánh trên toolbar; nay tìm trong cây nhánh ở sidebar.
+
+## Luồng làm việc kiểu SmartGit / SmartSVN (kế hoạch 2026-12-17-smartgit-flow, 17/12/2026)
+
+Kế hoạch: `docs/superpowers/plans/2026-12-17-smartgit-flow.md`. Spec: `docs/superpowers/specs/2026-12-17-smartgit-flow-design.md`. Nhánh `feat/smartgit-flow`.
+
+### Đã làm gì
+1. **Dock ổn định**: ở Classic, Diff và History nằm cạnh nhau (Diff 60 %, History 40 % cột phải). Chọn view chỉ đưa panel ra nếu nó đang ẩn sau tab khác, không bao giờ ẩn panel nào. `LAYOUT_VERSION` = 2; layout Classic đã lưu ở bản 1 được thay bằng Classic mới.
+2. **Pull bị chặn vì có thay đổi cục bộ**: hỏi "Stash và pull", stash, pull, rồi trả lại. Nếu trả lại bị xung đột hoặc pull hỏng giữa chừng thì thay đổi vẫn nằm trong stash và app nói rõ. Nhận cả thông báo của `pull --rebase`.
+3. **Lần pull đầu hỏi Merge hay Rebase** (nhớ luôn). **Đồng bộ** (Synchronize) = pull rồi push, ở menu Push và Repository.
+4. **History**: dòng "Uncommitted changes (n)" ở trên cùng; commit chưa push có vạch màu, lấy từ `git rev-list @{upstream}..HEAD`.
+5. **Xung đột**: thanh trên diff của file xung đột có Mở merge editor, Lấy bản ours, Lấy bản theirs, Đánh dấu đã giải quyết.
+6. **Explorer Files**: khi bộ lọc trạng thái che file đã thay đổi thì có dòng nhắc kèm nút Hiện, và bảng ngả đỏ nhạt.
+7. **Toolbar**: thêm nút Merge…, nút Theme chuyển lên thanh tiêu đề.
+8. **Thay đổi mới trên remote**: mỗi 5 phút (và khi focus cửa sổ, tối đa 1 lần/phút) chạy `ls-remote` ngầm, tối đa 2 repo cùng lúc. Tab có chấm xanh, nút Pull có nhãn "mới". Không bao giờ bật cửa sổ đăng nhập (`execx.NoPrompt`).
+
+### Quyết định
+- **"Nhớ lựa chọn" khi hỏi Merge/Rebase là ngầm định**, vì hộp thoại không có ô đánh dấu. Lý do: spec chỉ nói "được nhớ". Nếu sai thì thêm ô đánh dấu.
+- **Trên tab SVN, mục Synchronize trong menu Repository bị mờ chứ không ẩn.** Lý do: Stash và Interactive rebase cũng đang mờ như vậy. Nếu sai thì ẩn cả nhóm lệnh chỉ dành cho Git.
+- **Vạch "chưa push" lấy danh sách thật từ backend, không lấy "n commit đầu" như kế hoạch.** Lý do: History hiển thị mọi nhánh theo topo-order nên n dòng đầu không phải là các commit chưa push. Cái giá: thêm một lệnh `rev-list` mỗi lần làm mới trạng thái khi `ahead > 0`.
+- **Với Git, "Đánh dấu đã giải quyết" là stage file.** Lý do: spec liệt kê nút này mà không phân biệt Git hay SVN.
+- **Synchronize luôn pull trước khi có upstream.** Lý do: số `behind` chỉ đúng theo lần fetch trước. SmartGit cũng làm vậy. Cái giá: thêm một lượt mạng, và có thể hỏi Merge/Rebase lần đầu.
+- **Ở Classic, Diff lấy 60 %, History 40 %.** Lý do: Diff là panel dùng hằng ngày. Cái giá: History chật trên màn hình thấp (khoảng 1 dòng commit ở 1280×800).
+- **Chưa làm** theo spec mục 4: commit incoming màu xanh, nút Working Tree xanh khi sạch. Kế hoạch không có hai việc này; để làm sau.
+
+### Kiểm thử
+- Go: `TestPullDirtyTreeCode`, `TestPullRebaseDirtyTreeCode`, `TestUnpushedHashes`, `TestRemoteHeads*` (git thật với remote bare).
+- Vitest 591/591; `svelte-check` 0 lỗi; e2e mới hoặc sửa: `sync.spec.ts`, `refs.spec.ts`, `dock.spec.ts`, `layouts.spec.ts`, `flows.spec.ts`, `merge-editor.spec.ts`, `explorer.spec.ts`, `a11y.spec.ts`.
+- Các lỗi e2e có sẵn từ trước không đổi (baseline smartsvn/focusdiff, perf).

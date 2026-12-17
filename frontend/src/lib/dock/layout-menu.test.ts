@@ -46,17 +46,19 @@ describe('View ▸ Panels', () => {
 
   it('toggle hides then restores to same group', () => {
     const toggle = command('view.panel.history')
-    expect(fake.getPanel('history')!.group.id).toBe('g-diff')
+    expect(fake.getPanel('history')!.group.id).toBe('g-history')
     void toggle.run()
     expect(dock.isVisible('history')).toBe(false)
     expect(toggle.checked!()).toBe(false)
     void toggle.run()
     expect(dock.isVisible('history')).toBe(true)
-    expect(fake.getPanel('history')!.group.id).toBe('g-diff')
+    // Alone in its group: back as its own group, not a tab of the diff's.
+    expect(fake.getPanel('history')!.group.id).not.toBe(fake.getPanel('diff')!.group.id)
     // A panel alone in its group comes back on the same side, same size.
     void command('view.panel.sidebar').run()
     void command('view.panel.sidebar').run()
-    expect((fake.toJSON().grid.root as unknown as Branch).data.map((n) => (n as Leaf).data.views[0])).toEqual(['sidebar', 'changes', 'diff'])
+    const first = (n: Branch | Leaf): string => ('views' in n.data ? (n as Leaf).data.views[0] : first((n as Branch).data[0] as Branch | Leaf))
+    expect((fake.toJSON().grid.root as unknown as Branch).data.map((n) => first(n as Branch | Leaf))).toEqual(['sidebar', 'changes', 'diff'])
   })
 
   it('Show all panels / Reset to default layout', () => {
@@ -79,7 +81,7 @@ describe('View ▸ Panels', () => {
     expect(dock.maximized()).toBe(false)
     // …but a panel of the maximized group itself keeps it maximized.
     dock.toggleMaximize('diff')
-    dock.show('history')
+    dock.show('diff')
     expect(dock.maximized()).toBe(true)
   })
 
@@ -197,18 +199,18 @@ describe('palette panel commands', () => {
 
   it('move targets: each side of every other visible panel, or a tab with it', () => {
     const targets = dock.moveTargets('history')
-    // history shares the diff's group: no "tab with Diff", but its sides are targets.
-    expect(targets.filter((x) => x.ref === 'diff').map((x) => x.position)).toEqual(['left', 'right', 'above', 'below'])
+    expect(targets.filter((x) => x.ref === 'diff').map((x) => x.position)).toEqual(['left', 'right', 'above', 'below', 'within'])
     expect(targets.filter((x) => x.ref === 'sidebar').map((x) => x.position)).toEqual(['left', 'right', 'above', 'below', 'within'])
     expect(targets.some((x) => x.ref === 'history' || x.ref === 'console')).toBe(false)
     dock.movePanel('history', 'below', 'changes')
     const root = fake.toJSON().grid.root as unknown as Branch
     expect(JSON.stringify(root)).toContain('"history"')
-    expect(fake.getPanel('history')!.group.id).not.toBe('g-diff')
+    expect(fake.getPanel('history')!.group.id).not.toBe('g-history')
   })
 
   it('move targets are listed once per group, named by its front panel', () => {
-    // Classic: diff and history share a group — its sides are one place, named by the front tab.
+    // Diff and history in one group (history moved onto the diff) — its sides are one place, named by the front tab.
+    dock.movePanel('history', 'within', 'diff')
     const targets = dock.moveTargets('sidebar')
     expect(targets.filter((x) => x.ref === 'history')).toEqual([])
     expect(targets.filter((x) => x.ref === 'diff').map((x) => x.position)).toEqual(['left', 'right', 'above', 'below', 'within'])

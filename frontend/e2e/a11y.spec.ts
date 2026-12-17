@@ -119,6 +119,7 @@ test.describe('Tab out of popup menus moves focus to the adjacent control', () =
 
   test('theme menu', async ({ page }) => {
     await open(page)
+    await expect(page.getByRole('tab').first()).toBeVisible() // the tabs are the control after Theme: measure with them in place
     const btn = page.getByRole('button', { name: 'Theme' }).first()
     const { next, prev } = await neighbours(page, btn)
     for (const [key, want] of [['Tab', next], ['Shift+Tab', prev]] as const) {
@@ -183,20 +184,20 @@ test.describe('diff accessibility', () => {
   test('sides are labelled and the change counts describe them', async ({ page }) => {
     await open(page)
     await selectAppGo(page)
-    const before = page.getByRole('textbox', { name: 'Before: app.go' })
-    const after = page.getByRole('textbox', { name: 'After: app.go' })
+    const before = dockPanel(page, 'Diff').getByRole('textbox', { name: 'Before: app.go' })
+    const after = dockPanel(page, 'Diff').getByRole('textbox', { name: 'After: app.go' })
     await expect(before).toBeVisible()
     await expect(after).toBeVisible()
     await expect(after).toHaveAccessibleDescription(/^\d+ additions?, \d+ deletions?$/)
-    await expect(page.locator('.diff-sides')).toContainText('Before')
-    await expect(page.locator('.diff-sides')).toContainText('After')
-    await expect(page.locator('.diff-notice')).toHaveCount(0)
-    await page.getByRole('button', { name: 'Unified' }).click()
-    const unified = page.getByRole('textbox', { name: 'Unified diff: app.go' })
+    await expect(dockPanel(page, 'Diff').locator('.diff-sides')).toContainText('Before')
+    await expect(dockPanel(page, 'Diff').locator('.diff-sides')).toContainText('After')
+    await expect(dockPanel(page, 'Diff').locator('.diff-notice')).toHaveCount(0)
+    await dockPanel(page, 'Diff').getByRole('button', { name: 'Unified' }).click()
+    const unified = dockPanel(page, 'Diff').getByRole('textbox', { name: 'Unified diff: app.go' })
     await expect(unified).toBeVisible()
     await expect(unified).toHaveAccessibleDescription(/additions?, .*deletions?/)
-    await expect(page.locator('.diff-sides')).toHaveCount(0)
-    await page.getByRole('button', { name: 'Side by side' }).click()
+    await expect(dockPanel(page, 'Diff').locator('.diff-sides')).toHaveCount(0)
+    await dockPanel(page, 'Diff').getByRole('button', { name: 'Side by side' }).click()
   })
 
   test('a simplified (coarse) diff is disclosed', async ({ page }) => {
@@ -207,9 +208,9 @@ test.describe('diff accessibility', () => {
         new Promise((res) => setTimeout(() => res({ path: r.path, old: make('old'), new: make('new'), binary: false, tooLarge: false }), 30))
     })
     await selectAppGo(page)
-    const notice = page.locator('.diff-notice')
+    const notice = dockPanel(page, 'Diff').locator('.diff-notice')
     await expect(notice).toHaveText('Simplified diff — file too large or too different for a precise comparison')
-    await expect(page.getByRole('textbox', { name: 'After: app.go' })).toHaveAccessibleDescription(/6000 additions, 6000 deletions Simplified diff/)
+    await expect(dockPanel(page, 'Diff').getByRole('textbox', { name: 'After: app.go' })).toHaveAccessibleDescription(/6000 additions, 6000 deletions Simplified diff/)
   })
 })
 
@@ -238,9 +239,10 @@ test('Tab order: menu bar → tabs → toolbar → sidebar → lists → commit 
   }
   const order = [
     at(/^menuitem:File$/),
+    at(/^button:Theme$/),
     at(/^tab:SourceHub/),
     at(/^button:Fetch$/),
-    at(/^button:Theme$/),
+    at(/^button:Merge…$/),
     at(/^button:Local Changes/),
     at(/^button:History$/),
     at(/^listbox:Changes$/),

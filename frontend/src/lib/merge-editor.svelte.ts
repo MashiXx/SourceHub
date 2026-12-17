@@ -1,7 +1,7 @@
 // Which conflicted file the merge editor shows per repo, and the ways to open it: a conflicted
 // row in Local Changes (double-click / Enter), the operation banner's "Resolve…" and the
 // `conflict.open` command. The editor itself is views/MergeEditor.svelte (shown in the diff panel).
-import type { FileChange, RepoInfo } from './api'
+import { api, type ConflictSides, type FileChange, type RepoInfo } from './api'
 import { confirm } from './dialogs.svelte'
 import { t } from './i18n/index.svelte'
 import { ui } from './state.svelte'
@@ -68,6 +68,16 @@ export function afterResolved(repo: RepoInfo, resolved: string) {
   }
   mergeEditor.path[repo.id] = undefined
   closeMergeEditor(repo.id)
+}
+
+/**
+ * Resolve a conflicted file by taking one side's whole file (what the merge editor's "Use whole
+ * file" does; for SVN ours = mine, theirs = repository). The caller runs it under the repo's
+ * mutation reservation and shows failures; pass `known` (already fetched sides) to skip the fetch. Throws when the file is no longer conflicted or changed.
+ */
+export async function takeSide(repo: RepoInfo, path: string, side: 'ours' | 'theirs', known?: ConflictSides): Promise<void> {
+  const sides = known ?? (await api.conflictSides(repo.id, path))
+  await api.resolveConflictSide(repo.id, path, side, sides.workingHash)
 }
 
 export function forgetMergeEditor(repoId: string) {

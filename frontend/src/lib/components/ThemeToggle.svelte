@@ -7,6 +7,9 @@
   import { t } from '../i18n/index.svelte'
   import { popupMenu } from '../a11y/menu'
 
+  /** compact: a small icon-only button for the title bar. */
+  let { compact = false }: { compact?: boolean } = $props()
+
   type Theme = 'system' | 'dark' | 'light'
   const options: { value: Theme; key: string; icon: typeof Sun }[] = [
     { value: 'system', key: 'theme.system', icon: Monitor },
@@ -39,15 +42,16 @@
 
 <div class="relative" bind:this={root}>
   <button
-    class="appbar-btn"
+    class={compact ? 'tb-theme' : 'appbar-btn'}
+    aria-label={compact ? t('theme.label') : undefined}
     title={t('theme.tip', { name: t(current.key) })}
     aria-haspopup="menu"
     aria-expanded={open}
     bind:this={trigger}
     onclick={() => (open = !open)}
   >
-    <current.icon size={18} />
-    <span>{t('theme.label')}</span>
+    <current.icon size={compact ? 14 : 18} />
+    {#if !compact}<span>{t('theme.label')}</span>{/if}
   </button>
   {#if open}
     <div class="absolute top-full right-0 z-40 mt-1 w-44 origin-top-right rounded-lg border border-line bg-surface-1 p-1 shadow-pop" in:popT out:fadeT role="menu" aria-label={t('theme.label')} use:popupMenu={{ trigger, onclose: () => (open = false) }}>
@@ -69,3 +73,21 @@
     </div>
   {/if}
 </div>
+
+<style>
+  .tb-theme {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    color: var(--text);
+    outline: none;
+  }
+  .tb-theme:hover,
+  .tb-theme[aria-expanded='true'] {
+    background: color-mix(in srgb, var(--text) 8%, transparent);
+  }
+  .tb-theme:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+</style>

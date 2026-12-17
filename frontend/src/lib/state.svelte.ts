@@ -1,8 +1,9 @@
 // Global UI state shared by all views.
 import { api, errText, onEvent, type GitInfo, type RepoInfo, type Status } from './api'
-import { choose } from './dialogs.svelte'
+import { choose, confirm } from './dialogs.svelte'
+import { withAutoStash } from './auto-stash'
 import { toast } from './toast.svelte'
-import { applyLanguage, errorCode, t, tn, type Lang } from './i18n/index.svelte'
+import { applyLanguage, errorCode, t, tn, translateError, type Lang } from './i18n/index.svelte'
 import { OpsTracker, type DoneEvent, type OpKind, type TrackedOp } from './ops-tracker'
 import { Refresher } from './refresher'
 import { repoCaps, updateCheckSummary, vcsLabels } from './vcs-ui'
@@ -301,6 +302,13 @@ export function closeTab(id: string) {
   // Drop the op state now; late op events / Start* results of this instance are ignored.
   // The backend cancels the repo's running op itself in CloseRepo (its op:done is ignored).
   ops.close(id)
+  // Callers waiting on this tab's pull/push (auto-stash, Synchronize) stop here: a reopened tab's
+  // ops are not theirs, and they must not pop a stash or push after it.
+  for (const [key, resolve] of waiters) {
+    if (key.slice(key.indexOf(':') + 1) !== id) continue
+    waiters.delete(key)
+    resolve(null)
+  }
   if (ui.activeId === id) ui.activeId = ui.tabs[Math.min(i, ui.tabs.length - 1)]?.id ?? null
   api.closeRepo(id)
 }
@@ -406,8 +414,84 @@ function recordLastOp(p: DoneEvent) {
   }
 }
 
+/**
+ * Runs a caller drives to the end (auto-stash, Synchronize), keyed by kind+repo: resolved with the
+ * op's error ('' on success), or null when the tab was closed (closeTab).
+ */
+const waiters = new Map<string, (error: string | null) => void>()
+const waiterKey = (kind: string, id: string) => `${kind}:${id}`
+
+/**
+ * How a pull/push a caller waited for ended without an error: 'done'; 'refused' (it did not start —
+ * startOp already said why); 'canceled' (by the user — said here); 'closed' (the tab was closed —
+ * nothing to say). Callers toast none of these again and go no further unless 'done'.
+ */
+export type OpWait = 'done' | 'refused' | 'canceled' | 'closed'
+
+/** Start a pull/push and wait for it to finish; throws the op's error (or when Start* failed). */
+export async function opAndWait(id: string, kind: 'pull' | 'push', opts: { rebase?: boolean } = {}): Promise<OpWait> {
+  const key = waiterKey(kind, id)
+  let resolve!: (error: string | null) => void
+  const done = new Promise<string | null>((r) => (resolve = r))
+  waiters.set(key, resolve)
+  const drop = () => waiters.get(key) === resolve && waiters.delete(key)
+  let started: boolean
+  try {
+    started = await startOp(id, kind, opts)
+  } catch (e) {
+    drop()
+    throw e
+  }
+  if (!started) {
+    drop()
+    return 'refused'
+  }
+  const err = await done
+  if (err === null) return 'closed'
+  if (err === 'canceled') {
+    toast('info', t('ops.canceled', { name: opName(kind, id) }))
+    return 'canceled'
+  }
+  if (err) throw new Error(err)
+  return 'done'
+}
+
+const pullAndWait = (id: string, rebase: boolean) => opAndWait(id, 'pull', { rebase })
+
+/** A pull blocked by local changes: ask, then stash, pull again and restore (nothing is lost when a step fails). */
+async function offerStashPull(p: DoneEvent) {
+  const repo = repoById(p.repoId)
+  if (!repo || refuseDuringOperation(p.repoId)) return
+  const gen = tabGeneration(p.repoId)
+  const go = await confirm({
+    title: t('refs.autoStash.title'),
+    message: t('pull.autoStash.message'),
+    okLabel: t('pull.autoStash.ok'),
+  })
+  if (!go || !isCurrent(p.repoId, gen)) return
+  const name = opName('pull', p.repoId)
+  try {
+    const rebase = pullMode.value === 'rebase' && repoCaps(repo).rebase
+    if ((await withAutoStash(repo, { stash: 'pull', label: name }, () => pullAndWait(p.repoId, rebase))) === 'done') toast('success', t('ops.done', { name }))
+  } catch (e) {
+    toast('error', t('ops.failed', { name }), translateError(errText(e)))
+  }
+}
+
 function opFinished(p: DoneEvent) {
+  const waiter = waiters.get(waiterKey(p.kind, p.repoId))
+  if (waiter) {
+    waiters.delete(waiterKey(p.kind, p.repoId))
+    recordLastOp(p)
+    waiter(p.error)
+    return
+  }
   const name = opName(p.kind, p.repoId)
+  if (p.kind === 'pull' && p.error && errorCode(p.error) === 'pull_would_overwrite' && isOpen(p.repoId) && repoCaps(repoById(p.repoId)).stash) {
+    recordLastOp(p)
+    void offerStashPull(p)
+    return
+  }
   const retried = authRetried.delete(p.repoId)
   const url = p.error ? authRequiredUrl(p.error) : null
   if (url !== null && !retried && isOpen(p.repoId) && (p.kind === 'fetch' || p.kind === 'pull' || p.kind === 'update' || p.kind === 'switch' || p.kind === 'merge')) {

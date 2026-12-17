@@ -36,3 +36,20 @@ export function appendPage<T extends HasHash>(list: readonly T[], page: readonly
   const seen = new Set(list.map((c) => c.hash))
   return [...list, ...page.filter((c) => !seen.has(c.hash))]
 }
+
+export type HistoryRow<T> = { kind: 'worktree'; count: number } | { kind: 'commit'; commit: T; unpushed: boolean }
+
+/**
+ * The History list's rows: a leading "Working Tree" row while there are uncommitted changes, then the
+ * commits, those whose hash is in `unpushed` marked as such. (`behind` is accepted for the incoming
+ * marks, which are detected separately.)
+ */
+export function historyRows<T extends HasHash>(
+  commits: readonly T[],
+  opts: { dirty: number; unpushed: ReadonlySet<string>; behind: number },
+): HistoryRow<T>[] {
+  const rows: HistoryRow<T>[] = []
+  if (opts.dirty > 0) rows.push({ kind: 'worktree', count: opts.dirty })
+  for (const commit of commits) rows.push({ kind: 'commit', commit, unpushed: opts.unpushed.has(commit.hash) })
+  return rows
+}

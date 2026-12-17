@@ -95,6 +95,15 @@ test.describe('branches & tags', () => {
     expect(apply[0][3]).toBe(true) // popped
   })
 
+  test('a pop conflict after the stash-switch keeps the stash and says only that', async ({ page }) => {
+    await open(page, 'dirtycheckout&stashconflict')
+    await page.getByRole('button', { name: 'develop', exact: true }).first().dblclick()
+    const dlg = page.getByRole('alertdialog').or(page.getByRole('dialog'))
+    await dlg.getByRole('button', { name: 'Stash and switch' }).click()
+    await expect(page.getByText('your changes stay in the stash').first()).toBeVisible()
+    await expect(page.getByText('your changes are back')).toHaveCount(0)
+  })
+
   test('declining the auto-stash leaves everything as it was', async ({ page }) => {
     await open(page, 'dirtycheckout')
     await spy(page, ['StashSave'])

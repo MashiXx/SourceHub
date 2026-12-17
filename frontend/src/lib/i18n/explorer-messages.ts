@@ -18,6 +18,9 @@ export const explorerVi: Record<string, string> = {
   'explorer.empty': 'Không có tệp nào khớp bộ lọc',
   'explorer.rows': '{n} tệp',
   'explorer.rows.one': '{n} tệp',
+  'explorer.hiddenChanged': '{n} tệp đã thay đổi bị bộ lọc ẩn',
+  'explorer.hiddenChanged.one': '{n} tệp đã thay đổi bị bộ lọc ẩn',
+  'explorer.hiddenShow': 'Hiện',
   'explorer.selected': 'đã chọn {n}',
 
   'explorer.col.name': 'Tên',
@@ -109,6 +112,9 @@ export const explorerEn: Record<string, string> = {
   'explorer.empty': 'No files match the filters',
   'explorer.rows': '{n} files',
   'explorer.rows.one': '{n} file',
+  'explorer.hiddenChanged': '{n} changed files hidden by the filter',
+  'explorer.hiddenChanged.one': '{n} changed file hidden by the filter',
+  'explorer.hiddenShow': 'Show',
   'explorer.selected': '{n} selected',
 
   'explorer.col.name': 'Name',

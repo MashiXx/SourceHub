@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appendPage, mergeFirstPage } from './history-logic'
+import { appendPage, historyRows, mergeFirstPage } from './history-logic'
 
 const cs = (...hs: string[]) => hs.map((hash) => ({ hash }))
 const hashes = (l: { hash: string }[]) => l.map((c) => c.hash).join(',')
@@ -64,5 +64,26 @@ describe('mergeFirstPage', () => {
 describe('appendPage', () => {
   it('skips already-listed commits', () => {
     expect(hashes(appendPage(cs('a', 'b'), cs('b', 'c')))).toBe('a,b,c')
+  })
+})
+
+describe('historyRows', () => {
+  const none = new Set<string>()
+  const o = { dirty: 0, unpushed: none, behind: 0 }
+  it('adds a worktree row only when dirty', () => {
+    expect(historyRows(cs('a'), o).map((r) => r.kind)).toEqual(['commit'])
+    const rows = historyRows(cs('a'), { ...o, dirty: 5 })
+    expect(rows[0]).toEqual({ kind: 'worktree', count: 5 })
+    expect(rows).toHaveLength(2)
+  })
+  it('shows the worktree row even without commits', () => {
+    expect(historyRows(cs(), { ...o, dirty: 2 })).toEqual([{ kind: 'worktree', count: 2 }])
+  })
+  it('marks the commits whose hash is unpushed, wherever they are in the list', () => {
+    const rows = historyRows(cs('a', 'b', 'c', 'd'), { ...o, unpushed: new Set(['b', 'd', 'zz']) })
+    expect(rows.map((r) => r.kind === 'commit' && r.unpushed)).toEqual([false, true, false, true])
+  })
+  it('marks nothing without an unpushed set (detached HEAD, no upstream)', () => {
+    expect(historyRows(cs('a', 'b'), o).some((r) => r.kind === 'commit' && r.unpushed)).toBe(false)
   })
 })

@@ -2,6 +2,7 @@
 // Each runs under the repo's mutation reservation (so it can't overlap stage/commit/...),
 // reports failures as toasts and leaves the refresh to the backend's repo:changed event.
 import { api, errText, type Branch, type RepoInfo } from './api'
+import { withAutoStash } from './auto-stash'
 import { confirm } from './dialogs.svelte'
 import { errorCode, t, translateError } from './i18n/index.svelte'
 import { localNameOf } from './ref-names'
@@ -70,39 +71,16 @@ export async function checkoutBranch(repo: RepoInfo, b: Branch): Promise<boolean
   return go ? autoStashCheckout(repo, b.name) : false
 }
 
-/**
- * Stash (with untracked files), check out, pop — one reservation, so nothing runs in between. A
- * failed checkout puts the changes back; a pop that conflicts keeps the stash and says so.
- */
+/** Stash, check out, pop (see withAutoStash); a failed checkout puts the changes back and is toasted. */
 async function autoStashCheckout(repo: RepoInfo, name: string): Promise<boolean> {
-  let switched = false
-  let kept = ''
   try {
-    await runMutation(repo.id, 'refs', async () => {
-      await api.stashSave(repo.id, `SourceHub: auto-stash before switching to ${name}`, true, false)
-      const top = (await api.stashList(repo.id))[0]
-      try {
-        await api.checkoutBranch(repo.id, name)
-      } catch (e) {
-        if (top) await api.stashApply(repo.id, top.ref, top.hash, true).catch(() => {})
-        throw e
-      }
-      switched = true
-      if (!top) return
-      try {
-        await api.stashApply(repo.id, top.ref, top.hash, true)
-      } catch (e) {
-        kept = translateError(errText(e))
-      }
-    })
+    const r = await withAutoStash(repo, { stash: `switching to ${name}`, label: t('refs.autoStash.opSwitch', { name }) }, () => api.checkoutBranch(repo.id, name))
+    if (r === 'done') toast('success', t('refs.autoStash.done', { name }))
+    return r !== 'busy'
   } catch (e) {
     toast('error', t('refs.err.checkout', { name }), translateError(errText(e)))
     return false
   }
-  if (!switched) return false
-  if (kept) toast('info', t('refs.autoStash.kept', { name }), kept, 12000)
-  else toast('success', t('refs.autoStash.done', { name }))
-  return true
 }
 
 export async function deleteBranch(repo: RepoInfo, b: Branch): Promise<void> {

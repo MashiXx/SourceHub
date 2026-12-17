@@ -825,6 +825,41 @@ func (a *App) Log(id string, q vcs.LogQuery) (cs []vcs.Commit, err error) {
 	return
 }
 
+// UnpushedCommits returns the hashes of the commits HEAD has that its upstream lacks (Git).
+// Repositories without the capability (SVN), without an upstream or on a detached HEAD give none.
+func (a *App) UnpushedCommits(id string) (hs []string, err error) {
+	err = a.withRepo(id, readOnly, func(ctx context.Context, r vcs.Repository) (e error) {
+		u, ok := r.(vcs.UnpushedLister)
+		if !ok {
+			return nil
+		}
+		hs, e = u.UnpushedHashes(ctx)
+		return
+	})
+	if hs == nil {
+		hs = []string{}
+	}
+	return
+}
+
+// RemoteHeads asks the upstream remote (ls-remote, no fetch) for the current branch's head and
+// returns it with the local tracking ref's hash: {"remote": ..., "tracking": ...}. Empty for
+// SVN, a detached HEAD or no upstream. Background use: it never prompts and fails quietly.
+func (a *App) RemoteHeads(id string) (hs map[string]string, err error) {
+	err = a.withRepo(id, readOnly, func(ctx context.Context, r vcs.Repository) (e error) {
+		l, ok := r.(vcs.RemoteHeadsLister)
+		if !ok {
+			return nil
+		}
+		hs, e = l.RemoteHeads(ctx)
+		return
+	})
+	if hs == nil {
+		hs = map[string]string{}
+	}
+	return
+}
+
 func (a *App) CommitFiles(id, hash string) (fs []vcs.FileChange, err error) {
 	err = a.withRepo(id, readOnly, func(ctx context.Context, r vcs.Repository) (e error) {
 		fs, e = r.CommitFiles(ctx, hash)

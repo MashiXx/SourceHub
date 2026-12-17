@@ -172,6 +172,20 @@ type FileHistorian interface {
 	FileLog(ctx context.Context, path string, q LogQuery) ([]Commit, error)
 }
 
+// UnpushedLister lists the commits HEAD has that its upstream lacks (Git). No upstream or a
+// detached HEAD yields an empty list, not an error. The list is capped (newest first).
+type UnpushedLister interface {
+	UnpushedHashes(ctx context.Context) ([]string, error)
+}
+
+// RemoteHeadsLister asks the current branch's upstream remote (Git) for the branch's head
+// without fetching. The map has "remote" (the hash on the remote) and "tracking" (the local
+// tracking ref's hash); it is empty for a detached HEAD or a branch without an upstream.
+// Never prompts for credentials; an unreachable remote is an error.
+type RemoteHeadsLister interface {
+	RemoteHeads(ctx context.Context) (map[string]string, error)
+}
+
 // Updater updates the working copy to a revision (SVN; Capabilities.UpdateToRev).
 type Updater interface {
 	// Update runs `svn update`; rev "" or "HEAD" = newest, else a revision

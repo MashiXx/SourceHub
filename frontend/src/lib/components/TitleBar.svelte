@@ -8,6 +8,7 @@
   import { isMac } from '../platform'
   import AppLogo from './AppLogo.svelte'
   import MenuBar from './MenuBar.svelte'
+  import ThemeToggle from './ThemeToggle.svelte'
 
   let maximised = $state(false)
   let focused = $state(true)
@@ -84,9 +85,10 @@
 
   {#if isMac()}
     <!-- Keeps the title centred; macOS draws its own window buttons. -->
-    <div></div>
+    <div class="flex h-full items-center justify-end justify-self-end pr-1" style="--wails-draggable:no-drag"><ThemeToggle compact /></div>
   {:else}
   <div class="flex h-full items-stretch justify-self-end" style="--wails-draggable:no-drag">
+    <div class="mr-1 flex items-center"><ThemeToggle compact /></div>
     <button
       type="button"
       class="wbtn"

@@ -161,6 +161,8 @@ export function RelocateProject(arg1:string,arg2:string):Promise<app.ProjectsSta
 
 export function RemoteAdd(arg1:string,arg2:string,arg3:string):Promise<void>;
 
+export function RemoteHeads(arg1:string):Promise<Record<string, string>>;
+
 export function RemoteRemove(arg1:string,arg2:string):Promise<void>;
 
 export function RemoteRename(arg1:string,arg2:string,arg3:string):Promise<void>;
@@ -266,6 +268,8 @@ export function Status(arg1:string):Promise<vcs.Status>;
 export function Submodules(arg1:string):Promise<Array<vcs.Submodule>>;
 
 export function UnlockFiles(arg1:string,arg2:Array<string>,arg3:boolean):Promise<void>;
+
+export function UnpushedCommits(arg1:string):Promise<Array<string>>;
 
 export function Unstage(arg1:string,arg2:Array<string>):Promise<void>;
 

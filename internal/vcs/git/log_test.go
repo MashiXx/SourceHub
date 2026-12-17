@@ -272,3 +272,41 @@ func TestLogAllRefsIncludesOtherBranches(t *testing.T) {
 		}
 	}
 }
+
+func TestUnpushedHashes(t *testing.T) {
+	origin := t.TempDir()
+	gitIn(t, origin)("init", "-q", "--bare", "-b", "main")
+	dir, run := newTestRepo(t)
+	run("commit", "-q", "--allow-empty", "-m", "base")
+	run("remote", "add", "origin", origin)
+	run("push", "-q", "-u", "origin", "main")
+	r := openTest(t, dir)
+	if hs, err := r.UnpushedHashes(bg); err != nil || len(hs) != 0 {
+		t.Fatalf("in sync: %v %v", hs, err)
+	}
+	run("commit", "-q", "--allow-empty", "-m", "local1")
+	run("commit", "-q", "--allow-empty", "-m", "local2")
+	h2 := strings.TrimSpace(run("rev-parse", "HEAD"))
+	h1 := strings.TrimSpace(run("rev-parse", "HEAD~1"))
+	// Another branch with a newer commit must not count.
+	run("switch", "-q", "-c", "other")
+	run("commit", "-q", "--allow-empty", "-m", "other-newer")
+	run("switch", "-q", "main")
+	hs, err := r.UnpushedHashes(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(hs, []string{h2, h1}) {
+		t.Fatalf("unpushed = %v want [%s %s]", hs, h2, h1)
+	}
+	// No upstream: quietly none.
+	run("switch", "-q", "other")
+	if hs, err := r.UnpushedHashes(bg); err != nil || len(hs) != 0 {
+		t.Fatalf("no upstream: %v %v", hs, err)
+	}
+	// Detached HEAD: none.
+	run("switch", "-q", "--detach", "main")
+	if hs, err := r.UnpushedHashes(bg); err != nil || len(hs) != 0 {
+		t.Fatalf("detached: %v %v", hs, err)
+	}
+}

@@ -64,7 +64,7 @@ test.describe('diff errors', () => {
     await open(page, 'diffail')
     const opt = unstagedList(page).getByRole('option', { name: /app\.go/ })
     await opt.click()
-    const panel = page.locator('[data-diff-error]')
+    const panel = page.locator('[data-dock-panel="diff"]').locator('[data-diff-error]')
     await expect(panel).toBeVisible()
     await expect(panel).toContainText("Couldn't load the diff of app.go")
     await expect(page.getByText('Select a file to view its changes')).toHaveCount(0)
@@ -77,14 +77,14 @@ test.describe('diff errors', () => {
     await page.evaluate(() => ((window as any).__mock.diffFail = false))
     await panel.getByRole('button', { name: 'Retry' }).click()
     await expect(panel).toBeHidden()
-    await expect(page.locator('.cm-editor').first()).toBeVisible()
+    await expect(page.locator('[data-dock-panel="diff"]').locator('.cm-editor').first()).toBeVisible()
   })
 
   test('commit detail shows the same inline error', async ({ page }) => {
     await open(page, 'diffail')
     await sidebarNav(page, /^History/).click()
     await page.getByRole('listbox').getByRole('option').first().click()
-    await expect(page.locator('[data-diff-error]')).toBeVisible({ timeout: 5000 })
+    await expect(page.locator('[data-dock-panel="history"] [data-diff-error]').first()).toBeVisible({ timeout: 5000 })
   })
 })
 

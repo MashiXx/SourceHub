@@ -4,6 +4,7 @@
 import type { FileChange, RepoInfo } from './api'
 import { ui, type View } from './state.svelte'
 import { repoCaps } from './vcs-ui'
+import { lastHistoryMode } from './dock/keep.svelte'
 
 export interface FileTarget {
   path: string
@@ -85,6 +86,8 @@ export function openBlame(repo: RepoInfo, path: string, rev = '') {
 export function closeFileView(repoId: string) {
   if (!isFileView(ui.view[repoId])) return
   const b = fileViews.back[repoId]
+  // The history panel stays on screen next to the diff: closing the file view returns it to the commit list.
+  lastHistoryMode[repoId] = 'history'
   ui.view[repoId] = b && !isFileView(b) ? b : 'changes'
 }
 

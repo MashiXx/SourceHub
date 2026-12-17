@@ -4,6 +4,9 @@ import { calls, open, spy, waitCalls } from './helpers'
 import { mockDiffs } from '../src/dev-mock-data'
 import { applySelection, hunkIds, hunks } from '../src/lib/components/line-select'
 
+/** The Diff panel (the History panel beside it shows commit diffs too). */
+const dockDiff = (page: import('@playwright/test').Page) => page.locator('[data-dock-panel="diff"]')
+
 const REPO = 'd:/mashicode/sourcehub'
 const unstagedList = (page: Page) => page.getByRole('listbox', { name: 'Changes', exact: true })
 const stagedList = (page: Page) => page.getByRole('listbox', { name: 'Changes', exact: true })
@@ -61,9 +64,9 @@ test.describe('line staging', () => {
     await open(page)
     await spy(page, ['StageLines'])
     await showAppGo(page)
-    await expect(page.locator('.cm-hunkBtn[tabindex="-1"]').first()).toBeAttached()
-    await expect(page.locator('.cm-hunkBtn:not([tabindex="-1"])')).toHaveCount(0)
-    const after = page.getByRole('textbox', { name: 'After: app.go' })
+    await expect(dockDiff(page).locator('.cm-hunkBtn[tabindex="-1"]').first()).toBeAttached()
+    await expect(dockDiff(page).locator('.cm-hunkBtn:not([tabindex="-1"])')).toHaveCount(0)
+    const after = dockDiff(page).getByRole('textbox', { name: 'After: app.go' })
     await expect(after).toHaveAttribute('aria-keyshortcuts', '[ ] S Delete Escape')
     await after.focus()
     await page.keyboard.press(']')
@@ -110,15 +113,15 @@ test.describe('line staging', () => {
     await open(page)
     await spy(page, ['StageLines'])
     await unstagedList(page).getByRole('option', { name: /app\.go/ }).click()
-    await page.getByRole('button', { name: 'Unified' }).click()
-    const rows = page.locator('.cm-selGutter .cm-selRows .cm-selBox')
+    await dockDiff(page).getByRole('button', { name: 'Unified' }).click()
+    const rows = dockDiff(page).locator('.cm-selGutter .cm-selRows .cm-selBox')
     await expect(rows.first()).toBeVisible()
     await rows.first().click()
     await expect(page.getByRole('toolbar', { name: '1 line selected' })).toBeVisible()
     await expect(page.locator('.cm-deletedLine.cm-selLine')).toHaveCount(1)
     await page.getByRole('toolbar', { name: '1 line selected' }).getByRole('button', { name: /Stage lines/ }).click()
     await waitCalls(page, 'StageLines')
-    await page.getByRole('button', { name: 'Side by side' }).click()
+    await dockDiff(page).getByRole('button', { name: 'Side by side' }).click()
   })
 
   test('Repository menu: line commands follow the selection', async ({ page }) => {
@@ -154,7 +157,7 @@ test.describe('line staging', () => {
     await open(page, 'notutf8')
     await unstagedList(page).getByRole('option', { name: /app\.go/ }).click()
     await expect(after(page).locator('.cm-line').first()).toBeVisible()
-    await expect(page.locator('.cm-selGutter')).toHaveCount(0)
+    await expect(dockDiff(page).locator('.cm-selGutter')).toHaveCount(0)
     await expect(page.locator('.cm-hunkHeader')).toHaveCount(0)
   })
 
@@ -163,7 +166,7 @@ test.describe('line staging', () => {
     await page.getByRole('tab', { name: /legacy-svn/ }).click()
     await page.getByRole('listbox', { name: 'Changes', exact: true }).getByRole('option').first().click()
     await expect(page.locator('.cm-editor').first()).toBeVisible()
-    await expect(page.locator('.cm-selGutter')).toHaveCount(0)
+    await expect(dockDiff(page).locator('.cm-selGutter')).toHaveCount(0)
     await expect(page.locator('.cm-hunkHeader')).toHaveCount(0)
   })
 })

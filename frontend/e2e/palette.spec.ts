@@ -81,7 +81,7 @@ test.describe('command palette', () => {
     await expect(dlg.getByRole('option', { name: /^main/ })).toContainText('current')
     await expect(dlg.getByRole('option', { name: /origin\/develop/ })).toBeVisible()
     await expect(dlg.getByRole('option', { name: /v0\.1\.0/ })).toHaveCount(0) // tags are not branches
-    await page.getByRole('combobox').fill('diffv')
+    await dlg.getByRole('combobox').fill('diffv')
     await expect(dlg.getByRole('option').first()).toContainText('feature/diff-viewer')
     await page.keyboard.press('Enter')
     await expect(dlg).toBeHidden()

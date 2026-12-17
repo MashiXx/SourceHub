@@ -17,12 +17,15 @@ describe('layouts', () => {
     }
   })
 
-  it('classic is today’s look: sidebar 240 | changes 380 | diff (history as a tab)', () => {
+  it('classic is today’s look: sidebar 240 | changes 380 | diff over history', () => {
     const l = PRESETS.classic({ width: 1280, height: 640 })
     const root = l.dock.grid.root as unknown as Branch
     expect(l.dock.grid.orientation).toBe('HORIZONTAL')
-    expect(root.data.map((n) => (n as Leaf).data.views)).toEqual([['sidebar'], ['changes'], ['diff', 'history']])
-    expect(root.data.map((n) => n.size)).toEqual([240, 380, 660])
+    const [side, list, right] = root.data as [Leaf, Leaf, Branch]
+    expect([side.data.views, list.data.views]).toEqual([['sidebar'], ['changes']])
+    expect((right.data as Leaf[]).map((n) => [n.data.id, n.data.views])).toEqual([['g-diff', ['diff']], ['g-history', ['history']]])
+    expect([side.size, list.size, right.size]).toEqual([240, 380, 660])
+    expect((right.data as Leaf[]).map((n) => n.size)).toEqual([384, 256]) // diff 60 % | history 40 %
     expect(Object.keys(l.hidden).sort()).toEqual(['commit-detail', 'console', 'dirs', 'files', 'projects'])
   })
 
@@ -99,8 +102,11 @@ describe('layouts', () => {
     const ok = PRESETS.classic()
     expect(validateLayout(null)).toBeNull()
     expect(validateLayout([])).toBeNull()
-    expect(validateLayout({ ...clone(ok), version: 2 })).toBeNull()
+    expect(validateLayout({ ...clone(ok), version: 3 })).toBeNull()
     expect(validateLayout({ ...clone(ok), version: 0 })).toBeNull()
+    // Version 1: a Classic one is dropped (the new Classic replaces it), any other is kept.
+    expect(validateLayout({ ...clone(ok), version: 1, name: 'preset:classic' })).toBeNull()
+    expect(validateLayout({ ...clone(ok), version: 1, name: 'saved:mine' })?.version).toBe(2)
     const dup = clone(ok)
     ;((dup.dock.grid.root as unknown as Branch).data[0] as Leaf).data.views.push('changes')
     expect(validateLayout(dup)).toBeNull()
@@ -150,15 +156,16 @@ describe('layouts', () => {
     d.restore(PRESETS.classic())
     expect(fake.titles.get('sidebar')).toBe('T:sidebar')
     // A panel sharing a group: back as a tab of that group.
-    d.hide('history')
-    expect(d.hiddenSpot('history')).toEqual({ group: 'g-diff', refPanel: 'diff', position: 'within' })
-    expect(d.isVisible('history')).toBe(false)
+    d.show('commit-detail')
+    d.hide('commit-detail')
+    expect(d.hiddenSpot('commit-detail')).toEqual({ group: 'g-history', refPanel: 'history', position: 'within' })
+    expect(d.isVisible('commit-detail')).toBe(false)
     // The spot survives current() → restore().
     const saved = clone(d.current())
-    expect(saved.hidden.history).toEqual({ group: 'g-diff', refPanel: 'diff', position: 'within' })
+    expect(saved.hidden['commit-detail']).toEqual({ group: 'g-history', refPanel: 'history', position: 'within' })
     d.restore(saved)
-    d.show('history')
-    expect(fake.getPanel('history')!.group.id).toBe('g-diff')
+    d.show('commit-detail')
+    expect(fake.getPanel('commit-detail')!.group.id).toBe('g-history')
     // A panel alone in its group: back on the same side of its neighbour, same size.
     d.hide('sidebar')
     expect(d.hiddenSpot('sidebar')).toEqual({ group: 'g-sidebar', position: 'left', refPanel: 'changes', size: 240 })
@@ -211,7 +218,7 @@ describe('layouts', () => {
     d.rememberSpots()
     fake.removePanel(fake.getPanel('history')!)
     d.panelRemoved('history')
-    expect(d.current().hidden.history).toEqual({ group: 'g-diff', position: 'right', refPanel: 'changes', size: 660 })
+    expect(d.current().hidden.history).toEqual({ group: 'g-history' })
   })
 
   it('a layout change (per mousemove of a splitter drag) serializes the dock once', () => {
@@ -258,7 +265,8 @@ describe('layouts', () => {
     d.toggleMaximize('history')
     expect(fake.maximized).toBe(fake.getPanel('history')!.group.id)
     expect(d.maximized()).toBe(true)
-    expect(d.maximized('diff')).toBe(true) // same group
+    expect(d.maximized('history')).toBe(true)
+    expect(d.maximized('diff')).toBe(false) // its own group
     expect(d.maximized('changes')).toBe(false)
     expect(fake.getPanel('history')!.api.isVisible).toBe(true)
     d.toggleMaximize('history')

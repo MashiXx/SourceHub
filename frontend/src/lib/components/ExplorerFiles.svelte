@@ -27,6 +27,8 @@
     STATE_BUTTONS,
     type Row,
     type StateButton,
+    hiddenChanged,
+    revealHidden,
   } from '../explorer-filter'
   import {
     cancelRemote,
@@ -95,6 +97,7 @@
   })
   const sorted = $derived(st ? sortRows(merged, st.sort.col, st.sort.dir) : [])
   const rows = $derived(st ? applyFilter(sorted, st.filter) : [])
+  const hidden = $derived(st ? hiddenChanged(base, st.filter) : 0)
   const counts = $derived(st ? countStates(base, st.filter) : null)
   const selected = $derived(new Set(st?.selected ?? []))
   const focusIndex = $derived(st?.focus ? rows.findIndex((r) => r.path === st.focus) : -1)
@@ -333,6 +336,9 @@
   })
   $effect(() => () => query.dispose())
 
+  function showHidden() {
+    setFilter(repo.id, (f) => revealHidden(base, f))
+  }
   function toggleState(b: StateButton) {
     setFilter(repo.id, (f) => setButton(f, b, !buttonOn(f, b)))
   }
@@ -591,6 +597,7 @@
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <div
           bind:this={grid}
+          class:filtered-changes={hidden > 0}
           class="flex min-h-0 flex-1 flex-col outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           style="min-width: {total}px"
           role="grid"
@@ -644,6 +651,7 @@
 
     <div class="flex h-[24px] shrink-0 items-center gap-3 border-t border-line px-2 text-[11.5px] text-muted" data-explorer-status>
       <span role="status" class="tabular-nums" data-explorer-count>{tn('explorer.rows', rows.length)}{#if (st?.selected.length ?? 0) > 1} · {t('explorer.selected', { n: st!.selected.length })}{/if}</span>
+      {#if hidden > 0}<span class="text-modified" data-explorer-hidden>{tn('explorer.hiddenChanged', hidden)} — <button type="button" class="underline" onclick={showHidden}>{t('explorer.hiddenShow')}</button></span>{/if}
       {#if st?.truncated}<span class="text-modified">{t('explorer.truncated', { n: (st.entries?.length ?? 0).toLocaleString() })}</span>{/if}
       {#if st?.remoteError}<span class="truncate text-deleted" role="alert" title={translateError(st.remoteError)}>{t('explorer.remoteFailed')}: {translateError(st.remoteError)}</span>{/if}
       {#if st?.loading && st.entries}<LoaderCircle size={12} class="ml-auto animate-spin motion-reduce:animate-none" aria-label={t('explorer.loading')} />{/if}
@@ -656,6 +664,9 @@
 {/if}
 
 <style>
+  .filtered-changes {
+    background: color-mix(in srgb, var(--deleted) 6%, transparent);
+  }
   .ehead,
   .erow {
     display: grid;

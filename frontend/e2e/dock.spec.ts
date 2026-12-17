@@ -19,7 +19,7 @@ async function waitClassic(page: Page) {
   await expect(tab(page, 'Changes')).toBeVisible()
   await expect.poll(() => groups(page)).toEqual([['sidebar'], ['changes'], ['diff', 'history']])
   // The panels' views are mounted (they mount once on screen).
-  await expect(page.getByRole('listbox', { name: 'Unstaged files', exact: true })).toBeVisible()
+  await expect(page.getByRole('listbox', { name: 'Changes', exact: true })).toBeVisible()
   await expect(page.getByRole('navigation').getByRole('button', { name: /Local Changes/ })).toBeVisible()
 }
 
@@ -85,7 +85,7 @@ test.describe('dock layout', () => {
     const errors = await open(page, 'layout=broken')
     await waitClassic(page)
     await expect(page.getByText('The saved layout could not be used')).toBeVisible()
-    await expect(page.getByRole('listbox', { name: 'Unstaged files', exact: true })).toBeVisible()
+    await expect(page.getByRole('listbox', { name: 'Changes', exact: true })).toBeVisible()
     expect(errors).toEqual([])
   })
 
@@ -158,7 +158,7 @@ test.describe('dock layout', () => {
     await page.keyboard.press('Control+2')
     await expect(page.locator('[data-dock-panel="history"]')).toBeVisible()
     await expect(page.locator('[data-dock-panel="diff"]')).toBeHidden()
-    await page.getByRole('listbox', { name: 'Unstaged files', exact: true }).getByRole('option').first().click()
+    await page.getByRole('listbox', { name: 'Changes', exact: true }).getByRole('option').first().click()
     await expect(page.locator('[data-dock-panel="diff"]')).toBeVisible()
     await expect(page.locator('[data-dock-panel="history"]')).toBeHidden()
   })

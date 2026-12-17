@@ -10,13 +10,13 @@ test.describe('workspace', () => {
     await page.getByRole('button', { name: /^SourceHub D:\\mashicode\\SourceHub/ }).click()
     const tab = page.getByRole('tab', { name: /SourceHub/ })
     await expect(tab).toHaveAttribute('aria-selected', 'true')
-    await expect(page.getByRole('listbox', { name: 'Unstaged files' })).toBeVisible()
+    await expect(page.getByRole('listbox', { name: 'Changes', exact: true })).toBeVisible()
     expect(errors).toEqual([])
   })
 
   test('select a file → its diff is shown', async ({ page }) => {
     await open(page)
-    await page.getByRole('listbox', { name: 'Unstaged files' }).getByRole('option', { name: /app\.go/ }).click()
+    await page.getByRole('listbox', { name: 'Changes', exact: true }).getByRole('option', { name: /app\.go/ }).click()
     await expect(page.getByRole('main').getByText('internal/app/app.go', { exact: true })).toBeVisible()
     await expect(page.locator('.cm-editor').first()).toBeVisible()
     // The mock's app.go diff: an import added on the new side, the old logger import changed on the old side.
@@ -27,39 +27,58 @@ test.describe('workspace', () => {
   test('stage / unstage from the keyboard (Space / Enter on the listbox)', async ({ page }) => {
     await open(page)
     await spy(page, ['Stage', 'Unstage'])
-    const unstaged = page.getByRole('listbox', { name: 'Unstaged files', exact: true })
-    await unstaged.focus()
+    // One list, sorted by name in groups: Changes (app.go, App.svelte ✓, go.sum), New files (dev-mock.ts ✓, tệp mới.txt).
+    const list = page.getByRole('listbox', { name: 'Changes', exact: true })
+    await list.focus()
     await page.keyboard.press('ArrowDown')
-    await expect(unstaged.getByRole('option').first()).toHaveAttribute('aria-selected', 'true')
+    await expect(list.getByRole('option').first()).toHaveAttribute('aria-selected', 'true')
+    await expect(list.getByRole('option').first()).toHaveAttribute('aria-checked', 'false')
     await page.keyboard.press('Space')
     expect((await waitCalls(page, 'Stage'))[0]).toEqual(['d:/mashicode/sourcehub', ['internal/app/app.go']])
     // One local mutation per repo: the next action waits until the stage (and its refresh) finished.
     await expect(page.locator('[data-mutation]')).toHaveCount(0)
 
-    const staged = page.getByRole('listbox', { name: 'Staged files', exact: true })
-    await staged.focus()
-    await page.keyboard.press('ArrowDown')
-    await page.keyboard.press('ArrowDown')
-    await page.keyboard.press('Enter')
+    // A ticked row: Space unticks it (unstage).
+    const devMock = list.getByRole('option', { name: /dev-mock\.ts/ })
+    await expect(devMock).toHaveAttribute('aria-checked', 'true')
+    await page.keyboard.press('End')
+    await page.keyboard.press('ArrowUp')
+    await expect(devMock).toHaveAttribute('aria-selected', 'true')
+    await page.keyboard.press('Space')
     expect((await waitCalls(page, 'Unstage'))[0]).toEqual(['d:/mashicode/sourcehub', ['frontend/src/dev-mock.ts']])
   })
 
-  test('Ctrl+A then Space stages every unstaged file', async ({ page }) => {
+  test('Ctrl+A then Space ticks every file (stages what is not staged yet)', async ({ page }) => {
     await open(page)
     await spy(page, ['Stage'])
-    const unstaged = page.getByRole('listbox', { name: 'Unstaged files', exact: true })
-    await unstaged.focus()
+    const list = page.getByRole('listbox', { name: 'Changes', exact: true })
+    await list.focus()
     await page.keyboard.press('Control+a')
-    await expect(unstaged.locator('[role="option"][aria-selected="true"]')).toHaveCount(3)
+    await expect(list.locator('[role="option"][aria-selected="true"]')).toHaveCount(5)
     await page.keyboard.press('Space')
     const [args] = await waitCalls(page, 'Stage')
-    expect(args[1]).toEqual(['internal/app/app.go', 'thư mục/tệp mới.txt', 'go.sum'])
+    expect(args[1]).toEqual(['internal/app/app.go', 'go.sum', 'thư mục/tệp mới.txt'])
+  })
+
+  test('the checkbox of a row and of a group stage / unstage', async ({ page }) => {
+    await open(page)
+    await spy(page, ['Stage', 'Unstage'])
+    const list = page.getByRole('listbox', { name: 'Changes', exact: true })
+    await list.getByRole('option', { name: /go\.sum/ }).locator('[data-check]').click()
+    expect((await waitCalls(page, 'Stage'))[0]).toEqual(['d:/mashicode/sourcehub', ['go.sum']])
+    await expect(page.locator('[data-mutation]')).toHaveCount(0)
+    // "New files" is mixed (dev-mock.ts ticked, tệp mới.txt not): its box ticks the rest.
+    const group = page.getByRole('checkbox', { name: 'Select all of New files for commit' })
+    await expect(group).toHaveAttribute('aria-checked', 'mixed')
+    await group.click()
+    expect((await waitCalls(page, 'Stage', 2))[1]).toEqual(['d:/mashicode/sourcehub', ['thư mục/tệp mới.txt']])
   })
 
   test('commit with a message', async ({ page }) => {
     await open(page)
     await spy(page, ['Commit'])
-    const commit = page.getByRole('button', { name: 'Commit', exact: true })
+    // The button says how many files go in (the ticked ones).
+    const commit = page.getByRole('button', { name: 'Commit 2 files', exact: true })
     await expect(commit).toBeDisabled()
     await page.getByRole('textbox', { name: 'Commit message' }).fill('feat: e2e commit')
     await expect(commit).toBeEnabled()
@@ -197,7 +216,7 @@ test.describe('settings', () => {
     await page.getByRole('menuitem', { name: /^Language/ }).hover()
     await page.getByRole('menuitemradio', { name: /Tiếng Việt/ }).click()
     await expect(page.getByRole('menuitem', { name: 'Xem' })).toBeVisible()
-    await expect(page.getByRole('listbox', { name: /Unstaged files/ })).toHaveCount(0)
+    await expect(page.getByRole('listbox', { name: 'Changes', exact: true })).toHaveCount(0)
     await page.getByRole('menuitem', { name: 'Xem' }).click()
     await page.getByRole('menuitem', { name: /^Ngôn ngữ/ }).hover()
     await page.getByRole('menuitemradio', { name: /English/ }).click()

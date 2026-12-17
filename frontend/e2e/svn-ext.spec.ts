@@ -185,13 +185,13 @@ test.describe('SVN locks', () => {
 })
 
 test.describe('SVN changelists', () => {
-  test('files are grouped under a header; the header marks the whole group for commit', async ({ page }) => {
+  test('files are grouped under a header; the header box marks the whole group for commit', async ({ page }) => {
     const errors = await openSvn(page)
     await spy(page, ['Stage'])
     const group = page.getByRole('group', { name: /Group refactor, 2 files/ })
     await expect(group).toBeVisible()
-    await expect(page.getByRole('group', { name: /Group No changelist/ })).toBeVisible()
-    await group.getByRole('button', { name: 'Mark group' }).click()
+    await expect(page.getByRole('group', { name: /^Group Changes,/ })).toBeVisible()
+    await group.getByRole('checkbox', { name: 'Select all of refactor for commit' }).click()
     const [args] = await waitCalls(page, 'Stage')
     expect(args[1]).toEqual(['src/util.c', 'src/util.h'])
     expect(errors).toEqual([])

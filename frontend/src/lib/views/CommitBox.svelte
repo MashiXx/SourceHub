@@ -239,7 +239,9 @@
         : continues
           ? t('commit.continueOp', { op: opName })
           : mode === 'normal'
-            ? t('commit.commit')
+            ? stagedCount > 0
+              ? tn('commit.commitN', stagedCount)
+              : t('commit.commit')
             : t('commit.commitOp', { op: opName })}</button
     >
   </div>

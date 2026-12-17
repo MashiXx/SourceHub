@@ -55,7 +55,7 @@ async function traced(browser: Browser, page: Page, action: () => Promise<void>)
 
 /** Clicks the file at `index` and waits until the diff editors show `want` with a marked change. */
 async function openDiff(page: Page, index: number, want: string) {
-  await page.getByRole('listbox', { name: 'Unstaged files', exact: true }).getByRole('option').nth(index).click()
+  await page.getByRole('listbox', { name: 'Changes', exact: true }).getByRole('option').nth(index).click()
   await page.waitForFunction(
     (want) =>
       !!document.querySelector('.cm-changedLine, .cm-insertedLine, .cm-changedText, .cm-deletedLine') &&
@@ -70,7 +70,7 @@ const file = (i: number) => `src/module${String(i % 50).padStart(2, '0')}/file${
 
 test('diff: longest main-thread task while opening a 5,000-line diff', async ({ page, browser }) => {
   await open(page, 'bigrepo', { clock: false })
-  await expect(page.getByRole('listbox', { name: 'Unstaged files', exact: true }).getByRole('option').first()).toBeVisible()
+  await expect(page.getByRole('listbox', { name: 'Changes', exact: true }).getByRole('option').first()).toBeVisible()
   // Warm-up: lazy CodeMirror language chunk and worker startup (vite dev server, unbundled).
   await openDiff(page, 0, '// changed in ' + file(0))
   const runs: TaskStats[] = []
@@ -88,7 +88,7 @@ test('diff: longest main-thread task while opening a 5,000-line diff', async ({ 
 
 test('diff: near-limit 2 MB inputs keep the UI thread bounded and disclose simplification', async ({ page, browser }) => {
   await open(page, '', { clock: false })
-  const list = page.getByRole('listbox', { name: 'Unstaged files', exact: true })
+  const list = page.getByRole('listbox', { name: 'Changes', exact: true })
   const out: Record<string, unknown> = {}
   for (const [k, kind] of (['repetitive', 'different'] as const).entries()) {
     await page.evaluate((kind) => {

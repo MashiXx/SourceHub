@@ -1,6 +1,5 @@
 <script lang="ts">
   import { untrack } from 'svelte'
-  import SplitPane from '../components/SplitPane.svelte'
   import FileList from '../components/FileList.svelte'
   import CommitBox from './CommitBox.svelte'
   import { api, errText, type FileChange, type RepoInfo } from '../api'
@@ -27,8 +26,8 @@
   import { fileOpsItems } from '../file-ops.svelte'
   import { unlockFiles } from '../svn-ops.svelte'
   import { baseName, dirName } from '../format'
-  import { orderByChangelist } from '../svn-ops-logic'
   import { changesJump } from '../file-views.svelte'
+  import { changeRows, toggleTargets, type ChangeRow } from './changes-rows'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -39,8 +38,13 @@
   const L = $derived(vcsLabels(repo))
   const unstaged = $derived(status?.unstaged ?? [])
   const staged = $derived(status?.staged ?? [])
-  /** SVN: unstaged files ordered by changelist, so the list can show one header per changelist. */
-  const unstagedShown = $derived(repoCaps(repo).changelists ? orderByChangelist(unstaged) : unstaged)
+  /** One row per changed path (staged + unstaged parts merged), grouped: changes, changelists, new files. */
+  const rows = $derived(changeRows(unstaged, staged))
+  const rowMap = $derived(new Map(rows.map((r) => [r.file.path, r])))
+  const rowFiles = $derived(rows.map((r) => r.file))
+  const checkedCount = $derived(rows.filter((r) => r.check !== 'off').length)
+  const rowsOf = (fs: FileChange[]) => fs.map((f) => rowMap.get(f.path)).filter((r): r is ChangeRow => !!r)
+  const groupName = (k: string) => (k === 'new' ? t('changes.group.new') : k === 'changes' ? t('changes.group.changes') : k.slice(3))
   const locks = $derived(status?.locks ?? [])
   let locksOpen = $state(true)
   const statusError = $derived(ui.statusError[repo.id] ?? '')
@@ -99,24 +103,31 @@
     })
   })
 
-  // Previous lists, to pick a neighbour when the selected file disappears.
-  let prev = { unstaged: [] as FileChange[], staged: [] as FileChange[] }
+  // Previous rows, to pick a neighbour when the selected file disappears.
+  let prev: FileChange[] = []
+  /** The part of a row whose diff is shown: the wanted one when the row has it, else the other. */
+  const partOf = (r: ChangeRow, staged: boolean) => (staged ? !!r.staged : !r.unstaged)
 
   $effect(() => {
-    const lists = { unstaged, staged }
+    const now = rowFiles
+    const map = rowMap
     untrack(() => {
       const s = sel
       if (s) {
-        const now = s.staged ? lists.staged : lists.unstaged
-        if (!now.some((f) => f.path === s.path)) {
-          const before = s.staged ? prev.staged : prev.unstaged
+        const r = map.get(s.path)
+        if (r) {
+          // Ticking / unticking moves the file between the index and the working tree: follow it.
+          const staged = partOf(r, s.staged)
+          if (staged !== s.staged) select({ path: s.path, staged })
+        } else {
           const present = new Set(now.map((f) => f.path))
-          const removed = before.filter((f) => !present.has(f.path)).map((f) => f.path)
-          const next = nextSelection(before, removed, s.path)
-          select(next ? { path: next, staged: s.staged } : null)
+          const removed = prev.filter((f) => !present.has(f.path)).map((f) => f.path)
+          const next = nextSelection(prev, removed, s.path)
+          const nr = next ? map.get(next) : undefined
+          select(nr ? { path: nr.file.path, staged: partOf(nr, false) } : null)
         }
       }
-      prev = lists
+      prev = now
     })
   })
 
@@ -245,29 +256,49 @@
     })
   }
 
+  /** The checkbox: tick (stage / mark) the rows, or untick them when all are ticked already. */
+  function toggle(fs: FileChange[]) {
+    const tg = toggleTargets(rowsOf(fs))
+    if (!tg.files.length || busy) return
+    void (tg.action === 'stage' ? stage(tg.files) : unstage(tg.files))
+  }
+
   // Discard is offered only while the shown status is known to be fresh; nothing while busy.
-  const unstagedMenu = (fs: FileChange[]) => [
-    ...mergeItems(fs),
-    ...(busy ? [] : [{ label: t(L.stage), run: () => stage(fs) }]),
-    ...(busy ? [] : resolveItems(fs)),
-    ...(busy ? [] : fileOpsItems(repo, fs)),
-    ...(unsure || busy ? [] : [{ label: t('changes.discardMenu'), danger: true, run: () => discard(fs) }]),
-  ]
-  const stagedMenu = (fs: FileChange[]) => [
-    ...(busy ? [] : [{ label: t(L.unstage), run: () => unstage(fs) }, ...resolveItems(fs), ...fileOpsItems(repo, fs)]),
-  ]
+  const rowMenu = (fs: FileChange[]) => {
+    const rs = rowsOf(fs)
+    const un = rs.flatMap((r) => (r.unstaged ? [r.unstaged] : []))
+    const st = rs.flatMap((r) => (r.staged ? [r.staged] : []))
+    const shownFiles = rs.map((r) => r.file)
+    const one = rs.length === 1 && rs[0].check === 'mixed' ? rs[0] : null
+    const other = one && sel?.path === one.file.path ? !sel.staged : true
+    return [
+      ...mergeItems(shownFiles),
+      ...(one ? [{ label: t(other ? 'changes.showStaged' : 'changes.showUnstaged'), run: () => pick({ path: one.file.path, staged: other }) }] : []),
+      ...(busy
+        ? []
+        : [
+            ...(un.length ? [{ label: t(L.stage), run: () => stage(un) }] : []),
+            ...(st.length ? [{ label: t(L.unstage), run: () => unstage(st) }] : []),
+            ...resolveItems(shownFiles),
+            ...fileOpsItems(repo, un.length === rs.length ? un : shownFiles),
+          ]),
+      ...(unsure || busy || !un.length ? [] : [{ label: t('changes.discardMenu'), danger: true, run: () => discard(un) }]),
+    ]
+  }
 </script>
 
-{#snippet header(title: string, n: number, action: string, onclick: () => void, showWatch = false)}
+{#snippet header()}
   <div class="panel-head pl-3 pr-1.5">
-    <span class="section-header min-w-0 flex-1 truncate text-fg">{title} <span class="font-normal text-muted tabular-nums">{n}</span></span>
-    {#if showWatch && mutation}
+    <span class="section-header min-w-0 flex-1 truncate text-fg"
+      >{t('changes.title')} <span class="font-normal text-muted tabular-nums" data-selected-count>{t('changes.selectedOf', { n: checkedCount, m: rows.length })}</span></span
+    >
+    {#if mutation}
       <!-- One per-repo busy state (stage/unstage/discard/commit/…): every entry point waits for it. -->
       <span class="flex shrink-0 items-center gap-1 text-[12px] text-muted" role="status" data-mutation={mutation}>
         <LoaderCircle size={12} class="animate-spin motion-reduce:animate-none" aria-hidden="true" />{mutationLabel(repo.id, mutation)}
       </span>
     {/if}
-    {#if showWatch && watchIssue}
+    {#if watchIssue}
       <span
         class="flex shrink-0 items-center gap-1 text-[12px] text-modified"
         role="status"
@@ -278,12 +309,6 @@
         <EyeOff size={12} aria-hidden="true" />{watchIssue.label}
       </span>
     {/if}
-    <button
-      type="button"
-      class="h-[22px] shrink-0 rounded-[6px] px-2 text-[12px] font-medium text-accent hover:bg-hover disabled:pointer-events-none disabled:text-muted disabled:opacity-60"
-      disabled={n === 0 || busy}
-      {onclick}>{action}</button
-    >
   </div>
 {/snippet}
 
@@ -342,65 +367,40 @@
         {/if}
       </div>
     {/if}
+    {@render header()}
+    {#if repoCaps(repo).virtualStaging}
+      <!-- SVN has no index: the ticked files live only in this session. -->
+      <p class="selection-hint shrink-0 border-b border-line bg-surface-2 px-3 py-1.5 text-[12px] leading-snug text-muted">
+        {t('changes.svn.selectionHint')}
+      </p>
+    {/if}
     <div class="min-h-0 flex-1">
-      <SplitPane name="changes-left" direction="v" initial={260} min={84}>
-        {#snippet a()}
-          <div class="flex h-full min-h-0 flex-col">
-            {@render header(t(L.unstagedHeader), unstaged.length, t(L.stageAll), () => stage(unstaged), true)}
-            <div class="min-h-0 flex-1">
-              {#if !status}
-                {@render emptyNote(statusError ? t('changes.statusFailed') : t('common.loading'))}
-              {:else if unstaged.length === 0}
-                {@render emptyNote(t(L.noUnstaged))}
-              {:else}
-                <FileList
-                  {repo}
-                  files={unstagedShown}
-                  groups={repoCaps(repo).changelists}
-                  onGroup={stage}
-                  label={t(L.unstagedList)}
-                  selected={sel && !sel.staged ? sel.path : null}
-                  onSelect={(f) => pick({ path: f.path, staged: false })}
-                  onPrimary={stage}
-                  onOpen={openRow}
-                  primaryLabel={t(L.stage)}
-                  primaryDisabled={busy}
-                  contextItems={unstagedMenu}
-                />
-              {/if}
-            </div>
-          </div>
-        {/snippet}
-        {#snippet b()}
-          <div class="flex h-full min-h-0 flex-col">
-            {@render header(t(L.stagedHeader), staged.length, t(L.unstageAll), () => unstage(staged))}
-            {#if repoCaps(repo).virtualStaging}
-              <!-- SVN has no index: the "will commit" selection lives only in this session. -->
-              <p class="selection-hint shrink-0 border-b border-line bg-surface-2 px-3 py-1.5 text-[12px] leading-snug text-muted">
-                {t('changes.svn.selectionHint')}
-              </p>
-            {/if}
-            <div class="min-h-0 flex-1">
-              {#if status && staged.length === 0}
-                {@render emptyNote(t(L.noStaged))}
-              {:else}
-                <FileList
-                  {repo}
-                  files={staged}
-                  label={t(L.stagedList)}
-                  selected={sel && sel.staged ? sel.path : null}
-                  onSelect={(f) => pick({ path: f.path, staged: true })}
-                  onPrimary={unstage}
-                  primaryLabel={t(L.unstage)}
-                  primaryDisabled={busy}
-                  flagged={problem}
-                  contextItems={stagedMenu}
-                />
-              {/if}
-            </div>
-          </div>
-        {/snippet}
-      </SplitPane>
+      {#if !status}
+        {@render emptyNote(statusError ? t('changes.statusFailed') : t('common.loading'))}
+      {:else if rows.length === 0}
+        {@render emptyNote(t('changes.none'))}
+      {:else}
+        <FileList
+          {repo}
+          files={rowFiles}
+          groupOf={(f) => rowMap.get(f.path)?.group ?? 'changes'}
+          groupLabel={groupName}
+          check={(f) => rowMap.get(f.path)?.check ?? 'off'}
+          onGroupCheck={toggle}
+          label={t('fileList.changes')}
+          selected={sel?.path ?? null}
+          onSelect={(f) => {
+            const r = rowMap.get(f.path)
+            pick({ path: f.path, staged: r ? partOf(r, false) : false })
+          }}
+          onPrimary={toggle}
+          onOpen={openRow}
+          primaryLabel={t(L.stage)}
+          primaryDisabled={busy}
+          flagged={problem}
+          contextItems={rowMenu}
+        />
+      {/if}
     </div>
     <div class="h-[148px] shrink-0 border-t border-line">
       <CommitBox {repo} />

@@ -5,12 +5,13 @@
   import { fileViewMenu, setFocus, type FileCtx } from '../file-views.svelte'
   import { baseName, changeColor, changeLetter, dirName } from '../format'
   import { rangeSelect } from '../views/changes-logic'
-  import { t } from '../i18n/index.svelte'
+  import { t, tn } from '../i18n/index.svelte'
   import { menuKeyIndex } from '../a11y/roving'
   import { focusAdjacent } from '../a11y/menu'
   import { fileAccessibleName } from '../a11y/labels'
   import { fadeT, popT } from '../motion'
-  import { Layers, Lock, TriangleAlert } from '@lucide/svelte'
+  import { ChevronRight, Layers, Lock, TriangleAlert } from '@lucide/svelte'
+  import type { Check } from '../views/changes-rows'
 
   type MenuItem = { label: string; danger?: boolean; run: () => void }
 
@@ -27,8 +28,10 @@
     flagged = null,
     repo,
     fileCtx = { view: 'changes' },
-    groups = false,
-    onGroup,
+    check,
+    groupOf,
+    groupLabel = (k: string) => k,
+    onGroupCheck,
   }: {
     files: FileChange[]
     selected: string | null
@@ -50,10 +53,13 @@
     repo?: RepoInfo
     /** Which view hosts the list and which revision its rows belong to (see FileCtx). */
     fileCtx?: FileCtx
-    /** SVN: files arrive ordered by changelist (see orderByChangelist); show a header row per changelist. */
-    groups?: boolean
-    /** Click on a changelist header: act on all of the group's files (e.g. mark them for commit). */
-    onGroup?: (fs: FileChange[]) => void
+    /** Checkbox mode (the Changes panel): each row's box; Space / Enter / double-click toggle it (onPrimary). */
+    check?: (f: FileChange) => Check
+    /** Files arrive ordered by group: a collapsible header row (with a tri-state box in checkbox mode) per group. */
+    groupOf?: (f: FileChange) => string
+    groupLabel?: (key: string) => string
+    /** The box of a group header: act on all of the group's files. */
+    onGroupCheck?: (fs: FileChange[]) => void
   } = $props()
 
   const uid = $props.id()
@@ -79,18 +85,22 @@
     return () => setFocus(id, ctx.view, null, uid)
   })
 
-  const paths = $derived(files.map((f) => f.path))
-
   type Row = { i: number; head?: undefined } | { head: string; n: number; fs: FileChange[]; i?: undefined }
-  /** Rows of the virtual list: the files, with a header row before each changelist when `groups` is on. */
-  const grouped = $derived(groups && files.some((f) => !!f.changelist))
+  /** Collapsed group headers (keys). */
+  let collapsed = $state<Set<string>>(new Set())
+  function toggleGroup(key: string) {
+    const next = new Set(collapsed)
+    if (!next.delete(key)) next.add(key)
+    collapsed = next
+  }
+  /** Rows of the virtual list: the files, with a header row before each group when `groupOf` is set. */
   const rows = $derived.by((): Row[] => {
-    if (!grouped) return files.map((_, i) => ({ i }))
+    if (!groupOf) return files.map((_, i) => ({ i }))
     const out: Row[] = []
     let prev: string | null = null
     let cur: Extract<Row, { head: string }> | null = null
     files.forEach((f, i) => {
-      const g = f.changelist ?? ''
+      const g = groupOf(f)
       if (g !== prev) {
         cur = { head: g, n: 0, fs: [] }
         out.push(cur)
@@ -98,15 +108,24 @@
       }
       cur!.n++
       cur!.fs.push(f)
-      out.push({ i })
+      if (!collapsed.has(g)) out.push({ i })
     })
     return out
   })
-  const selIndex = $derived(selected ? paths.indexOf(selected) : -1)
+  /** The files on screen (not in a collapsed group), in list order: keyboard moves and ranges go over these. */
+  const shown = $derived(groupOf ? rows.filter((r) => r.i !== undefined).map((r) => files[r.i!]) : files)
+  const paths = $derived(shown.map((f) => f.path))
+  const selIndex = $derived(selected ? files.findIndex((f) => f.path === selected) : -1)
+  const navIndex = $derived(selected ? paths.indexOf(selected) : -1)
+  const groupBox = (fs: FileChange[]): Check => {
+    if (!check) return 'off'
+    const cs = fs.map(check)
+    return cs.every((c) => c === 'on') ? 'on' : cs.every((c) => c === 'off') ? 'off' : 'mixed'
+  }
 
   // Keep the multi-selection consistent with the list and the externally controlled `selected`.
   $effect(() => {
-    const present = new Set(paths)
+    const present = new Set(files.map((f) => f.path))
     const sel = selected
     const cur = untrack(() => marked)
     const next = new Set([...cur].filter((p) => present.has(p)))
@@ -151,12 +170,12 @@
   }
 
   function key(e: KeyboardEvent) {
-    if (!files.length) return
+    if (!shown.length) return
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
-      const cur = selIndex < 0 ? (e.key === 'ArrowDown' ? -1 : files.length) : selIndex
-      const i = Math.max(0, Math.min(files.length - 1, cur + (e.key === 'ArrowDown' ? 1 : -1)))
-      const f = files[i]
+      const cur = navIndex < 0 ? (e.key === 'ArrowDown' ? -1 : shown.length) : navIndex
+      const i = Math.max(0, Math.min(shown.length - 1, cur + (e.key === 'ArrowDown' ? 1 : -1)))
+      const f = shown[i]
       if (e.shiftKey && anchor) marked = new Set(rangeSelect(paths, anchor, f.path))
       else {
         marked = new Set([f.path])
@@ -165,7 +184,7 @@
       onSelect(f)
     } else if (e.key === 'Home' || e.key === 'End') {
       e.preventDefault()
-      const f = files[e.key === 'Home' ? 0 : files.length - 1]
+      const f = shown[e.key === 'Home' ? 0 : shown.length - 1]
       marked = new Set([f.path])
       anchor = f.path
       onSelect(f)
@@ -304,18 +323,39 @@
     {#snippet row(ri)}
      {@const rw = rows[ri]}
      {#if rw && rw.head !== undefined}
+      {@const name = groupLabel(rw.head)}
+      {@const open = !collapsed.has(rw.head)}
+      {@const box = groupBox(rw.fs)}
       <div
-        class="group-head flex h-7 items-center gap-2 pl-3 pr-1.5"
+        class="group-head flex h-7 items-center gap-1.5 pl-1.5 pr-2"
         role="group"
-        aria-label={t('svn.changelist.groupNamed', { name: rw.head || t('svn.changelist.none'), n: rw.n })}
-        data-changelist={rw.head}
+        aria-label={t('changes.groupNamed', { name, n: rw.n })}
+        data-group={rw.head}
+        data-changelist={rw.head.startsWith('cl:') ? rw.head.slice(3) : undefined}
       >
-        <Layers size={13} class="shrink-0 text-muted" aria-hidden="true" />
-        <span class="min-w-0 flex-1 truncate text-[12px] font-semibold {rw.head ? 'text-fg' : 'text-muted'}">{rw.head || t('svn.changelist.none')}</span>
-        <span class="shrink-0 text-[12px] text-muted tabular-nums">{rw.n}</span>
-        {#if onGroup}
-          <button type="button" class="group-btn shrink-0" tabindex="-1" disabled={primaryDisabled} onclick={() => onGroup(rw.fs)}>{t('svn.changelist.groupAction')}</button>
+        <button
+          type="button"
+          class="twist grid h-5 w-5 shrink-0 place-items-center rounded-[4px] text-muted"
+          tabindex="-1"
+          aria-expanded={open}
+          aria-label={t(open ? 'changes.collapse' : 'changes.expand', { name })}
+          onclick={() => toggleGroup(rw.head)}><ChevronRight size={13} class="chev {open ? 'open' : ''}" aria-hidden="true" /></button
+        >
+        {#if check && onGroupCheck}
+          <button
+            type="button"
+            class="cbox {box}"
+            role="checkbox"
+            tabindex="-1"
+            aria-checked={box === 'mixed' ? 'mixed' : box === 'on'}
+            aria-label={t('changes.groupCheck', { name })}
+            disabled={primaryDisabled}
+            onclick={() => onGroupCheck(rw.fs)}
+          ></button>
         {/if}
+        {#if rw.head.startsWith('cl:')}<Layers size={13} class="shrink-0 text-muted" aria-hidden="true" />{/if}
+        <span class="min-w-0 truncate text-[12px] font-semibold text-fg">{name}</span>
+        <span class="shrink-0 text-[12px] text-muted tabular-nums">{tn('changes.groupFiles', rw.n)}</span>
       </div>
      {:else if rw}
       {@const i = rw.i}
@@ -331,6 +371,7 @@
         role="option"
         tabindex="-1"
         aria-selected={on}
+        aria-checked={check ? (check(f) === 'mixed' ? 'mixed' : check(f) === 'on') : undefined}
         aria-setsize={files.length}
         aria-posinset={i + 1}
         aria-label={fileAccessibleName(f, f.path === flagged ? t('fileList.problem') : undefined)}
@@ -342,6 +383,20 @@
         }}
         oncontextmenu={(e) => onRowContextMenu(e, i)}
       >
+        {#if check}
+          {@const c = check(f)}
+          <!-- The option carries aria-checked; the box is its mouse target (it doesn't move the selection). -->
+          <span
+            class="cbox {c}"
+            aria-hidden="true"
+            data-check={c}
+            onclick={(e) => {
+              e.stopPropagation()
+              primary(marked.has(f.path) ? selectedFiles() : [f])
+            }}
+            ondblclick={(e) => e.stopPropagation()}
+          ></span>
+        {/if}
         <span
           class="badge"
           aria-hidden="true"
@@ -361,7 +416,7 @@
           {#if f.lockOwner}
             <span class="shrink-0 self-center text-muted" title={t('svn.lock.badge', { owner: f.lockOwner })} data-lock={f.lockOwner}><Lock size={12} aria-hidden="true" /></span>
           {/if}
-          {#if f.changelist && !grouped}
+          {#if f.changelist && !groupOf}
             <span class="shrink-0 rounded-[4px] bg-surface-3 px-1 text-[11px] text-muted" title={t('svn.changelist.badge', { name: f.changelist })}>{f.changelist}</span>
           {/if}
           {#if f.oldPath && dirName(f.oldPath) !== dir}
@@ -370,7 +425,7 @@
             <span class="min-w-0 truncate text-[12px] text-muted">{dir}</span>
           {/if}
         </span>
-        {#if onPrimary && primaryLabel}
+        {#if onPrimary && primaryLabel && !check}
           <button
             type="button"
             class="primary-btn shrink-0"
@@ -436,20 +491,61 @@
     background: var(--surface-2);
     border-bottom: 1px solid var(--border);
   }
-  .group-btn {
-    height: 20px;
-    padding: 0 8px;
-    border-radius: 5px;
-    font-size: var(--fs-meta);
-    font-weight: 500;
-    color: var(--accent);
-  }
-  .group-btn:hover:not(:disabled) {
+  .twist:hover {
     background: var(--hover);
+    color: var(--text);
   }
-  .group-btn:disabled {
-    color: var(--text-muted);
-    opacity: 0.6;
+  .group-head :global(.chev) {
+    transition: transform 120ms ease;
+  }
+  .group-head :global(.chev.open) {
+    transform: rotate(90deg);
+  }
+  /* Checkbox (row and group): off = outline, on = accent with a tick, mixed = accent with a dash. */
+  .cbox {
+    position: relative;
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    border-radius: 3.5px;
+    border: 1.5px solid var(--border-strong);
+    background: var(--surface-1);
+    cursor: default;
+  }
+  .cbox:hover {
+    border-color: var(--accent);
+  }
+  .cbox.on,
+  .cbox.mixed {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+  .cbox.on::after {
+    content: '';
+    position: absolute;
+    left: 3.5px;
+    top: 0.5px;
+    width: 4px;
+    height: 8px;
+    border: solid var(--accent-fg, #fff);
+    border-width: 0 1.75px 1.75px 0;
+    transform: rotate(45deg);
+  }
+  .cbox.mixed::after {
+    content: '';
+    position: absolute;
+    left: 2px;
+    right: 2px;
+    top: 4.25px;
+    height: 1.75px;
+    border-radius: 1px;
+    background: var(--accent-fg, #fff);
+  }
+  .cbox:disabled {
+    opacity: 0.5;
+  }
+  .row.sel .cbox.off {
+    border-color: currentColor;
   }
   .file-list:focus-visible {
     outline: 2px solid var(--focus-ring, var(--accent));

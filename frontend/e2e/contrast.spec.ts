@@ -138,7 +138,7 @@ for (const theme of ['dark', 'light'] as const) {
   test(`composited contrast ${theme}`, async ({ page }) => {
     await open(page, `theme=${theme}`)
     const probes: Probe[] = []
-    const list = page.getByRole('listbox', { name: 'Unstaged files', exact: true })
+    const list = page.getByRole('listbox', { name: 'Changes', exact: true })
     const row = list.getByRole('option', { name: /app\.go/ })
 
     // Selected row + pointer hover (selection wins over hover), incl. status letter and row action.

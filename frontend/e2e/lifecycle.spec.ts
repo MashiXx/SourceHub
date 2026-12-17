@@ -4,7 +4,7 @@
 import { expect, test } from '@playwright/test'
 import { calls, open, sidebarNav, spy, waitCalls } from './helpers'
 
-const unstagedList = (page: import('@playwright/test').Page) => page.getByRole('listbox', { name: 'Unstaged files', exact: true })
+const unstagedList = (page: import('@playwright/test').Page) => page.getByRole('listbox', { name: 'Changes', exact: true })
 
 test.describe('busy state', () => {
   test('a slow stage shows "Staging…" and refuses repeated clicks, keys and shortcuts', async ({ page }) => {
@@ -20,7 +20,7 @@ test.describe('busy state', () => {
     // Everything else that would stage or mutate is refused while the first call runs.
     await page.keyboard.press('Space')
     await page.keyboard.press('Enter')
-    await expect(page.getByRole('button', { name: 'Stage All', exact: true })).toBeDisabled()
+    await expect(page.getByRole('checkbox', { name: 'Select all of Changes for commit' })).toBeDisabled()
     await page.keyboard.press('Control+Shift+S')
     await list.getByRole('option').first().dblclick()
     await expect(busy).toBeHidden({ timeout: 5000 })
@@ -145,7 +145,7 @@ test.describe('commit scope and settings notices', () => {
     await spy(page, ['Stage'])
     await page.getByRole('tab', { name: /legacy-svn/ }).click()
     await page.getByRole('textbox', { name: 'Commit message' }).fill('fix: config')
-    await page.getByRole('button', { name: 'Commit', exact: true }).click()
+    await page.getByRole('button', { name: /^Commit \d+ files?$/ }).click()
     const dialog = page.getByRole('dialog').or(page.getByRole('alertdialog'))
     await expect(dialog).toContainText('notes.txt')
     await dialog.getByRole('button', { name: 'Also select these 2 items' }).click()

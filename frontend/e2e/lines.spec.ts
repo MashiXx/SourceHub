@@ -5,8 +5,8 @@ import { mockDiffs } from '../src/dev-mock-data'
 import { applySelection, hunkIds, hunks } from '../src/lib/components/line-select'
 
 const REPO = 'd:/mashicode/sourcehub'
-const unstagedList = (page: Page) => page.getByRole('listbox', { name: 'Unstaged files', exact: true })
-const stagedList = (page: Page) => page.getByRole('listbox', { name: 'Staged files', exact: true })
+const unstagedList = (page: Page) => page.getByRole('listbox', { name: 'Changes', exact: true })
+const stagedList = (page: Page) => page.getByRole('listbox', { name: 'Changes', exact: true })
 const after = (page: Page) => page.locator('.cm-merge-b')
 
 async function showAppGo(page: Page) {
@@ -161,7 +161,7 @@ test.describe('line staging', () => {
   test('no line selection for SVN', async ({ page }) => {
     await open(page)
     await page.getByRole('tab', { name: /legacy-svn/ }).click()
-    await page.getByRole('listbox', { name: /files/ }).first().getByRole('option').first().click()
+    await page.getByRole('listbox', { name: 'Changes', exact: true }).getByRole('option').first().click()
     await expect(page.locator('.cm-editor').first()).toBeVisible()
     await expect(page.locator('.cm-selGutter')).toHaveCount(0)
     await expect(page.locator('.cm-hunkHeader')).toHaveCount(0)

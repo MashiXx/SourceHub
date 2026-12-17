@@ -26,7 +26,7 @@ test.describe('history editing', () => {
 
     // resolve: stage both conflicted rows
     for (const [name, left] of [['DiffView.svelte', '1 conflicted file left'], ['diff.go', 'All conflicts resolved']]) {
-      const row = page.getByRole('listbox', { name: 'Unstaged files' }).getByRole('option', { name: new RegExp(name.replace('.', '\\.')) })
+      const row = page.getByRole('listbox', { name: 'Changes', exact: true }).getByRole('option', { name: new RegExp(name.replace('.', '\\.')) })
       await row.click()
       await page.keyboard.press('Space')
       await expect(banner).toContainText(left) // one mutation at a time: wait for the refresh

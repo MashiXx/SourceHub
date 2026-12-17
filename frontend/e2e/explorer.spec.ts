@@ -183,7 +183,7 @@ test.describe('project explorer', () => {
     await expect(sidebarNav(page, 'Explorer')).toHaveClass(/\bon\b/)
     // The Changes list (when opened) has the same file selected.
     await page.locator('.dv-tab', { hasText: 'Changes' }).click()
-    const opt = page.getByRole('listbox', { name: 'Unstaged files', exact: true }).getByRole('option', { name: /app\.go/ })
+    const opt = page.getByRole('listbox', { name: 'Changes', exact: true }).getByRole('option', { name: /app\.go/ })
     await expect(opt).toHaveAttribute('aria-selected', 'true')
     // An unchanged file opens with its default app.
     await sidebarNav(page, 'Explorer').click()
@@ -218,7 +218,7 @@ test.describe('project explorer', () => {
     const prefs = JSON.stringify({ v: 1, filter: { states: { unchanged: false }, query: '' }, sort: { col: 'name', dir: 'desc' } })
     const errors = await open(page, `explorerprefs=${encodeURIComponent(prefs)}`, { clock: false })
     await expect(page.getByRole('textbox', { name: 'Commit message' })).toBeVisible()
-    await page.getByRole('listbox', { name: 'Unstaged files', exact: true }).focus()
+    await page.getByRole('listbox', { name: 'Changes', exact: true }).focus()
     await page.keyboard.press('Control+3')
     await expect(files(page)).toBeVisible()
     await expect(stateBtn(page, 'Unchanged')).toHaveAttribute('aria-pressed', 'false')

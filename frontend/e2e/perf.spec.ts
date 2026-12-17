@@ -113,9 +113,9 @@ test('startup: time to first render', async ({ page }) => {
 
 test('changes list: 5,000 files — render + scroll', async ({ page }) => {
   await open(page, 'bigrepo', { clock: false })
-  const list = page.getByRole('listbox', { name: 'Unstaged files', exact: true })
+  const list = page.getByRole('listbox', { name: 'Changes', exact: true })
   await expect(list.getByRole('option').first()).toBeVisible()
-  results.changesList = { heapMB: await heapMB(page), scroll: await scrollStats(page, 'Unstaged files') }
+  results.changesList = { heapMB: await heapMB(page), scroll: await scrollStats(page, 'Changes') }
 })
 
 test('history: 10,000 commits — paging + scroll', async ({ page }) => {
@@ -159,7 +159,7 @@ test('diff: open a 5,000-line file', async ({ page }) => {
   const files = ['src/module00/file0000.ts', 'src/module04/file0004.ts', 'src/module08/file0008.ts']
   for (let run = 0; run < 4; run++) {
     await open(page, 'bigrepo', { clock: false })
-    const list = page.getByRole('listbox', { name: 'Unstaged files', exact: true })
+    const list = page.getByRole('listbox', { name: 'Changes', exact: true })
     await expect(list.getByRole('option').first()).toBeVisible()
     await watchLongTasks(page)
     for (const [k, idx] of [0, 4, 8].entries()) {

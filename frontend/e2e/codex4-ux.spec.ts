@@ -94,7 +94,7 @@ test.describe('merge editor keeps a hand-resolved file', () => {
     await open(page, 'mergeconflict')
     await page.evaluate((w) => ((window as any).__workingOverride = { 'internal/vcs/git/diff.go': w }), working)
     await spy(page, ['ResolveConflict'])
-    await page.getByRole('listbox', { name: 'Unstaged files' }).getByRole('option', { name: /diff\.go/ }).dblclick()
+    await page.getByRole('listbox', { name: 'Changes', exact: true }).getByRole('option', { name: /diff\.go/ }).dblclick()
   }
 
   test('no markers: starts from the disk file; Save writes it; the merge can be rebuilt', async ({ page }) => {

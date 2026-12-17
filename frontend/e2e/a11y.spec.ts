@@ -35,7 +35,7 @@ async function pressKey(page: Page, key: string) {
   return activeKey(page)
 }
 
-const unstaged = (page: Page) => page.getByRole('listbox', { name: 'Unstaged files', exact: true })
+const unstaged = (page: Page) => page.getByRole('listbox', { name: 'Changes', exact: true })
 
 async function selectAppGo(page: Page) {
   await unstaged(page).getByRole('option', { name: /^app\.go,/ }).click()
@@ -49,7 +49,7 @@ test.describe('file status is part of the option name', () => {
     await expect(list.getByRole('option', { name: 'app.go, modified, in internal/app', exact: true })).toBeVisible()
     await expect(list.getByRole('option', { name: 'tệp mới.txt, untracked, in thư mục', exact: true })).toBeVisible()
     await expect(list.getByRole('option', { name: 'go.sum, modified', exact: true })).toBeVisible()
-    const staged = page.getByRole('listbox', { name: 'Staged files', exact: true })
+    const staged = page.getByRole('listbox', { name: 'Changes', exact: true })
     await expect(staged.getByRole('option', { name: 'dev-mock.ts, added, in frontend/src', exact: true })).toBeVisible()
     // The active descendant points at a real option.
     await list.focus()
@@ -140,7 +140,7 @@ test.describe('Tab out of popup menus moves focus to the adjacent control', () =
     for (const [key, want] of [['Tab', next], ['Shift+Tab', prev]] as const) {
       await list.focus()
       await page.keyboard.press('Shift+F10')
-      const menu = page.getByRole('menu', { name: 'Unstaged files' })
+      const menu = page.getByRole('menu', { name: 'Changes', exact: true })
       await expect(menu).toBeVisible()
       await expect.poll(() => describeActive(page)).toMatch(/^menuitem/)
       expect(await pressKey(page, key)).toBe(want)
@@ -243,8 +243,7 @@ test('Tab order: menu bar → tabs → toolbar → sidebar → lists → commit 
     at(/^button:Theme$/),
     at(/^button:Local Changes/),
     at(/^button:History$/),
-    at(/^listbox:Unstaged files$/),
-    at(/^listbox:Staged files$/),
+    at(/^listbox:Changes$/),
     at(/^textarea:Commit message$/),
     at(/^button:Side by side$/),
     at(/^textbox:Before: app\.go$/),

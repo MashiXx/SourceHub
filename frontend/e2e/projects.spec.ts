@@ -58,7 +58,7 @@ test.describe('project manager', () => {
 
   test('click switches repo; state kept (selected file preserved)', async ({ page }) => {
     await openList(page)
-    const unstaged = page.getByRole('listbox', { name: 'Unstaged files', exact: true })
+    const unstaged = page.getByRole('listbox', { name: 'Changes', exact: true })
     await unstaged.getByRole('option', { name: /app\.go/ }).click()
     await expect(unstaged.getByRole('option', { name: /app\.go/ })).toHaveAttribute('aria-selected', 'true')
     await row(page, 'legacy-svn').click()

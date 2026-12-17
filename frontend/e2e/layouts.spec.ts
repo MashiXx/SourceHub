@@ -15,7 +15,7 @@ const SMARTSVN = [['dirs', 'sidebar', 'changes', 'history'], ['files'], ['diff']
 async function waitClassic(page: Page) {
   await expect(tab(page, 'Changes')).toBeVisible()
   await expect.poll(() => groups(page)).toEqual(CLASSIC)
-  await expect(page.getByRole('listbox', { name: 'Unstaged files', exact: true })).toBeVisible()
+  await expect(page.getByRole('listbox', { name: 'Changes', exact: true })).toBeVisible()
 }
 
 /** Closes every open menu (Escape steps back one level at a time). */
@@ -332,11 +332,11 @@ test.describe('layouts', () => {
     const d = await dockBox(page)
     const changesWidth = async () => (await box(groupOf(page, 'changes'))).width
     // Maximize from the menu acts on the focused panel's group.
-    await page.getByRole('listbox', { name: 'Unstaged files', exact: true }).getByRole('option').first().click()
+    await page.getByRole('listbox', { name: 'Changes', exact: true }).getByRole('option').first().click()
     await (await viewSub(page, 'Panels')).getByRole('menuitem', { name: 'Maximize Panel' }).click()
     await expect.poll(async () => Math.abs((await changesWidth()) - d.width)).toBeLessThan(4)
     // Esc that closes a file's context menu leaves the group maximized.
-    await page.getByRole('listbox', { name: 'Unstaged files', exact: true }).getByRole('option').first().click({ button: 'right' })
+    await page.getByRole('listbox', { name: 'Changes', exact: true }).getByRole('option').first().click({ button: 'right' })
     await expect(page.getByRole('menu').first()).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('menu')).toHaveCount(0)

@@ -12,7 +12,7 @@ const scenes: Scene[] = [
   {
     name: 'changes-diff',
     steps: async (page) => {
-      await page.getByRole('listbox', { name: 'Unstaged files', exact: true }).getByRole('option', { name: /app\.go/ }).click()
+      await page.getByRole('listbox', { name: 'Changes', exact: true }).getByRole('option', { name: /app\.go/ }).click()
       await expect(page.locator('.cm-editor').first()).toBeVisible()
     },
   },
@@ -48,7 +48,7 @@ const scenes: Scene[] = [
   ] as const).map(([name, item]): Scene => ({
     name: `layout-${name}`,
     steps: async (page) => {
-      await expect(page.getByRole('listbox', { name: 'Unstaged files', exact: true })).toBeVisible()
+      await expect(page.getByRole('listbox', { name: 'Changes', exact: true })).toBeVisible()
       await page.getByRole('menuitem', { name: 'View', exact: true }).click()
       await page.getByRole('menuitem', { name: 'Layout', exact: true }).hover()
       await page.getByRole('menu', { name: 'Layout', exact: true }).getByRole('menuitemradio', { name: item, exact: true }).click()

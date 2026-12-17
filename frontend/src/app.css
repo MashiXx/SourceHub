@@ -46,6 +46,7 @@
   --text: #e4e8ee;
   --text-muted: #9ba5b4;
   --accent: #7ba6f7;
+  --accent-fg: #10131a; /* text / ticks on --accent */
   --accent-soft: #243a5e;
   --added: #6cc987;
   --deleted: #f58b86;
@@ -121,6 +122,7 @@
   --text: #1c1e22;
   --text-muted: #5c5b56;
   --accent: #2b5bd0;
+  --accent-fg: #ffffff; /* text / ticks on --accent */
   --accent-soft: #e2eafb;
   --added: #17703a;
   --deleted: #b42a35;

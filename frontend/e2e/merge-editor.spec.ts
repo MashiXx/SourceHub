@@ -54,7 +54,7 @@ test.describe('merge editor', () => {
   test('double-click on a conflicted row opens it; Use theirs file; back to Local Changes', async ({ page }) => {
     await open(page, 'mergeconflict')
     await spy(page, ['ResolveConflictSide'])
-    const row = page.getByRole('listbox', { name: 'Unstaged files' }).getByRole('option', { name: /diff\.go/ })
+    const row = page.getByRole('listbox', { name: 'Changes', exact: true }).getByRole('option', { name: /diff\.go/ })
     await row.dblclick()
     await expect(editor(page)).toContainText('diff.go')
     await editor(page).getByRole('button', { name: 'Use the whole file of Incoming (theirs) — feature/diff-viewer' }).click()
@@ -64,13 +64,13 @@ test.describe('merge editor', () => {
     // Back to Local Changes.
     await editor(page).getByRole('button', { name: 'Back to Local Changes' }).click()
     await expect(editor(page)).toBeHidden()
-    await expect(page.getByRole('listbox', { name: 'Unstaged files' })).toBeVisible()
+    await expect(page.getByRole('listbox', { name: 'Changes', exact: true })).toBeVisible()
   })
 
   test('SVN: Enter on a conflicted row opens the editor with SVN roles', async ({ page }) => {
     await open(page)
     await page.getByRole('tab', { name: /legacy-svn/ }).click()
-    const row = page.getByRole('listbox', { name: /files/i }).first().getByRole('option', { name: /config\.h/ })
+    const row = page.getByRole('listbox', { name: 'Changes', exact: true }).getByRole('option', { name: /config\.h/ })
     await row.click()
     await page.keyboard.press('Enter')
     await expect(editor(page)).toContainText('Mine (ours) — r1287')
@@ -80,7 +80,7 @@ test.describe('merge editor', () => {
   test('a working file partly resolved elsewhere keeps those edits; only its markers are conflicts', async ({ page }) => {
     const errors = await open(page, 'mergeconflict')
     await spy(page, ['ResolveConflict'])
-    const row = page.getByRole('listbox', { name: 'Unstaged files' }).getByRole('option', { name: /diff\.go/ })
+    const row = page.getByRole('listbox', { name: 'Changes', exact: true }).getByRole('option', { name: /diff\.go/ })
     await row.dblclick()
     await expect(result(page)).toContainText('alpha MANUAL')
     await expect(result(page)).toContainText('HEADER edited')

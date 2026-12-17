@@ -14,7 +14,7 @@
   import { imageKeyFor, reuseImages } from '../image-cache'
   import { savedSelection } from './changes-store.svelte'
   import { t, tn } from '../i18n/index.svelte'
-  import { repoCaps, repoKind, resolvablePaths, vcsLabels } from '../vcs-ui'
+  import { repoCaps, repoKind, vcsLabels } from '../vcs-ui'
   import { openConflict, takeSide } from '../merge-editor.svelte'
 
   let { repo }: { repo: RepoInfo } = $props()
@@ -27,7 +27,7 @@
   const unsure = $derived(statusUnsure(repo.id))
   const sel = $derived(savedSelection(repo.id))
   const mutation = $derived(ui.mutation[repo.id])
-  const busy = $derived(!!mutation)
+  const busy = $derived(!!mutation || !!ui.ops[repo.id])
 
   let diff = $state<FileDiff | null>(null)
   let diffLoading = $state(false)
@@ -154,21 +154,35 @@
   async function take(path: string, side: 'ours' | 'theirs') {
     const id = repo.id
     const gen = tabGeneration(id)
+    let sides
+    try {
+      sides = await api.conflictSides(id, path)
+    } catch (e) {
+      if (isCurrent(id, gen)) toast('error', t('merge.err.resolve', { path }), errText(e))
+      return
+    }
+    if (!isCurrent(id, gen)) return
     const label = t(isSvn ? (side === 'ours' ? 'merge.role.mine' : 'merge.role.repository') : side === 'ours' ? 'merge.role.current' : 'merge.role.incoming')
+    // A side without the file deletes it: same wording as the merge editor.
+    const deletes = side === 'ours' ? !sides.hasOurs : !sides.hasTheirs
     const ok = await confirm({
-      title: t('merge.useSideTitle'),
-      message: t('merge.useSideMessage', { path, side: label }),
-      okLabel: t('merge.useSideOk'),
+      title: t(deletes ? 'merge.deleteTitle' : 'merge.useSideTitle'),
+      message: t(deletes ? 'merge.deleteMessage' : 'merge.useSideMessage', { path, side: label }),
+      okLabel: t(deletes ? 'merge.deleteOk' : 'merge.useSideOk'),
+      danger: deletes,
     })
     if (!ok || !isCurrent(id, gen)) return
-    const done = await run('resolving', t('merge.err.resolve', { path }), () => takeSide(repo, path, side))
+    const done = await run('resolving', t('merge.err.resolve', { path }), () => takeSide(repo, path, side, sides))
     if (done && isCurrent(id, gen)) toast('success', t('merge.resolved', { path }))
   }
 
+  /** SVN: svn resolve. Git: staging the file marks it resolved. */
   async function markResolved(path: string) {
     const id = repo.id
     const gen = tabGeneration(id)
-    const done = await run('resolving', t('changes.resolveFailed'), () => api.resolve(id, [path]))
+    const done = isSvn
+      ? await run('resolving', t('changes.resolveFailed'), () => api.resolve(id, [path]))
+      : await run('staging', t(L.stageFailed), () => api.stage(id, [path]))
     if (done && isCurrent(id, gen)) toast('success', tn('changes.resolved', 1))
   }
 
@@ -182,11 +196,11 @@
     {#if canMerge3}
       <button type="button" class={barBtn} onclick={() => void openConflict(repo, conflicted)}>{t('conflict.openEditor')}</button>
     {/if}
-    <button type="button" class={barBtn} disabled={busy} onclick={() => void take(conflicted, 'ours')}>{t(isSvn ? 'conflict.takeMine' : 'conflict.takeOurs')}</button>
-    <button type="button" class={barBtn} disabled={busy} onclick={() => void take(conflicted, 'theirs')}>{t(isSvn ? 'conflict.takeRepository' : 'conflict.takeTheirs')}</button>
-    {#if resolvablePaths(repo, [{ path: conflicted, kind: 'conflicted' }]).length}
-      <button type="button" class={barBtn} disabled={busy} onclick={() => void markResolved(conflicted)}>{t('conflict.markResolved')}</button>
+    {#if canMerge3}
+      <button type="button" class={barBtn} disabled={busy} onclick={() => void take(conflicted, 'ours')}>{t(isSvn ? 'conflict.takeMine' : 'conflict.takeOurs')}</button>
+      <button type="button" class={barBtn} disabled={busy} onclick={() => void take(conflicted, 'theirs')}>{t(isSvn ? 'conflict.takeRepository' : 'conflict.takeTheirs')}</button>
     {/if}
+    <button type="button" class={barBtn} disabled={busy} onclick={() => void markResolved(conflicted)}>{t('conflict.markResolved')}</button>
   </div>
 {/if}
 <div class="min-h-0 flex-1">

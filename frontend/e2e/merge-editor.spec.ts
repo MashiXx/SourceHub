@@ -113,14 +113,40 @@ test.describe('merge editor', () => {
     expect(errors).toEqual([])
   })
 
-  test('conflicted file: Open merge editor from the diff bar (Git has no Mark resolved)', async ({ page }) => {
+  test('conflicted file: Open merge editor from the diff bar', async ({ page }) => {
     await open(page, 'mergeconflict')
     const list = page.getByRole('listbox', { name: 'Changes', exact: true })
     await list.getByRole('option', { name: /DiffView\.svelte/ }).click()
     const bar = page.locator('[data-dock-panel="diff"]').getByRole('toolbar', { name: 'Conflict actions' })
-    await expect(bar.getByRole('button', { name: 'Mark resolved' })).toHaveCount(0)
     await bar.getByRole('button', { name: 'Open merge editor' }).click()
     await expect(editor(page)).toContainText('DiffView.svelte')
+  })
+
+  test('conflicted file: Mark resolved stages the file (Git)', async ({ page }) => {
+    await open(page, 'mergeconflict')
+    await spy(page, ['Stage'])
+    const list = page.getByRole('listbox', { name: 'Changes', exact: true })
+    await list.getByRole('option', { name: /diff\.go/ }).click()
+    const bar = page.locator('[data-dock-panel="diff"]').getByRole('toolbar', { name: 'Conflict actions' })
+    await bar.getByRole('button', { name: 'Mark resolved' }).click()
+    const [args] = await waitCalls(page, 'Stage')
+    expect(args[1]).toEqual(['internal/vcs/git/diff.go'])
+    await expect(bar).toBeHidden()
+    await expect(page.getByRole('region', { name: 'Operation in progress' })).toContainText('1 conflicted file left')
+  })
+
+  test('conflicted file: taking a side that deleted the file asks with the delete wording', async ({ page }) => {
+    await open(page, 'mergeconflict')
+    await page.evaluate(() => { (window as any).__sidesOverride = { 'internal/vcs/git/diff.go': { hasOurs: false } } })
+    await spy(page, ['ResolveConflictSide'])
+    await page.getByRole('listbox', { name: 'Changes', exact: true }).getByRole('option', { name: /diff\.go/ }).click()
+    const bar = page.locator('[data-dock-panel="diff"]').getByRole('toolbar', { name: 'Conflict actions' })
+    await bar.getByRole('button', { name: 'Take ours' }).click()
+    const dlg = page.getByRole('alertdialog', { name: 'Delete file' })
+    await expect(dlg).toContainText('deleted')
+    await dlg.getByRole('button', { name: 'Delete file' }).click()
+    const [args] = await waitCalls(page, 'ResolveConflictSide')
+    expect(args.slice(1, 3)).toEqual(['internal/vcs/git/diff.go', 'ours'])
   })
 
   test('SVN: conflicted file diff bar uses SVN wording', async ({ page }) => {

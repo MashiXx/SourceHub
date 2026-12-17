@@ -1100,6 +1100,7 @@ const App = {
       path, base: binary ? '' : base, ours: binary ? '' : ours, theirs: binary ? '' : theirs,
       working: binary ? '' : ((window as any).__workingOverride?.[path] ?? partly) || 'HEADER\n<<<<<<< HEAD\nalpha OURS\n=======\nalpha THEIRS\n>>>>>>> feature\nkeep 1\nkeep 2\n<<<<<<< HEAD\nbeta OURS\n=======\nbeta THEIRS\n>>>>>>> feature\nkeep 3\ntail\n',
       hasBase: true, hasOurs: true, hasTheirs: true, hasWorking: true, binary, workingHash: 'h-' + path,
+      ...((window as any).__sidesOverride?.[path] ?? {}), // e.g. { hasOurs: false } = deleted on our side
       operation: svn ? 'update' : (s.operation ?? ''),
       oursLabel: svn ? 'r1287' : 'HEAD (main)', theirsLabel: svn ? 'r1289' : 'feature/diff-viewer',
     })

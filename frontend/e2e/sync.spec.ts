@@ -125,3 +125,37 @@ test.describe('first pull and Synchronize', () => {
     await expect(page.getByRole('menuitem', { name: /^Synchronize/ })).toBeDisabled()
   })
 })
+
+test.describe('background detection of incoming changes', () => {
+  const sourcehub = (page: import('@playwright/test').Page) => page.getByRole('tab', { name: /SourceHub/i })
+
+  test('a new commit on the remote marks the tab and the Pull button until a fetch', async ({ page }) => {
+    await open(page, 'incoming&syncnoop', { clock: false })
+    await expect(sourcehub(page).locator('[data-incoming]')).toBeVisible()
+    await expect(sourcehub(page)).toHaveAccessibleName(/New changes on the remote/)
+    await expect(page.locator('button.op-btn').filter({ hasText: /Pull/ })).toContainText('new')
+    await page.getByRole('button', { name: 'Fetch', exact: true }).click()
+    await expect(page.getByText('Fetch completed').first()).toBeVisible()
+    await expect(sourcehub(page).locator('[data-incoming]')).toHaveCount(0)
+    await expect(page.locator('button.op-btn').filter({ hasText: /Pull/ })).not.toContainText('new')
+  })
+
+  test('nothing new on the remote: no mark; SVN tabs are never asked', async ({ page }) => {
+    await open(page, '', { clock: false })
+    await spy(page, ['RemoteHeads'])
+    await expect(sourcehub(page)).toBeVisible()
+    await expect(sourcehub(page).locator('[data-incoming]')).toHaveCount(0)
+    await page.getByRole('tab', { name: /legacy-svn/ }).click()
+    await expect(page.locator('[data-incoming]')).toHaveCount(0)
+    const asked = (await calls(page, 'RemoteHeads')).map((c) => c[0])
+    expect(asked).not.toContain('d:/work/legacy-svn')
+  })
+
+  test('an unreachable remote is ignored quietly', async ({ page }) => {
+    await open(page, 'incomingfail', { clock: false })
+    await expect(sourcehub(page)).toBeVisible()
+    await page.waitForTimeout(500)
+    await expect(page.locator('[data-incoming]')).toHaveCount(0)
+    await expect(page.getByRole('status').filter({ hasText: /fail|error/i })).toHaveCount(0)
+  })
+})

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"sourcehub/internal/execx"
 	"sourcehub/internal/vcs"
@@ -237,4 +238,53 @@ func (r *Repo) defaultRemote(ctx context.Context) (string, error) {
 	default:
 		return "", ErrAmbiguousRemote
 	}
+}
+
+// remoteHeadsTimeout bounds the background ls-remote so an unreachable host never hangs.
+const remoteHeadsTimeout = 20 * time.Second
+
+// RemoteHeads asks the current branch's upstream remote for that branch's head (git ls-remote,
+// no fetch) and pairs it with the local tracking ref: {"remote": h, "tracking": h}. A detached
+// HEAD, a branch without an upstream, a local-path upstream (".") or an upstream branch the
+// remote no longer has gives an empty map. It is for background polling: git never prompts
+// (GIT_TERMINAL_PROMPT=0, credential managers told to stay non-interactive) and it times out.
+func (r *Repo) RemoteHeads(ctx context.Context) (map[string]string, error) {
+	empty := map[string]string{}
+	b, err := r.currentBranch(ctx)
+	if err != nil {
+		if errors.Is(err, ErrDetached) {
+			return empty, nil
+		}
+		return nil, err
+	}
+	cfg := func(key string) string {
+		out, err := r.read(ctx, "config", "--get", "branch."+b+"."+key)
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(string(out))
+	}
+	remote, ref := cfg("remote"), cfg("merge")
+	if remote == "" || remote == "." || !strings.HasPrefix(ref, "refs/heads/") {
+		return empty, nil
+	}
+	tr, err := r.read(ctx, "rev-parse", "--verify", "-q", "@{upstream}")
+	if err != nil {
+		return empty, nil // no tracking ref yet (never fetched)
+	}
+	ctx, cancel := context.WithTimeout(ctx, remoteHeadsTimeout)
+	defer cancel()
+	rr := r.runner
+	rr.Env = append(append([]string{}, rr.Env...), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never")
+	out, err := rr.Run(ctx, r.root, withBase([]string{"ls-remote", "--heads", remote, ref})...)
+	if err != nil {
+		return nil, err
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		f := strings.Fields(line)
+		if len(f) == 2 && f[1] == ref {
+			return map[string]string{"remote": f[0], "tracking": strings.TrimSpace(string(tr))}, nil
+		}
+	}
+	return empty, nil
 }

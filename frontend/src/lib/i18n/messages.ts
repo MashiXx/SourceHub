@@ -32,6 +32,7 @@ const vi: Record<string, string> = {
 
   // Tab bar
   'tabs.noCommits': 'chưa có commit',
+  'tabs.incoming': 'Có thay đổi mới trên remote',
   'tabs.close': 'Đóng tab (Ctrl+W)',
   'tabs.closeNamed': 'Đóng tab {name}',
   'tabs.listAria': 'Kho đang mở (mũi tên trái/phải để chuyển, Delete để đóng)',
@@ -156,6 +157,8 @@ const vi: Record<string, string> = {
   'ops.pullMergeTip': 'Pull (merge) — kéo về và gộp từ upstream',
   'ops.pullRebaseTip': 'Pull (rebase) — kéo về và rebase lên upstream',
   'ops.pushTip': 'Push — đẩy commit lên remote',
+  'ops.incoming': 'mới',
+  'ops.incomingTip': 'Remote có thay đổi mới — Fetch hoặc Pull để lấy về',
   'ops.behind': 'Sau upstream {n} commit',
   'ops.behind.one': 'Sau upstream {n} commit',
   'ops.ahead': 'Trước upstream {n} commit',
@@ -915,6 +918,7 @@ const en: Record<string, string> = {
   'welcome.noRecent': 'No repositories yet. Open a folder to get started.',
 
   'tabs.noCommits': 'no commits yet',
+  'tabs.incoming': 'New changes on the remote',
   'tabs.close': 'Close Tab (Ctrl+W)',
   'tabs.closeNamed': 'Close tab {name}',
   'tabs.listAria': 'Open repositories (Left/Right arrows to switch, Delete to close)',
@@ -1034,6 +1038,8 @@ const en: Record<string, string> = {
   'ops.pullMergeTip': 'Pull (merge) — fetch and merge from upstream',
   'ops.pullRebaseTip': 'Pull (rebase) — fetch and rebase onto upstream',
   'ops.pushTip': 'Push — upload your commits to the remote',
+  'ops.incoming': 'new',
+  'ops.incomingTip': 'The remote has new changes: Fetch or Pull to get them',
   'ops.behind': '{n} commits behind upstream',
   'ops.behind.one': '{n} commit behind upstream',
   'ops.ahead': '{n} commits ahead of upstream',

@@ -10,6 +10,7 @@
   import { fadeT, popT } from '../motion'
   import { popupMenu } from '../a11y/menu'
   import { operationOf } from '../operation'
+  import { incoming } from '../remote-watch.svelte'
   import { canSynchronize, pullRebaseFlag, synchronize } from '../sync'
 
   let { repo }: { repo: RepoInfo } = $props()
@@ -30,6 +31,8 @@
   const stopped = $derived(operationOf(ui.status[repo.id]))
   const ahead = $derived(ui.status[repo.id]?.ahead ?? 0)
   const behind = $derived(ui.status[repo.id]?.behind ?? 0)
+  /** The background check saw commits on the remote that were not fetched yet. */
+  const fresh = $derived(!!incoming[repo.id])
 
   async function run(kind: 'fetch' | 'pull' | 'push', opts: { rebase?: boolean; force?: boolean } = {}) {
     menu = null
@@ -140,6 +143,12 @@
       <span class="relative">
         <ArrowDown size={18} class={op?.kind === 'pull' ? 'animate-bounce' : ''} />
         {@render badge(behind, tn(labels.behindBadge, behind))}
+        {#if fresh && behind === 0}
+          <span
+            class="absolute -top-1.5 left-[calc(50%+4px)] grid h-4 place-items-center rounded-full bg-badge px-1 text-[10px] leading-none font-semibold text-on-badge ring-2 ring-surface-0"
+            title={t('ops.incomingTip')}>{t('ops.incoming')}</span
+          >
+        {/if}
       </span>
       <span class="cap">{t(labels.pullCaption)}</span>
     </button>

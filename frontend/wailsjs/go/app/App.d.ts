@@ -161,6 +161,8 @@ export function RelocateProject(arg1:string,arg2:string):Promise<app.ProjectsSta
 
 export function RemoteAdd(arg1:string,arg2:string,arg3:string):Promise<void>;
 
+export function RemoteHeads(arg1:string):Promise<Record<string, string>>;
+
 export function RemoteRemove(arg1:string,arg2:string):Promise<void>;
 
 export function RemoteRename(arg1:string,arg2:string,arg3:string):Promise<void>;

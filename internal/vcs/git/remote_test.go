@@ -3,6 +3,7 @@ package git
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -370,5 +371,44 @@ func TestPullRebaseDirtyTreeCode(t *testing.T) {
 	err := openTest(t, dirA).Pull(bg, vcs.PullOptions{Rebase: true}, nil)
 	if got := apperr.Code(err); got != "pull_would_overwrite" {
 		t.Fatalf("Pull --rebase code = %q (err %v), want pull_would_overwrite", got, err)
+	}
+}
+
+func TestRemoteHeadsReportsNewCommit(t *testing.T) {
+	origin := newBare(t)
+	dir, run := newTestRepo(t)
+	run("commit", "-q", "--allow-empty", "-m", "base")
+	run("remote", "add", "origin", origin)
+	run("push", "-q", "-u", "origin", "main")
+	r := openTest(t, dir)
+	base := strings.TrimSpace(run("rev-parse", "HEAD"))
+	hs, err := r.RemoteHeads(bg)
+	if err != nil || hs["remote"] != base || hs["tracking"] != base {
+		t.Fatalf("in sync: %v %v", hs, err)
+	}
+	// Someone else pushes a new commit to origin/main.
+	other := t.TempDir()
+	gitIn(t, other)("clone", "-q", origin, ".")
+	gitIn(t, other)("commit", "-q", "--allow-empty", "-m", "theirs")
+	gitIn(t, other)("push", "-q", "origin", "main")
+	theirs := strings.TrimSpace(gitIn(t, other)("rev-parse", "HEAD"))
+	hs, err = r.RemoteHeads(bg)
+	if err != nil || hs["remote"] != theirs || hs["tracking"] != base {
+		t.Fatalf("new commit: %v %v (want remote %s tracking %s)", hs, err, theirs, base)
+	}
+	// No upstream / detached HEAD: quietly empty.
+	run("switch", "-q", "-c", "other")
+	if hs, err := r.RemoteHeads(bg); err != nil || len(hs) != 0 {
+		t.Fatalf("no upstream: %v %v", hs, err)
+	}
+	run("switch", "-q", "--detach", "main")
+	if hs, err := r.RemoteHeads(bg); err != nil || len(hs) != 0 {
+		t.Fatalf("detached: %v %v", hs, err)
+	}
+	// Unreachable remote: an error, not a hang.
+	run("switch", "-q", "main")
+	run("remote", "set-url", "origin", filepath.Join(origin, "missing"))
+	if _, err := r.RemoteHeads(bg); err == nil {
+		t.Fatal("unreachable remote should error")
 	}
 }

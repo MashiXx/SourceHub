@@ -18,6 +18,11 @@ const names = (page: Page) =>
     rs.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map((r) => (r.querySelector('[role="gridcell"]')?.textContent ?? '').trim()),
   )
 
+/** Room for every row: the Files grid is virtualized and Classic gives it the lower 40 % of the right column. */
+const maximizeFiles = (page: Page) => page.locator('.dv-tab[data-tab-panel-id="files"]').dblclick()
+/** The same, for tests that also need the Folders tree beside the files: a taller window. */
+const tallWindow = (page: Page) => page.setViewportSize({ width: 1280, height: 1200 })
+
 async function openExplorer(page: Page, query = '', tab?: RegExp) {
   const errors = await open(page, query, { clock: false })
   if (tab) {
@@ -126,6 +131,7 @@ test.describe('project explorer', () => {
   })
 
   test('sorting by Local State', async ({ page }) => {
+    await tallWindow(page)
     const errors = await openExplorer(page)
     await dirs(page).getByRole('treeitem', { name: /^internal,/ }).click()
     await expect(count(page)).toHaveText('10 files')
@@ -171,6 +177,7 @@ test.describe('project explorer', () => {
 
   test('remote refresh marks server-changed files', async ({ page }) => {
     const errors = await openExplorer(page, '', /legacy-svn/)
+    await maximizeFiles(page)
     // SVN asks the server only on request.
     expect(await explorerCalls(page, 'remote')).toHaveLength(0)
     await expect(files(page).getByRole('columnheader', { name: 'Author' })).toBeVisible()
@@ -217,6 +224,7 @@ test.describe('project explorer', () => {
   })
 
   test('Git Last Rev is asked for the tracked rows on screen only', async ({ page }) => {
+    await tallWindow(page)
     const errors = await openExplorer(page)
     await dirs(page).getByRole('treeitem', { name: /^config,/ }).click()
     await expect(files(page).locator('[data-path="config/app.yml"]').getByRole('gridcell').nth(3)).not.toBeEmpty()

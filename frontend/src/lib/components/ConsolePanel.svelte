@@ -128,7 +128,8 @@
       <Search size={13} class="pointer-events-none absolute top-1.5 left-2 text-muted" aria-hidden="true" />
       <input type="search" placeholder={t('console.search')} spellcheck="false" autocomplete="off" bind:value={store.query} />
     </label>
-    <button type="button" class="tb" onclick={clearAll}><Trash2 size={13} aria-hidden="true" />{t('console.clear')}</button>
+    <!-- Secondary actions: Clear is icon-only; Background keeps its label only while the panel is wide. -->
+    <button type="button" class="tb icon" aria-label={t('console.clear')} title={t('console.clear')} onclick={clearAll}><Trash2 size={14} aria-hidden="true" /></button>
     <button type="button" class="tb {store.follow ? 'on' : ''}" aria-pressed={store.follow} onclick={() => (store.follow = !store.follow)}>
       <ArrowDownToLine size={13} aria-hidden="true" />{t('console.follow')}
     </button>
@@ -136,10 +137,11 @@
       type="button"
       class="tb {store.showBackground ? 'on' : ''}"
       aria-pressed={store.showBackground}
+      aria-label={t('console.background')}
       title={t('console.backgroundHint')}
       onclick={() => (store.showBackground = !store.showBackground)}
     >
-      <Eye size={13} aria-hidden="true" />{t('console.background')}
+      <Eye size={13} aria-hidden="true" /><span class="lbl">{t('console.background')}</span>
     </button>
     <div class="seg-track" role="group" aria-label={t('console.scope')}>
       <button type="button" class="seg {store.scope === 'repo' ? 'on' : ''}" aria-pressed={store.scope === 'repo'} onclick={() => (store.scope = 'repo')}>{t('console.scope.repo')}</button>
@@ -219,7 +221,17 @@
     white-space: nowrap;
   }
   .tb.icon {
-    padding: 0 6px;
+    width: 28px;
+    justify-content: center;
+    padding: 0;
+  }
+  .console {
+    container-type: inline-size;
+  }
+  @container (max-width: 760px) {
+    .lbl {
+      display: none;
+    }
   }
   .tb:hover {
     background: var(--hover);

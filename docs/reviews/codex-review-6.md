@@ -273,3 +273,22 @@ Layout remains slightly weaker in light mode because structural boundaries and e
 - Collapse or de-emphasize empty Files columns based on repository data.
 - Reduce Console toolbar competition with icon-only secondary actions and responsive labels.
 - Separate keyboard focus from selection using an outline rather than an inset bar.
+## Final re-score
+
+Overall visual score: **7.8/10 (+0.2 vs 7.6)**
+
+| Area | Light | Dark | Expected after fixes |
+|---|---:|---:|---:|
+| Overall visual design | 7.6 (+0.2) | 7.9 (+0.1) | 7.6 / 8.0 |
+| Files state legibility | 8.0 (+0.0) | 8.3 (+0.0) | 8.0 / 8.0 |
+| Console readability | 7.7 (+0.2) | 8.0 (+0.2) | 7.8 / 8.0 |
+| Folders tree clarity | 7.6 (+0.0) | 7.9 (+0.0) | 7.8 / 8.0 |
+| Layout / hierarchy | 7.6 (+0.4) | 7.8 (+0.2) | 7.5 / 7.8 |
+
+The grid now uses the available width effectively, responsive console actions are cleaner, focus and selection are distinct, and borders are more legible without becoming heavy.
+
+### Still open
+
+1. Light-mode structural boundaries remain slightly understated, especially around major panel and table divisions.
+2. The Files grid still reserves visible space for mostly empty Remote State and Last Rev columns.
+3. The wide console toolbar remains somewhat control-dense when all labels are visible.

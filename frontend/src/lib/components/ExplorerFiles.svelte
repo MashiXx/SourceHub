@@ -72,7 +72,8 @@
 
   const columns = $derived<ColumnId[]>(svn ? ['name', 'local', 'remote', 'rev', 'relDir', 'author', 'lock'] : ['name', 'local', 'remote', 'rev', 'relDir'])
   const widths = $derived(st?.widths)
-  const template = $derived(widths ? columns.map((c) => `${widths[c]}px`).join(' ') : '')
+  // Relative Directory takes the room left over (its width is the minimum), so rows span the panel.
+  const template = $derived(widths ? columns.map((c) => (c === 'relDir' ? `minmax(${widths[c]}px, 1fr)` : `${widths[c]}px`)).join(' ') : '')
   const total = $derived(widths ? columns.reduce((n, c) => n + widths[c], 0) : 0)
 
   // Per keystroke only the filter pass runs: the rows of the folder are built once per snapshot /
@@ -439,7 +440,7 @@
     aria-selected={sel}
     aria-rowindex={i + 2}
     class="erow {sel ? 'sel' : ''} {i === focusIndex ? 'focus' : ''}"
-    style="grid-template-columns: {template}; width: {total}px"
+    style="grid-template-columns: {template}; width: 100%"
     data-path={r.path}
     onclick={(e) => click(e, i)}
     ondblclick={() => activate(r)}
@@ -588,7 +589,7 @@
           aria-activedescendant={focusIndex >= 0 ? rowId(focusIndex) : undefined}
           onkeydown={onKey}
         >
-          <div role="row" aria-rowindex={1} class="ehead" style="grid-template-columns: {template}; width: {total}px">
+          <div role="row" aria-rowindex={1} class="ehead" style="grid-template-columns: {template}; width: 100%">
             {#each columns as c (c)}
               {@const sorted = st.sort.col === c}
               <div role="columnheader" class="hcell" aria-sort={sorted ? (st.sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
@@ -703,8 +704,10 @@
     background: var(--selection);
     color: var(--selection-text);
   }
-  .erow.focus {
-    box-shadow: inset 2px 0 0 var(--accent);
+  /* Keyboard focus is an outline (while the grid has focus); a fill means selected, nothing else. */
+  [role='grid']:focus .erow.focus {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
   }
   .cell {
     display: flex;

@@ -42,7 +42,7 @@ export const LAST_COMMITS_DEBOUNCE = 150
 const PREFS_SAVE_DELAY = 400
 
 export type ColumnId = 'name' | 'local' | 'remote' | 'rev' | 'relDir' | 'author' | 'lock'
-export const DEFAULT_WIDTHS: Record<ColumnId, number> = { name: 220, local: 132, remote: 116, rev: 76, relDir: 170, author: 90, lock: 80 }
+export const DEFAULT_WIDTHS: Record<ColumnId, number> = { name: 220, local: 132, remote: 104, rev: 72, relDir: 170, author: 90, lock: 80 }
 export const MIN_WIDTH = 48
 export const MAX_WIDTH = 1200
 

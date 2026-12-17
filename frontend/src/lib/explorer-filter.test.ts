@@ -213,19 +213,26 @@ describe('hiddenChanged', () => {
     f.states.untracked = false
     expect(hiddenChanged(rows, f)).toBe(3)
   })
-  it('ignores unchanged and ignored rows, and counts name-filtered changes', () => {
+  it('ignores unchanged and ignored rows, and changes only the name or type filter drops', () => {
     const f = all()
     f.states.unchanged = false
     expect(hiddenChanged(rows, f)).toBe(0)
-    expect(hiddenChanged(rows, all({ query: 'guide' }))).toBe(4)
+    expect(hiddenChanged(rows, all({ query: 'guide' }))).toBe(0) // a search is not a hidden change
+    const g = all({ query: '.ts' })
+    g.states.untracked = false
+    expect(hiddenChanged(rows, g)).toBe(1) // src/x.ts: passes the search, hidden by its state
+    g.states.modified = false
+    expect(hiddenChanged(rows, g)).toBe(1) // docs/guide.md is outside the search
   })
-  it('revealHidden turns the hidden states on and clears name and type filters', () => {
-    const f = all({ query: 'guide', groups: ['image'] })
+  it('revealHidden turns the hidden states on and keeps the name and type filters', () => {
+    const f = all({ query: '.ts', groups: ['code'] })
     f.states.untracked = false
+    f.states.added = false // src/deep/b.go: outside the type filter, so its state stays off
     revealHidden(rows, f)
-    expect(f.query).toBe('')
-    expect(f.groups).toBeNull()
+    expect(f.query).toBe('.ts')
+    expect(f.groups).toEqual(['code'])
     expect(f.states.untracked).toBe(true)
+    expect(f.states.added).toBe(false)
     expect(hiddenChanged(rows, f)).toBe(0)
   })
 })

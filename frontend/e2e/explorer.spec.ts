@@ -62,6 +62,8 @@ test.describe('project explorer', () => {
 
   test('state toggles and type menu filter rows; counts update', async ({ page }) => {
     const errors = await openExplorer(page)
+    // Room for every row: the Files grid is virtualized and Classic gives it the lower part of the dock.
+    await page.locator('.dv-tab[data-tab-panel-id="files"]').dblclick()
     await expect(count(page)).not.toHaveText('0 files')
     // Ignored files are hidden by default.
     await expect(stateBtn(page, 'Ignored')).toHaveAttribute('aria-pressed', 'false')

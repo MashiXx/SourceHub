@@ -1,7 +1,7 @@
 // Dock layout (dockview): drag and drop of panel tabs, persistence across a reload, the Classic
 // fallback for a malformed stored layout, and F6 focus cycling (spec §5.4).
 import { expect, test, type Page } from '@playwright/test'
-import { open } from './helpers'
+import { open, sidebarNav } from './helpers'
 import { PRESETS } from '../src/lib/dock/layouts'
 
 const tab = (page: Page, name: string) => page.locator('.dv-tab', { has: page.locator('.sh-dock-tab', { hasText: new RegExp(`^${name}$`) }) })
@@ -17,7 +17,7 @@ const saves = (page: Page) => page.evaluate(() => (window as any).__mock?.layout
 
 async function waitClassic(page: Page) {
   await expect(tab(page, 'Changes')).toBeVisible()
-  await expect.poll(() => groups(page)).toEqual([['sidebar'], ['changes'], ['diff', 'history']])
+  await expect.poll(() => groups(page)).toEqual([['sidebar'], ['changes'], ['diff'], ['history']])
   // The panels' views are mounted (they mount once on screen).
   await expect(page.getByRole('listbox', { name: 'Changes', exact: true })).toBeVisible()
   await expect(page.getByRole('navigation').getByRole('button', { name: /Local Changes/ })).toBeVisible()
@@ -54,7 +54,7 @@ test.describe('dock layout', () => {
     await open(page)
     await waitClassic(page)
     await dragTabTo(page, 'Navigation', 'changes', 0.5, 0.5)
-    await expect.poll(() => groups(page)).toEqual([['changes', 'sidebar'], ['diff', 'history']])
+    await expect.poll(() => groups(page)).toEqual([['changes', 'sidebar'], ['diff'], ['history']])
     await expect(page.getByRole('navigation').getByRole('button', { name: /Local Changes/ })).toBeVisible()
   })
 
@@ -100,9 +100,11 @@ test.describe('dock layout', () => {
     await page.keyboard.press('F6')
     await expect.poll(focusedPanel).toBe('diff')
     await page.keyboard.press('F6')
+    await expect.poll(focusedPanel).toBe('history')
+    await page.keyboard.press('F6')
     await expect.poll(focusedPanel).toBe('sidebar') // wraps
     await page.keyboard.press('Shift+F6')
-    await expect.poll(focusedPanel).toBe('diff')
+    await expect.poll(focusedPanel).toBe('history')
     // Blocked while a dialog is open, like every global shortcut.
     await page.keyboard.press('Control+Shift+P')
     await expect(page.getByRole('dialog')).toBeVisible()
@@ -137,30 +139,39 @@ test.describe('dock layout', () => {
     await tab(page, 'Changes').focus()
     await page.keyboard.press('Backspace')
     await page.waitForTimeout(200)
-    expect(await groups(page)).toEqual([['sidebar'], ['changes'], ['diff', 'history']])
+    expect(await groups(page)).toEqual([['sidebar'], ['changes'], ['diff'], ['history']])
     await tab(page, 'History').focus()
     await page.keyboard.press('Delete')
     await expect.poll(() => groups(page)).toEqual([['sidebar'], ['changes'], ['diff']])
     // It comes back at its spot (a tab of the diff group).
     await page.keyboard.press('Control+2')
-    await expect.poll(() => groups(page)).toEqual([['sidebar'], ['changes'], ['diff', 'history']])
+    await expect.poll(() => groups(page)).toEqual([['sidebar'], ['changes'], ['diff'], ['history']])
     // A panel alone in its group keeps its side too.
     await tab(page, 'Changes').focus()
     await page.keyboard.press('Delete')
-    await expect.poll(() => groups(page)).toEqual([['sidebar'], ['diff', 'history']])
+    await expect.poll(() => groups(page)).toEqual([['sidebar'], ['diff'], ['history']])
     await page.keyboard.press('Control+1')
-    await expect.poll(() => groups(page)).toEqual([['sidebar'], ['changes'], ['diff', 'history']])
+    await expect.poll(() => groups(page)).toEqual([['sidebar'], ['changes'], ['diff'], ['history']])
   })
 
-  test('a file picked in the changes list while History is up brings the diff back', async ({ page }) => {
+  test('Classic: History and Diff stay side by side; a file picked in the changes list keeps both', async ({ page }) => {
     await open(page)
     await waitClassic(page)
     await page.keyboard.press('Control+2')
     await expect(page.locator('[data-dock-panel="history"]')).toBeVisible()
-    await expect(page.locator('[data-dock-panel="diff"]')).toBeHidden()
+    await expect(page.locator('[data-dock-panel="diff"]')).toBeVisible()
     await page.getByRole('listbox', { name: 'Changes', exact: true }).getByRole('option').first().click()
     await expect(page.locator('[data-dock-panel="diff"]')).toBeVisible()
-    await expect(page.locator('[data-dock-panel="history"]')).toBeHidden()
+    await expect(page.locator('[data-dock-panel="history"]')).toBeVisible()
+  })
+
+  test('Classic: picking History keeps the Diff on screen', async ({ page }) => {
+    await open(page)
+    await waitClassic(page)
+    await page.getByRole('listbox', { name: 'Changes', exact: true }).getByRole('option', { name: /app\.go/ }).first().click()
+    await sidebarNav(page, 'History').click()
+    await expect(page.locator('[data-dock-panel="diff"] .cm-editor').first()).toBeVisible()
+    await expect(page.getByRole('listbox', { name: 'Commit history' })).toBeVisible()
   })
 
   test('double-click on a tab maximizes its group; again or Esc restores', async ({ page }) => {
@@ -220,14 +231,14 @@ test.describe('dock layout', () => {
     // No drag: the tab stays where it was.
     await dragTabTo(page, 'History', 'changes', 0.95, 0.5)
     await page.waitForTimeout(200)
-    expect(await groups(page)).toEqual([['sidebar'], ['changes'], ['diff', 'history']])
+    expect(await groups(page)).toEqual([['sidebar'], ['changes'], ['diff'], ['history']])
     // No ✕, and Delete on a tab does nothing.
     await tab(page, 'History').hover()
     await expect(tab(page, 'History').locator('.sh-dock-tab-close')).toBeHidden()
     await tab(page, 'History').focus()
     await page.keyboard.press('Delete')
     await page.waitForTimeout(200)
-    expect(await groups(page)).toEqual([['sidebar'], ['changes'], ['diff', 'history']])
+    expect(await groups(page)).toEqual([['sidebar'], ['changes'], ['diff'], ['history']])
     // The sash between the sidebar and the changes list still resizes.
     const before = (await box(groupOf(page, 'sidebar'))).width
     const sash = page.locator('.dv-sash').first()

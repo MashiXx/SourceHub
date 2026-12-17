@@ -17,11 +17,11 @@ test.describe('workspace', () => {
   test('select a file → its diff is shown', async ({ page }) => {
     await open(page)
     await page.getByRole('listbox', { name: 'Changes', exact: true }).getByRole('option', { name: /app\.go/ }).click()
-    await expect(page.getByRole('main').getByText('internal/app/app.go', { exact: true })).toBeVisible()
-    await expect(page.locator('.cm-editor').first()).toBeVisible()
+    await expect(page.locator('[data-dock-panel="diff"]').getByText('internal/app/app.go', { exact: true })).toBeVisible()
+    await expect(page.locator('[data-dock-panel="diff"] .cm-editor').first()).toBeVisible()
     // The mock's app.go diff: an import added on the new side, the old logger import changed on the old side.
-    await expect(page.locator('.cm-merge-b .cm-changedLine').filter({ hasText: '"sourcehub/internal/watch"' })).toBeVisible()
-    await expect(page.locator('.cm-merge-a .cm-changedLine').filter({ hasText: '"log"' })).toBeVisible()
+    await expect(page.locator('[data-dock-panel="diff"] .cm-merge-b .cm-changedLine').filter({ hasText: '"sourcehub/internal/watch"' })).toBeVisible()
+    await expect(page.locator('[data-dock-panel="diff"] .cm-merge-a .cm-changedLine').filter({ hasText: '"log"' })).toBeVisible()
   })
 
   test('stage / unstage from the keyboard (Space / Enter on the listbox)', async ({ page }) => {

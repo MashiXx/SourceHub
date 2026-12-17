@@ -114,13 +114,13 @@ test('diff: near-limit 2 MB inputs keep the UI thread bounded and disclose simpl
     }, kind)
     const stats = await traced(browser, page, async () => {
       await list.getByRole('option').nth(k === 0 ? 0 : 2).click()
-      await expect(page.locator('.diff-stats')).toBeVisible({ timeout: 15_000 })
-      await expect(page.locator('.cm-editor').first()).toBeVisible()
+      await expect(page.locator('[data-dock-panel="diff"]').locator('.diff-stats')).toBeVisible({ timeout: 15_000 })
+      await expect(page.locator('[data-dock-panel="diff"]').locator('.cm-editor').first()).toBeVisible()
       await page.waitForTimeout(300)
     })
-    const coarse = await page.locator('.diff-notice').isVisible()
+    const coarse = await page.locator('[data-dock-panel="diff"]').locator('.diff-notice').isVisible()
     out[kind] = { ...stats, coarse }
-    if (kind === 'different') await expect(page.locator('.diff-notice')).toHaveText(/Simplified diff/)
+    if (kind === 'different') await expect(page.locator('[data-dock-panel="diff"]').locator('.diff-notice')).toHaveText(/Simplified diff/)
     else expect(coarse).toBe(false)
     // The diff itself runs in the worker; what remains is CodeMirror building and measuring two
     // ~40,000-line editors (cold, first diff in the page). Bounded, not under 50 ms: see docs/perf.md.

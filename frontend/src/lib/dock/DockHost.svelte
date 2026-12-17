@@ -70,7 +70,8 @@
         subs.push(
           params.api.onDidVisibilityChange((e) => {
             dock.sync()
-            if (e.isVisible && !following && !dock.quiet && ready) untrack(() => followTabClick(id))
+            // A panel of another group "becoming visible" while a group is maximized is no tab click.
+            if (e.isVisible && !following && !dock.quiet && ready && (!dock.maximized() || dock.maximized(id))) untrack(() => followTabClick(id))
           }),
         )
       },
@@ -198,7 +199,9 @@
         if (inside) return dock.show(inside)
         dock.exitMaximized()
       }
-      for (const id of want) if (reveal || dock.isVisible(id)) dock.show(id)
+      // Only bring forward what is not on screen yet, quietly (the view does not follow a tab click),
+      // and never hide anything: a view's panels never push the others away.
+      for (const id of want) if ((reveal || dock.isVisible(id)) && !dock.isOnScreen(id)) dock.showQuietly(id)
     } finally {
       following--
     }

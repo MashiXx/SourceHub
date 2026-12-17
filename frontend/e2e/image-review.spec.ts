@@ -19,7 +19,7 @@ test.describe('image diff', () => {
     await view.getByRole('button', { name: 'Onion skin' }).click()
     await expect(view.getByRole('slider', { name: 'Opacity of the after image' })).toBeVisible()
     // No text editor, no line selection for an image.
-    await expect(page.locator('.cm-editor')).toHaveCount(0)
+    await expect(page.locator('[data-dock-panel="diff"]').locator('.cm-editor')).toHaveCount(0)
     expect(errors).toEqual([])
   })
 
@@ -31,7 +31,7 @@ test.describe('image diff', () => {
     await expect(view.getByRole('img', { name: /After/ })).toBeVisible()
     await page.keyboard.press('F5')
     await expect.poll(async () => (await calls(page, 'FileDiff')).length).toBeGreaterThanOrEqual(2)
-    const reqs = (await calls(page, 'FileDiff')).map((a) => a[1] as { knownImageKey: string })
+    const reqs = (await calls(page, 'FileDiff')).map((a) => a[1] as { path: string; knownImageKey: string }).filter((r) => /logo\.png/.test(r.path)) // not the History panel's commit diffs
     expect(reqs[0].knownImageKey).toBe('')
     expect(reqs[reqs.length - 1].knownImageKey).toBe('mock-img')
     await expect(view.getByRole('img', { name: /After/ })).toBeVisible() // still shown from the held images

@@ -29,6 +29,6 @@ export async function withAutoStash(repo: RepoInfo, opLabel: string, run: () => 
       kept = translateError(errText(e))
     }
   })
-  if (ran && kept) toast('info', t('refs.autoStash.kept'), kept, 12000)
+  if (ran && kept) toast('info', t('refs.autoStash.kept', { op: opLabel }), kept, 12000)
   return ran
 }

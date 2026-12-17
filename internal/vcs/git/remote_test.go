@@ -357,3 +357,18 @@ func TestPullDirtyTreeCode(t *testing.T) {
 		t.Fatalf("index changed: %q", got)
 	}
 }
+
+func TestPullRebaseDirtyTreeCode(t *testing.T) {
+	bare := seededRemote(t)
+	dirA, runA := cloneOf(t, bare)
+	dirB, runB := cloneOf(t, bare)
+	commitFile(t, dirB, runB, "b.txt", "from B\n", "B adds b")
+	runB("push", "-q")
+	runA("fetch", "-q")
+	writeFile(t, dirA, "a.txt", "local edit\n") // unstaged change; rebase refuses any dirty tree
+
+	err := openTest(t, dirA).Pull(bg, vcs.PullOptions{Rebase: true}, nil)
+	if got := apperr.Code(err); got != "pull_would_overwrite" {
+		t.Fatalf("Pull --rebase code = %q (err %v), want pull_would_overwrite", got, err)
+	}
+}

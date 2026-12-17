@@ -436,7 +436,7 @@ async function offerStashPull(p: DoneEvent) {
   const name = opName('pull', p.repoId)
   try {
     const rebase = pullMode.value === 'rebase' && repoCaps(repo).rebase
-    if (await withAutoStash(repo, 'pull', () => pullAndWait(p.repoId, rebase))) toast('success', t('ops.done', { name }))
+    if ((await withAutoStash(repo, 'pull', () => pullAndWait(p.repoId, rebase))) === 'done') toast('success', t('ops.done', { name }))
   } catch (e) {
     toast('error', t('ops.failed', { name }), translateError(errText(e)))
   }

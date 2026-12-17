@@ -74,9 +74,9 @@ export async function checkoutBranch(repo: RepoInfo, b: Branch): Promise<boolean
 /** Stash, check out, pop (see withAutoStash); a failed checkout puts the changes back and is toasted. */
 async function autoStashCheckout(repo: RepoInfo, name: string): Promise<boolean> {
   try {
-    const ran = await withAutoStash(repo, `switching to ${name}`, () => api.checkoutBranch(repo.id, name))
-    if (ran) toast('success', t('refs.autoStash.done', { name }))
-    return ran
+    const r = await withAutoStash(repo, `switching to ${name}`, () => api.checkoutBranch(repo.id, name))
+    if (r === 'done') toast('success', t('refs.autoStash.done', { name }))
+    return r !== 'busy'
   } catch (e) {
     toast('error', t('refs.err.checkout', { name }), translateError(errText(e)))
     return false

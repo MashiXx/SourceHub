@@ -19,6 +19,16 @@ test.describe('pull with local changes', () => {
     expect(apply[0][3]).toBe(true) // popped
   })
 
+  test('a pop conflict after the stash-pull keeps the stash and does not claim success', async ({ page }) => {
+    await open(page, 'dirtypull&stashconflict')
+    await page.getByRole('button', { name: 'Pull', exact: true }).click()
+    const dlg = page.getByRole('alertdialog').or(page.getByRole('dialog'))
+    await dlg.getByRole('button', { name: 'Stash and pull' }).click()
+    const toasts = page.locator('div[aria-live="polite"], div[aria-live="assertive"]')
+    await expect(toasts.getByText('your changes stay in the stash').first()).toBeVisible()
+    await expect(toasts.getByText('Pull completed')).toHaveCount(0) // the status bar's last-op text is separate
+  })
+
   test('declining the auto-stash leaves everything as it was', async ({ page }) => {
     await open(page, 'dirtypull')
     await spy(page, ['StashSave'])

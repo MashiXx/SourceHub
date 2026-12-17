@@ -59,7 +59,10 @@ func mapPullErr(err error) error {
 		return err
 	}
 	msg := err.Error()
-	if strings.Contains(msg, "would be overwritten") || strings.Contains(msg, "Please commit your changes or stash them") {
+	// merge: "...would be overwritten by merge" / "Please commit your changes or stash them";
+	// rebase: "cannot pull with rebase: You have unstaged changes." / "Please commit or stash them."
+	if strings.Contains(msg, "would be overwritten") || strings.Contains(msg, "Please commit your changes or stash them") ||
+		strings.Contains(msg, "cannot pull with rebase") || strings.Contains(msg, "Please commit or stash them") {
 		return apperr.Wrap("pull_would_overwrite", err)
 	}
 	return err

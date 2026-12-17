@@ -3,13 +3,15 @@ import { t, translateError } from './i18n/index.svelte'
 import { runMutation } from './state.svelte'
 import { toast } from './toast.svelte'
 
+export type AutoStashResult = 'done' | 'kept' | 'busy'
+
 /**
  * SmartGit-style: put local changes aside (untracked files included), run `run`, bring them back
  * — one reservation, so nothing runs in between. When `run` fails the changes are put back and its
- * error is rethrown; a pop that conflicts keeps the stash, says so, and still returns true.
- * Returns false when the repo was busy (nothing ran). Callers ask the user before calling this.
+ * error is rethrown. Returns 'done' (changes are back), 'kept' (the pop conflicted: the stash is kept
+ * and this already toasted that, so callers must not announce success), or 'busy' (nothing ran). Callers ask the user before calling this.
  */
-export async function withAutoStash(repo: RepoInfo, opLabel: string, run: () => Promise<void>): Promise<boolean> {
+export async function withAutoStash(repo: RepoInfo, opLabel: string, run: () => Promise<void>): Promise<AutoStashResult> {
   let ran = false
   let kept = ''
   await runMutation(repo.id, 'refs', async () => {
@@ -29,6 +31,8 @@ export async function withAutoStash(repo: RepoInfo, opLabel: string, run: () => 
       kept = translateError(errText(e))
     }
   })
-  if (ran && kept) toast('info', t('refs.autoStash.kept', { op: opLabel }), kept, 12000)
-  return ran
+  if (!ran) return 'busy'
+  if (!kept) return 'done'
+  toast('info', t('refs.autoStash.kept', { op: opLabel }), kept, 12000)
+  return 'kept'
 }

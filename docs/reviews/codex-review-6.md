@@ -292,3 +292,28 @@ The grid now uses the available width effectively, responsive console actions ar
 1. Light-mode structural boundaries remain slightly understated, especially around major panel and table divisions.
 2. The Files grid still reserves visible space for mostly empty Remote State and Last Rev columns.
 3. The wide console toolbar remains somewhat control-dense when all labels are visible.
+## Re-score 3
+
+Overall visual score: **8.1/10 (+0.3 vs 7.8)**
+
+| Area | Light | Dark | Expected after fixes |
+|---|---:|---:|---:|
+| Overall visual design | 7.9 (+0.3) | 8.1 (+0.2) | 7.6 / 8.0 |
+| Files state legibility | 8.3 (+0.3) | 8.5 (+0.2) | 8.0 / 8.0 |
+| Console readability | 8.0 (+0.3) | 8.2 (+0.2) | 7.8 / 8.0 |
+| Folders tree clarity | 7.6 (+0.0) | 7.9 (+0.0) | 7.8 / 8.0 |
+| Layout / hierarchy | 8.0 (+0.4) | 8.2 (+0.4) | 7.5 / 7.8 |
+
+Light-mode structural boundaries now read clearly enough to establish panel hierarchy without making row separators heavy.
+
+Files state legibility improves through context-aware Remote State visibility while preserving Last Rev and the server-change indicator.
+
+Console readability improves because secondary actions are icon-only, stateful background visibility is explicit, and scope is visually separated.
+
+Folders tree clarity is unchanged and remains strong.
+
+Layout and hierarchy gain the most from the improved boundaries, reduced empty grid space, and quieter console toolbar.
+
+### Still open
+
+None meaningful remain in these three areas.

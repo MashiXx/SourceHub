@@ -41,6 +41,7 @@
   --surface-2: #22272e;
   --surface-3: #2b313a;
   --border: #353d47;
+  --border-panel: #3d4652; /* panel / dock / header boundaries only (rows keep --border) */
   --border-strong: #687486;
   --text: #e4e8ee;
   --text-muted: #9ba5b4;
@@ -115,6 +116,7 @@
   --surface-2: #f8f8f6;
   --surface-3: #e7e7e4;
   --border: #d9d8d3;
+  --border-panel: #c9c8c2; /* panel / dock / header boundaries only (rows keep --border) */
   --border-strong: #7d7b75;
   --text: #1c1e22;
   --text-muted: #5c5b56;
@@ -398,7 +400,7 @@ textarea:focus-visible, input:not([type="checkbox"], [type="radio"]):focus-visib
     align-items: center;
     gap: 8px;
     height: 36px;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--border-panel);
     background: var(--surface-2);
   }
 }

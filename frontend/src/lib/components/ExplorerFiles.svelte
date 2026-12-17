@@ -70,7 +70,11 @@
 
   // ---------------------------------------------------------------- rows
 
-  const columns = $derived<ColumnId[]>(svn ? ['name', 'local', 'remote', 'rev', 'relDir', 'author', 'lock'] : ['name', 'local', 'remote', 'rev', 'relDir'])
+  /** Remote State only while something changed on the server (an empty column is dead space; the chip still says 0). */
+  const showRemote = $derived((st?.remote.size ?? 0) > 0)
+  const columns = $derived<ColumnId[]>(
+    (svn ? ['name', 'local', 'remote', 'rev', 'relDir', 'author', 'lock'] : ['name', 'local', 'remote', 'rev', 'relDir']).filter((c) => c !== 'remote' || showRemote) as ColumnId[],
+  )
   const widths = $derived(st?.widths)
   // Relative Directory takes the room left over (its width is the minimum), so rows span the panel.
   const template = $derived(widths ? columns.map((c) => (c === 'relDir' ? `minmax(${widths[c]}px, 1fr)` : `${widths[c]}px`)).join(' ') : '')
@@ -454,9 +458,11 @@
       {#if meta}<span class="sbadge" style="color: {meta.color}" aria-hidden="true">{meta.glyph}</span>{:else}<span class="sbadge blank" aria-hidden="true"></span>{/if}
       <span class="truncate {r.local ? '' : 'italic'}">{localLabel(r.local)}</span>
     </div>
-    <div role="gridcell" class="cell gap-1" style={r.remote && !sel ? `color: ${changeColor(r.remote.state)}` : ''}>
-      {#if r.remote}<CloudDownload size={12} class="shrink-0" style={sel ? '' : 'color: var(--accent)'} aria-hidden="true" />{/if}{remoteLabel(r)}{#if r.remote?.rev && svn}<span class="text-muted">&nbsp;r{r.remote.rev}</span>{/if}
-    </div>
+    {#if showRemote}
+      <div role="gridcell" class="cell gap-1" style={r.remote && !sel ? `color: ${changeColor(r.remote.state)}` : ''}>
+        {#if r.remote}<CloudDownload size={12} class="shrink-0" style={sel ? '' : 'color: var(--accent)'} aria-hidden="true" />{/if}{remoteLabel(r)}{#if r.remote?.rev && svn}<span class="text-muted">&nbsp;r{r.remote.rev}</span>{/if}
+      </div>
+    {/if}
     <div role="gridcell" class="cell tabular-nums" title={last ? t('explorer.lastRevTip', { rev: last.rev, author: last.author, subject: last.subject }) : undefined}>{r.lastRev}</div>
     <div role="gridcell" class="cell text-muted">{r.relDir}</div>
     {#if svn}
@@ -651,7 +657,7 @@
   .ehead {
     height: 26px;
     flex-shrink: 0;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--border-panel);
     background: var(--surface-2);
     color: var(--text-muted);
     font-size: 12px;

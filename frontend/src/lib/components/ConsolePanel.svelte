@@ -24,7 +24,7 @@
 
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
-  import { ArrowDownToLine, Eye, Search, Trash2, X } from '@lucide/svelte'
+  import { ArrowDownToLine, Eye, EyeOff, Search, Trash2, X } from '@lucide/svelte'
   import VirtualList from './VirtualList.svelte'
   import { t } from '../i18n/index.svelte'
   import { ui } from '../state.svelte'
@@ -128,21 +128,22 @@
       <Search size={13} class="pointer-events-none absolute top-1.5 left-2 text-muted" aria-hidden="true" />
       <input type="search" placeholder={t('console.search')} spellcheck="false" autocomplete="off" bind:value={store.query} />
     </label>
-    <!-- Secondary actions: Clear is icon-only; Background keeps its label only while the panel is wide. -->
+    <!-- Follow is the one labelled action; Clear and Background are icons (name + tooltip), then the scope. -->
     <button type="button" class="tb icon" aria-label={t('console.clear')} title={t('console.clear')} onclick={clearAll}><Trash2 size={14} aria-hidden="true" /></button>
     <button type="button" class="tb {store.follow ? 'on' : ''}" aria-pressed={store.follow} onclick={() => (store.follow = !store.follow)}>
       <ArrowDownToLine size={13} aria-hidden="true" />{t('console.follow')}
     </button>
     <button
       type="button"
-      class="tb {store.showBackground ? 'on' : ''}"
+      class="tb icon {store.showBackground ? 'on' : ''}"
       aria-pressed={store.showBackground}
       aria-label={t('console.background')}
       title={t('console.backgroundHint')}
       onclick={() => (store.showBackground = !store.showBackground)}
     >
-      <Eye size={13} aria-hidden="true" /><span class="lbl">{t('console.background')}</span>
+      {#if store.showBackground}<Eye size={14} aria-hidden="true" />{:else}<EyeOff size={14} aria-hidden="true" />{/if}
     </button>
+    <span class="sep" aria-hidden="true"></span>
     <div class="seg-track" role="group" aria-label={t('console.scope')}>
       <button type="button" class="seg {store.scope === 'repo' ? 'on' : ''}" aria-pressed={store.scope === 'repo'} onclick={() => (store.scope = 'repo')}>{t('console.scope.repo')}</button>
       <button type="button" class="seg {store.scope === 'all' ? 'on' : ''}" aria-pressed={store.scope === 'all'} onclick={() => (store.scope = 'all')}>{t('console.scope.all')}</button>
@@ -225,13 +226,11 @@
     justify-content: center;
     padding: 0;
   }
-  .console {
-    container-type: inline-size;
-  }
-  @container (max-width: 760px) {
-    .lbl {
-      display: none;
-    }
+  .sep {
+    width: 1px;
+    height: 16px;
+    flex-shrink: 0;
+    background: var(--border-panel);
   }
   .tb:hover {
     background: var(--hover);

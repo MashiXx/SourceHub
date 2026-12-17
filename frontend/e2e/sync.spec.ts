@@ -1,8 +1,13 @@
 // Pull blocked by local changes: SmartGit-style stash, pull, restore (dev mock, ?dirtypull).
 import { expect, test } from '@playwright/test'
-import { calls, open, spy } from './helpers'
+import { calls, open, spy, waitCalls } from './helpers'
 
 test.describe('pull with local changes', () => {
+  // These are not about the first-pull question: a mode is already chosen.
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('sh.pullMode', 'merge'))
+  })
+
   test('pull blocked by local changes offers stash, pull and restore', async ({ page }) => {
     await open(page, 'dirtypull')
     await spy(page, ['StashSave', 'StartPull', 'StashApply'])
@@ -37,5 +42,63 @@ test.describe('pull with local changes', () => {
     await dlg.getByRole('button', { name: 'Cancel' }).click()
     await expect(dlg).toHaveCount(0)
     expect(await calls(page, 'StashSave')).toEqual([])
+  })
+})
+
+test.describe('first pull and Synchronize', () => {
+  test('first Pull asks merge or rebase once', async ({ page }) => {
+    await page.addInitScript(() => localStorage.removeItem('sh.pullMode'))
+    await open(page, '', { clock: false })
+    await spy(page, ['StartPull'])
+    const pull = page.getByRole('button', { name: /^(1 )?Pull$/ }).first()
+    await pull.click()
+    const dlg = page.getByRole('dialog').or(page.getByRole('alertdialog'))
+    await expect(dlg).toContainText('How should Pull')
+    await dlg.getByRole('button', { name: 'Rebase' }).click()
+    const first = await waitCalls(page, 'StartPull', 1)
+    expect(first[0][1]).toBe(true)
+    await expect(page.getByText('Pull completed').first()).toBeVisible()
+    await pull.click()
+    await expect(dlg).toHaveCount(0)
+    expect((await waitCalls(page, 'StartPull', 2))[1][1]).toBe(true)
+  })
+
+  test('dismissing the first-pull question runs nothing', async ({ page }) => {
+    await page.addInitScript(() => localStorage.removeItem('sh.pullMode'))
+    await open(page, '', { clock: false })
+    await spy(page, ['StartPull'])
+    await page.getByRole('button', { name: /Pull$/ }).first().click()
+    const dlg = page.getByRole('dialog').or(page.getByRole('alertdialog'))
+    await dlg.getByRole('button', { name: 'Cancel' }).click()
+    expect(await calls(page, 'StartPull')).toEqual([])
+  })
+
+  test('Synchronize pulls then pushes', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('sh.pullMode', 'merge'))
+    await open(page, '', { clock: false })
+    await spy(page, ['StartPull', 'StartPush'])
+    await page.getByRole('button', { name: 'Push options' }).click()
+    await page.getByRole('menuitem', { name: 'Synchronize' }).click()
+    await waitCalls(page, 'StartPush', 1)
+    const order = await page.evaluate(() => (window as any).__calls.map((c: any) => c.name))
+    expect(order).toEqual(['StartPull', 'StartPush'])
+    await expect(page.getByText('Synchronize completed').first()).toBeVisible()
+  })
+
+  test('a failed pull stops Synchronize before the push', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('sh.pullMode', 'merge'))
+    await open(page, 'opfail', { clock: false })
+    await spy(page, ['StartPull', 'StartPush'])
+    await page.getByRole('button', { name: 'Push options' }).click()
+    await page.getByRole('menuitem', { name: 'Synchronize' }).click()
+    await expect(page.getByText('Pull failed').first()).toBeVisible()
+    expect(await calls(page, 'StartPull')).toHaveLength(1)
+    expect(await calls(page, 'StartPush')).toEqual([])
+  })
+
+  test('SVN tabs have no Synchronize', async ({ page }) => {
+    await open(page, '', { clock: false })
+    await page.getByRole('tab', { name: /legacy-svn/ }).click()
+    await expect(page.getByRole('button', { name: 'Push options' })).toHaveCount(0)
   })
 })

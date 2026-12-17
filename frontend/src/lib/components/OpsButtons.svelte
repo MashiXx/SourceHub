@@ -10,6 +10,7 @@
   import { fadeT, popT } from '../motion'
   import { popupMenu } from '../a11y/menu'
   import { operationOf } from '../operation'
+  import { canSynchronize, pullRebaseFlag, synchronize } from '../sync'
 
   let { repo }: { repo: RepoInfo } = $props()
 
@@ -33,6 +34,11 @@
   async function run(kind: 'fetch' | 'pull' | 'push', opts: { rebase?: boolean; force?: boolean } = {}) {
     menu = null
     try {
+      if (kind === 'pull' && opts.rebase === undefined) {
+        const rebase = await pullRebaseFlag(repo)
+        if (rebase === null) return
+        opts = { ...opts, rebase }
+      }
       await startOp(repo.id, kind, opts)
     } catch (e) {
       toast('error', t('ops.failed', { name: opName(kind, repo.id) }), errText(e))
@@ -58,6 +64,15 @@
       danger: true,
     })
     if (ok) run('push', { force: true })
+  }
+
+  async function sync() {
+    menu = null
+    try {
+      await synchronize(repo)
+    } catch (e) {
+      toast('error', t('ops.failed', { name: t('ops.sync') }), errText(e))
+    }
   }
 
   function toggle(m: 'pull' | 'push') {
@@ -120,7 +135,7 @@
       class="op-btn {modes ? 'rounded-r-none' : ''}"
       disabled={busy || !!stopped}
       title={stopped ? t('op.blocked', { op: t(`op.name.${stopped}`) }) : modes ? (pullMode === 'rebase' ? t('ops.pullRebaseTip') : t('ops.pullMergeTip')) : t(labels.pullTip)}
-      onclick={() => run('pull', { rebase: modes && pullMode === 'rebase' })}
+      onclick={() => run('pull')}
     >
       <span class="relative">
         <ArrowDown size={18} class={op?.kind === 'pull' ? 'animate-bounce' : ''} />
@@ -175,6 +190,7 @@
       {#if menu === 'push'}
         <div class="op-menu" in:popT out:fadeT role="menu" aria-label={t('ops.pushOptions')} use:popupMenu={{ trigger: pushChev, onclose: closeMenu }}>
           {@render item(t('ops.push'), () => run('push'))}
+          {#if canSynchronize(repo)}{@render item(t('ops.sync'), sync, null, false, t('ops.syncTip'))}{/if}
           {@render item(t('ops.pushForce'), forcePush, null, true)}
         </div>
       {/if}

@@ -9,6 +9,7 @@ import { diffMode, setDiffMode } from './diff-mode.svelte'
 import { i18n, t, type Lang } from './i18n/index.svelte'
 import { activeRepo, applyTheme, closeTab, isCurrent, opName, initRepoDialog, openFolderDialog, refreshAll, runMutation, setConsoleOpen, setLanguage, startOp, tabGeneration, ui } from './state.svelte'
 import { pullMode } from './pull-mode.svelte'
+import { canSynchronize, pullRebaseFlag, synchronize } from './sync'
 import { toast } from './toast.svelte'
 import { hasPullModes, repoCaps, vcsLabels } from './vcs-ui'
 import { openRefDialog } from './ref-actions.svelte'
@@ -213,7 +214,14 @@ async function op(kind: 'fetch' | 'pull' | 'push') {
   if (!id) return
   try {
     // startOp reserves the repo synchronously and reports "already running" itself.
-    await startOp(id, kind, kind === 'pull' ? { rebase: hasPullModes(activeRepo()) && pullMode.value === 'rebase' } : {})
+    let rebase = false
+    if (kind === 'pull') {
+      const r = activeRepo()
+      const flag = r ? await pullRebaseFlag(r) : false
+      if (flag === null) return
+      rebase = flag
+    }
+    await startOp(id, kind, kind === 'pull' ? { rebase } : {})
   } catch (e) {
     toast('error', t('menu.err.op', { name: opName(kind, id) }), errText(e))
   }
@@ -431,6 +439,7 @@ export const commands: Command[] = [
     id: 'repo.pull', group: 'repo', labelKey: 'cmd.repo.pull', shortcut: 'Ctrl+Shift+L', enabled: () => idle() && noOperation(), run: () => op('pull'),
     label: () => (hasPullModes(activeRepo()) ? `${t(labels().cmdPull)} (${pullMode.value})` : t(labels().cmdPull)),
   },
+  { id: 'repo.sync', group: 'repo', labelKey: 'cmd.repo.sync', enabled: () => idle() && noOperation() && canSynchronize(activeRepo()), run: withRepo(synchronize) },
   { id: 'repo.updateToRev', group: 'repo', labelKey: 'cmd.repo.updateToRev', enabled: () => idle() && noMutation() && noOperation() && caps().updateToRev, run: withRepo((r) => openUpdateDialog(r)) },
   { id: 'repo.push', group: 'repo', labelKey: 'cmd.repo.push', shortcut: 'Ctrl+Shift+K', enabled: () => idle() && caps().push, run: () => op('push') },
   { id: 'repo.stageAll', group: 'repo', labelKey: 'cmd.repo.stageAll', label: () => t(labels().cmdStageAll), shortcut: 'Ctrl+Shift+S', enabled: () => idle() && noMutation() && caps().staging && !!ui.status[repoId()!]?.unstaged?.length, run: () => stageAll(true) },
@@ -627,7 +636,7 @@ export const menus: MenuDef[] = [
   {
     id: 'repo', labelKey: 'menu.repo', accessKey: 'r',
     items: () => [
-      c('repo.fetch'), c('repo.pull'), c('repo.updateToRev'), c('repo.push'), sep,
+      c('repo.fetch'), c('repo.pull'), c('repo.updateToRev'), c('repo.push'), c('repo.sync'), sep,
       c('repo.stageAll'), c('repo.unstageAll'), c('repo.commit'), sep,
       c('diff.stageSelection'), c('diff.unstageSelection'), c('diff.discardSelection'), c('diff.nextHunk'), c('diff.prevHunk'), sep,
       c('repo.newBranch'), c('palette.gotoBranch'), c('repo.newTag'), c('repo.stash'), c('repo.stashPop'), c('repo.interactiveRebase'), sep,

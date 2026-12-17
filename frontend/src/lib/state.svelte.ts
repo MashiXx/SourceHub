@@ -407,21 +407,25 @@ function recordLastOp(p: DoneEvent) {
   }
 }
 
-/** Pull runs a caller drives to the end (auto-stash): resolved with the op's error ('' on success). */
-const pullWaiters = new Map<string, (error: string) => void>()
+/** Runs a caller drives to the end (auto-stash, Synchronize), keyed by kind+repo: resolved with the op's error ('' on success). */
+const waiters = new Map<string, (error: string) => void>()
+const waiterKey = (kind: string, id: string) => `${kind}:${id}`
 
-/** Start a pull and wait for it to finish; throws the op's error (or when it could not start). */
-async function pullAndWait(id: string, rebase: boolean): Promise<void> {
-  const done = new Promise<string>((resolve) => pullWaiters.set(id, resolve))
+/** Start a pull/push and wait for it to finish; throws the op's error (or when it could not start). */
+export async function opAndWait(id: string, kind: 'pull' | 'push', opts: { rebase?: boolean } = {}): Promise<void> {
+  const key = waiterKey(kind, id)
+  const done = new Promise<string>((resolve) => waiters.set(key, resolve))
   try {
-    if (!(await startOp(id, 'pull', { rebase }))) throw new Error(t('ops.alreadyRunning', { name: opName('pull', id) }))
+    if (!(await startOp(id, kind, opts))) throw new Error(t('ops.alreadyRunning', { name: opName(kind, id) }))
   } catch (e) {
-    pullWaiters.delete(id)
+    waiters.delete(key)
     throw e
   }
   const err = await done
   if (err) throw new Error(err)
 }
+
+const pullAndWait = (id: string, rebase: boolean) => opAndWait(id, 'pull', { rebase })
 
 /** A pull blocked by local changes: ask, then stash, pull again and restore (nothing is lost when a step fails). */
 async function offerStashPull(p: DoneEvent) {
@@ -443,9 +447,9 @@ async function offerStashPull(p: DoneEvent) {
 }
 
 function opFinished(p: DoneEvent) {
-  const waiter = p.kind === 'pull' ? pullWaiters.get(p.repoId) : undefined
+  const waiter = waiters.get(waiterKey(p.kind, p.repoId))
   if (waiter) {
-    pullWaiters.delete(p.repoId)
+    waiters.delete(waiterKey(p.kind, p.repoId))
     recordLastOp(p)
     waiter(p.error)
     return

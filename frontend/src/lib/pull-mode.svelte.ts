@@ -12,10 +12,25 @@ function load(): PullMode {
   }
 }
 
+function loadChosen(): boolean {
+  try {
+    return localStorage.getItem(KEY) !== null
+  } catch {
+    return false
+  }
+}
+
 export const pullMode = $state<{ value: PullMode }>({ value: load() })
+const chosen = $state({ value: loadChosen() })
+
+/** True once the user picked merge or rebase (the first Pull asks; later ones just run). */
+export function isPullModeChosen(): boolean {
+  return chosen.value
+}
 
 export function setPullMode(m: PullMode) {
   pullMode.value = m
+  chosen.value = true
   try {
     localStorage.setItem(KEY, m)
   } catch {

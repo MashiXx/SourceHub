@@ -96,9 +96,32 @@ test.describe('first pull and Synchronize', () => {
     expect(await calls(page, 'StartPush')).toEqual([])
   })
 
+  test('Synchronize with only a pull to do pulls and says it completed', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('sh.pullMode', 'merge'))
+    await open(page, 'syncpullonly', { clock: false })
+    await spy(page, ['StartPull', 'StartPush'])
+    await page.getByRole('button', { name: 'Push options' }).click()
+    await page.getByRole('menuitem', { name: 'Synchronize' }).click()
+    await expect(page.getByText('Synchronize completed').first()).toBeVisible()
+    expect(await calls(page, 'StartPull')).toHaveLength(1)
+    expect(await calls(page, 'StartPush')).toEqual([])
+  })
+
+  test('Synchronize with nothing to do runs nothing', async ({ page }) => {
+    await open(page, 'syncnoop', { clock: false })
+    await spy(page, ['StartPull', 'StartPush'])
+    await page.getByRole('button', { name: 'Push options' }).click()
+    await page.getByRole('menuitem', { name: 'Synchronize' }).click()
+    await expect(page.getByText('Already in sync').first()).toBeVisible()
+    expect(await calls(page, 'StartPull')).toEqual([])
+    expect(await calls(page, 'StartPush')).toEqual([])
+  })
+
   test('SVN tabs have no Synchronize', async ({ page }) => {
     await open(page, '', { clock: false })
     await page.getByRole('tab', { name: /legacy-svn/ }).click()
     await expect(page.getByRole('button', { name: 'Push options' })).toHaveCount(0)
+    await page.getByRole('menuitem', { name: 'Repository' }).click()
+    await expect(page.getByRole('menuitem', { name: /^Synchronize/ })).toBeDisabled()
   })
 })

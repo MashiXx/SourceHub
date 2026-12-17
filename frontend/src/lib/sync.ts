@@ -41,6 +41,7 @@ export async function synchronize(repo: RepoInfo): Promise<void> {
   const id = repo.id
   const fail = (kind: 'pull' | 'push', e: unknown) => toast('error', t('ops.failed', { name: opName(kind, id) }), translateError(errText(e)))
 
+  let pulled = false
   if ((ui.status[id]?.behind ?? 0) > 0) {
     const rebase = await pullRebaseFlag(repo)
     if (rebase === null) return
@@ -56,15 +57,18 @@ export async function synchronize(repo: RepoInfo): Promise<void> {
         return fail('pull', e2)
       }
     }
+    pulled = true
     await refresh(id)
   }
 
+  let pushed = false
   if ((ui.status[id]?.ahead ?? 0) > 0) {
     try {
       await opAndWait(id, 'push')
     } catch (e) {
       return fail('push', e)
     }
-    toast('success', t('ops.syncDone'))
-  } else if ((ui.status[id]?.behind ?? 0) === 0) toast('info', t('ops.syncUpToDate'))
+    pushed = true
+  }
+  toast(pulled || pushed ? 'success' : 'info', t(pulled || pushed ? 'ops.syncDone' : 'ops.syncUpToDate'))
 }

@@ -356,7 +356,7 @@ export async function startApp() {
 
   try {
     const s = await api.getSettings()
-    applyLanguage(s.language === 'en' ? 'en' : 'vi')
+    applyLanguage(s.language === 'vi' ? 'vi' : 'en')
     applyTheme((s.theme as any) || 'system')
   } catch {
     applyTheme('system')

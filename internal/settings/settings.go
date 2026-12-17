@@ -47,8 +47,8 @@ func (s *Settings) normalize() {
 	if s.ExplorerPrefs == nil {
 		s.ExplorerPrefs = map[string]json.RawMessage{}
 	}
-	if s.Language != "en" {
-		s.Language = "vi"
+	if s.Language != "vi" {
+		s.Language = "en"
 	}
 	if s.Theme == "" {
 		s.Theme = "system"

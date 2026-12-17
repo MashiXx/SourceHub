@@ -1,7 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { changeLetter, relativeTime, baseName, dirName, fullDateTime } from './format'
 import { i18n } from './i18n/index.svelte'
 
+// These tests were written against Vietnamese; the app now starts in English.
+beforeEach(() => {
+  i18n.lang = 'vi'
+})
 afterEach(() => {
   i18n.lang = 'vi'
 })

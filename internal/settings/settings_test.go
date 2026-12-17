@@ -26,6 +26,19 @@ func TestLoadMissingGivesDefaults(t *testing.T) {
 	if s.OpenTabs == nil || s.KindChoice == nil {
 		t.Fatal("nil OpenTabs or KindChoice")
 	}
+	if s.Language != "en" {
+		t.Fatalf("default language = %q, want en", s.Language)
+	}
+}
+
+func TestLanguageNormalize(t *testing.T) {
+	for in, want := range map[string]string{"": "en", "en": "en", "vi": "vi", "fr": "en"} {
+		s := &Settings{Language: in}
+		s.normalize()
+		if s.Language != want {
+			t.Errorf("normalize(%q) = %q, want %q", in, s.Language, want)
+		}
+	}
 }
 
 func TestSaveLoadRoundTrip(t *testing.T) {

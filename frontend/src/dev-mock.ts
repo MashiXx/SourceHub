@@ -153,7 +153,7 @@ const mock = { pickFolder: null as string | null, historyCalls: [] as string[], 
 ;(window as any).__mock = mock
 
 let theme = q.get('theme') || 'system'
-let language = q.get('lang') === 'en' ? 'en' : 'vi'
+let language = q.get('lang') === 'vi' ? 'vi' : 'en'
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 const delay = <T>(v: T, ms = 30) => new Promise<T>((r) => setTimeout(() => r(v), ms))
 const appErr = (code: string, params: Record<string, unknown> = {}, detail = '') => JSON.stringify({ code, params, detail })

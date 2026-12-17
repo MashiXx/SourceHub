@@ -554,16 +554,16 @@ func TestLifecycleShutdownCancelsOps(t *testing.T) {
 func TestSetLanguage(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	a := NewApp(path, nil)
-	if a.GetSettings().Language != "vi" {
+	if a.GetSettings().Language != "en" {
 		t.Fatalf("default language = %q", a.GetSettings().Language)
 	}
-	if err := a.SetLanguage("en"); err != nil {
+	if err := a.SetLanguage("vi"); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.SetLanguage("fr"); err == nil {
 		t.Fatal("want error for unsupported language")
 	}
-	if got := NewApp(path, nil).GetSettings().Language; got != "en" {
+	if got := NewApp(path, nil).GetSettings().Language; got != "vi" {
 		t.Fatalf("persisted language = %q", got)
 	}
 }

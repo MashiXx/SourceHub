@@ -11,7 +11,7 @@ export const LANGS: { id: Lang; label: string }[] = [
   { id: 'en', label: 'English' },
 ]
 
-export const i18n = $state<{ lang: Lang }>({ lang: 'vi' })
+export const i18n = $state<{ lang: Lang }>({ lang: 'en' })
 
 type Dict = Record<string, string>
 const dicts: Record<Lang, Dict> = {
@@ -43,7 +43,7 @@ export function locale(): string {
 
 /** Set the language in the UI only (persisting is done by the caller via api.setLanguage). */
 export function applyLanguage(lang: Lang) {
-  i18n.lang = lang === 'en' ? 'en' : 'vi'
+  i18n.lang = lang === 'vi' ? 'vi' : 'en'
   document.documentElement.lang = i18n.lang
 }
 

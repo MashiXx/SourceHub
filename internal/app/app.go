@@ -363,9 +363,9 @@ func (a *App) SVNInfo() GitInfo { return a.ensureSVN() }
 func (a *App) PickFolder() (string, error) {
 	a.mu.Lock()
 	ctx := a.ctx
-	title := "Chọn thư mục repo"
-	if a.set.Language == "en" {
-		title = "Choose repository folder"
+	title := "Choose repository folder"
+	if a.set.Language == "vi" {
+		title = "Chọn thư mục repo"
 	}
 	a.mu.Unlock()
 	if ctx == nil {
